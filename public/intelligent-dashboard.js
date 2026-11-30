@@ -322,9 +322,42 @@ window.IntelligentDashboard = (() => {
     error: ['Indisponível', 'warning'],
     unconfigured: ['Não conectada', 'warning']
   };
+  const sourceSummaryLabels = {
+    kommo: {},
+    crm: {crm_leads:'Entradas', crm_opportunities:'Oportunidades'},
+    meeventos: {me_budgets:'Orçamentos', me_approved:'Aprovados'},
+    operations: {scheduled_events:'Eventos confirmados ou concluídos', net_cash:'Saldo realizado'},
+    'google-analytics': {sessions:'Sessões', users:'Usuários'},
+    'google-search-console': {clicks:'Cliques', impressions:'Impressões'},
+    'google-ads': {cost:'Investimento', conversions:'Conversões', cpa:'Custo por conversão'}
+  };
 
   function sourceMetrics({metrics = [], currency}) {
     return currency ? metrics.map(metric => ({...metric, currency:metric.currency || currency})) : metrics;
+  }
+
+  function sourceSummary(source, metrics) {
+    const labels = sourceSummaryLabels[source.id];
+    const selected = labels ? metrics.filter(metric => Object.hasOwn(labels, metric.id)) : metrics.slice(0, 2);
+    if (!selected.length || sourceStatus[source.status]) return null;
+    const list = el('dl', 'idash-source-summary');
+    for (const metric of selected) {
+      const pair = el('div');
+      pair.append(el('dt', 'idash-metric-label', labels?.[metric.id] || metric.label),
+        el('dd', 'idash-metric-value', format(metric.value, metric)));
+      list.append(pair);
+    }
+    return list;
+  }
+
+  function sourceDetails(label, name, ...content) {
+    const details = el('details', 'idash-source-details');
+    const summary = el('summary', '', label);
+    summary.setAttribute('aria-label', label + ' de ' + name);
+    const body = el('div', 'idash-source-detail-body');
+    body.append(...content);
+    details.append(summary, body);
+    return details;
   }
 
   function sourceCard(source, {navigate, retry}) {
@@ -338,15 +371,21 @@ window.IntelligentDashboard = (() => {
       heading.append(status);
     }
     box.append(heading);
+    const metrics = sourceMetrics(source);
+    const preview = sourceSummary(source, metrics);
+    if (preview) box.append(preview);
+
+    const content = [];
     const current = dateRange(source.period);
     const previous = dateRange(source.previousPeriod);
-    if (current) {
+    if (current || previous) {
       const range = el('div', 'idash-source-range', current);
       if (previous) range.append(el('small', '', 'Anterior ' + previous));
-      box.append(range);
+      content.push(range);
     }
-    if (source.metrics?.length) box.append(metricsList(sourceMetrics(source), true));
-    if (source.note) box.append(el('p', 'idash-note idash-source-note', source.note));
+    if (metrics.length) content.push(metricsList(metrics, true));
+    if (source.note) content.push(el('p', 'idash-note idash-source-note', source.note));
+    if (content.length) box.append(sourceDetails('Ver detalhes', source.label, ...content));
     if (source.status === 'error') box.append(button('Tentar novamente', retry, 'idash-action'));
     if (source.status === 'unconfigured' && typeof navigate === 'function') {
       box.append(button('Abrir Integrações', () => navigate('integrations'), 'idash-action'));
@@ -365,7 +404,9 @@ window.IntelligentDashboard = (() => {
       section.append(button('Tentar novamente', actions.retry, 'idash-action'));
     }
     const explanations = notesList(notes);
-    if (explanations) section.append(explanations);
+    if (explanations) {
+      section.append(sources?.length ? sourceDetails('Notas sobre os dados', title, explanations) : explanations);
+    }
     return section;
   }
 

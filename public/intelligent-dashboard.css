@@ -582,8 +582,8 @@
 .idash-source {
   display: grid;
   align-content: start;
-  padding: 16px;
-  gap: 10px;
+  padding: 12px 14px;
+  gap: 8px;
 }
 .idash-source-title {
   display: flex;
@@ -607,6 +607,39 @@
   font-weight: 680;
 }
 .idash-source-status[data-tone=warning] { background: #fff3e6; color: #754617; }
+.idash-source-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 74px), 1fr));
+  gap: 8px 10px;
+  margin: 0;
+}
+.idash-source-summary > div { min-width: 0; }
+.idash-source-summary .idash-metric-label {
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.idash-source-summary .idash-metric-value {
+  font-size: clamp(17px, 1.6vw, 21px);
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+.idash-source-details {
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+}
+.idash-source-details > summary {
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 0;
+  color: var(--dash-berry);
+  cursor: pointer;
+  font-weight: 650;
+}
+.idash-source-details > summary:hover { text-decoration: underline; }
+.idash-source-details > summary:focus-visible { outline: 2px solid var(--dash-berry); outline-offset: 3px; border-radius: 3px; }
+.idash-source-detail-body { display: grid; gap: 8px; padding-top: 6px; }
 .idash-source-range {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
