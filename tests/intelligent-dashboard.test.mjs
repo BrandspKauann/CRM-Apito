@@ -78,3 +78,28 @@ test('mantém o comercial visível se o marketing estiver indisponível', async 
   assert.equal(response.body.marketing.sources.length, 0);
   assert.ok(response.body.marketing.notes.length);
 });
+
+test('mostra o funil e os negócios mesmo quando a consulta de tarefas falha', async context => {
+  context.mock.method(console, 'error', () => {});
+  const response = capture();
+  const recentDeal = {id: 11, name: 'Proposta', company: 'Empresa', stage: 'Proposta'};
+  const query = async sql => {
+    if (sql.includes('crm.commercial_tasks')) throw Error('Tarefas indisponíveis');
+    if (sql.includes('crm.deals')) {
+      return {rows: [{stage_counts: {'Prospecção': 3, 'Proposta': 2}, recent_deals: [recentDeal]}]};
+    }
+    return {rows: [{provider: 'kommo'}, {provider: 'meeventos'}]};
+  };
+  await handleDashboard({url: '/api/dashboard?months=3', method: 'GET'}, response, {
+    query,
+    commercial: async () => ({metrics: [], sources: [{id: 'kommo', live: true}]}),
+    marketing: async () => ({sources: []})
+  });
+  const {executive} = response.body;
+  assert.equal(response.status, 200);
+  assert.deepEqual(executive.funnel.steps.map(step => step.count), [3, 0, 2, 0]);
+  assert.deepEqual(executive.recentDeals, [recentDeal]);
+  assert.equal(executive.recentDealsStatus, 'ok');
+  assert.equal(executive.tasksStatus, 'unavailable');
+  assert.deepEqual(executive.integrations.map(row => row.status), ['connected', 'connected', 'configured']);
+});

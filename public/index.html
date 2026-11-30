@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="/staffing-cast.css">
   <link rel="stylesheet" href="/operations.css">
   <link rel="stylesheet" href="/commercial-workspace.css">
+  <link rel="stylesheet" href="/executive-theme.css">
   <script src="/relationships.js" defer></script>
   <script src="/kommo-import.js" defer></script>
   <script src="/segments.js" defer></script>
@@ -31,7 +32,7 @@
 <body>
   <main id="login-screen" class="login-screen" hidden>
     <div class="login-cover">
-      <div class="brand"><img class="apito-logo" src="https://apitodemestre.com.br/wp-content/uploads/2025/04/logo-OficialApito.webp" width="48" height="48" alt=""><span class="wordmark">Apito <i>de</i> Mestre<span>CRM COMERCIAL</span></span></div>
+      <div class="brand"><img class="apito-logo" src="/favicon.png" width="48" height="48" alt=""><span class="wordmark">Apito de Mestre<span>CRM</span></span></div>
       <div class="cover-caption"><h2>Relacionamentos<br>e negócios.</h2></div>
     </div>
     <section class="login-card" aria-labelledby="login-title">
@@ -49,20 +50,43 @@
     <a class="skip-link" href="#page-title">Ir para o conteúdo</a>
     <aside class="sidebar">
       <div class="sidebar-top">
-        <div class="brand"><img class="apito-logo" src="https://apitodemestre.com.br/wp-content/uploads/2025/04/logo-OficialApito.webp" width="48" height="48" alt=""><span class="wordmark">Apito <i>de</i> Mestre<span>CRM</span></span></div>
+        <div class="brand"><img class="apito-logo" src="/favicon.png" width="48" height="48" alt=""><span class="wordmark">Apito de Mestre<span>CRM</span></span></div>
         <button id="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav">Menu
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
         </button>
       </div>
       <nav id="main-nav" aria-label="Menu principal"></nav>
+      <div class="sidebar-account" hidden>
+        <span class="account-avatar" data-account-initial aria-hidden="true"></span>
+        <div><strong data-account-name></strong><small>Conta CRM</small></div>
+      </div>
     </aside>
     <div class="workspace-main">
       <header class="topbar">
-        <div class="crumb"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9 5v14"/></svg><span id="workspace-area">CRM</span><span aria-hidden="true">/</span><b id="breadcrumb">Visão geral</b></div>
-        <button id="logout" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5v16h5m-1-8h12m-4-4 4 4-4 4"/></svg>Sair</button>
+        <div class="crumb"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg><span id="workspace-area">CRM</span><span aria-hidden="true">/</span><b id="breadcrumb">Visão geral</b></div>
+        <div class="topbar-tools">
+          <form class="crm-search" role="search" autocomplete="off">
+            <button type="submit" aria-label="Buscar no CRM"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.7"/><path d="m16 16 4.5 4.5"/></svg></button>
+            <input id="crm-search" type="search" aria-label="Buscar no CRM" placeholder="Buscar no CRM" maxlength="120" aria-controls="crm-search-results">
+            <div class="crm-search-results" id="crm-search-results" hidden></div>
+            <span id="crm-search-status" class="sr-only" role="status"></span>
+          </form>
+          <button id="topbar-tasks" class="topbar-icon-button" type="button" aria-label="Abrir tarefas e retornos" title="Tarefas e retornos"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg></button>
+          <details class="account-menu">
+            <summary class="account-avatar" aria-label="Conta do CRM"><span data-account-initial aria-hidden="true"></span></summary>
+            <div class="account-dropdown">
+              <strong data-account-name></strong>
+              <small id="account-username"></small>
+              <button id="logout" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5v16h5m-1-8h12m-4-4 4 4-4 4"/></svg>Sair</button>
+            </div>
+          </details>
+        </div>
       </header>
       <main class="page-body">
-        <div class="heading"><div class="heading-copy"><p id="eyebrow" class="kicker"></p><h1 id="page-title" tabindex="-1">Visão geral</h1><p id="subtitle"></p></div><button type="button" id="create" hidden></button></div>
+        <div class="heading">
+          <div class="heading-copy"><p id="eyebrow" class="kicker"></p><h1 id="page-title" tabindex="-1">Visão geral</h1><p id="subtitle"></p></div>
+          <div class="heading-actions"><div id="dashboard-period" hidden></div><button type="button" id="create" hidden></button></div>
+        </div>
         <div id="alert" role="alert"></div>
         <div id="content"></div>
       </main>

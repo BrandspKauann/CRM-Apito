@@ -1,22 +1,45 @@
 .login-screen {
-  display: grid; grid-template-columns: minmax(0,.92fr) minmax(0,1.08fr);
-  min-height: 100dvh; align-items: stretch; background: var(--canvas);
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  min-height: 100dvh;
+  align-items: stretch;
+  background: var(--canvas);
 }
 .login-cover {
-  position: relative; display: flex; flex-direction: column; justify-content: space-between;
-  gap: 6rem; padding: clamp(32px,5vw,86px); overflow: hidden; color: white;
-  background: linear-gradient(0deg,#331820 1%,transparent 60%),url("/stage-art.svg") center 42% / auto 62% no-repeat,#331820;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5rem;
+  padding: clamp(32px, 5vw, 82px);
+  overflow: hidden;
+  border-right: 1px solid #4d303a;
+  color: white;
+  background: radial-gradient(100% 88% at 0% 100%, #4a2334, transparent 72%), var(--rail);
 }
-.cover-caption > span { font-size: 13px; color: #ffbdad; }
-.cover-caption h2 { margin-top: 10px; font-size: clamp(36px,4.7vw,80px); line-height: 1.04; font-weight: 570; letter-spacing: -.055em; }
-.login-card { width: min(370px,calc(100% - 44px)); align-self: center; justify-self: center; }
-.login-card h1 { margin: 9px 0 28px; }
-.login-card form { display: grid; gap: 16px; }
+.login-cover .wordmark { font-size: clamp(19px, 2.1vw, 27px); }
+.cover-caption h2 {
+  font-size: clamp(34px, 4vw, 66px);
+  font-weight: 650;
+  line-height: 1.04;
+  letter-spacing: -.052em;
+}
+.login-card {
+  width: min(424px, calc(100% - 38px));
+  padding: clamp(23px, 3.1vw, 38px);
+  align-self: center;
+  justify-self: center;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.login-card h1 { margin: 8px 0 24px; }
+.login-card form { display: grid; gap: 15px; }
 .login-card form > p:empty { display: none; }
-.login-card button { margin-top: 4px; min-height: 44px; }
+.login-card button { min-height: 44px; margin-top: 2px; }
 @media (max-width: 680px) {
   .login-screen { display: flex; flex-direction: column; justify-content: flex-start; }
-  .login-cover { min-height: 115px; padding: 24px; background-position: center,right; }
+  .login-cover { min-height: 90px; padding: 20px; border-right: 0; }
   .cover-caption { display: none; }
-  .login-card { margin: 50px auto 32px; }
+  .login-card { margin: 32px auto; }
 }

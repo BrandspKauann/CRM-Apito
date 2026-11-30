@@ -39,7 +39,7 @@ test('sessão exige credenciais válidas, cookie íntegro e permite logout', asy
 
   const session = response();
   await handleAuth(request('/api/session', 'GET', undefined, cookie), session);
-  assert.deepEqual(session.body, {authenticated:true});
+  assert.deepEqual(session.body, {authenticated:true, user:'admin'});
   assert.equal(requireAuth(request('/api/crm', 'GET', undefined, cookie), response()), true);
 
   const tampered = response();

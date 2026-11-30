@@ -23,7 +23,7 @@ const navigationGroups = [
   {title: 'CRM', pages: ['home', 'dashboard']},
   {title: 'Comercial', pages: ['commercialInbox', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'contacts', 'companies', 'segments']},
   {title: 'Operação', pages: ['operations', 'venueList', 'inventoryList', 'partnerList', 'casting', 'staffing']},
-  {title: 'Integrações', pages: ['integrations', 'automations']}
+  {title: 'Gestão', pages: ['integrations', 'automations']}
 ];
 const commercialPages = ['commercialPipelines', 'commercialTasks', 'commercialInbox', 'commercialConversations'];
 const operationViews = {
@@ -298,6 +298,10 @@ function showLogin(message = '') {
   KommoImport.endSession();
   data = undefined;
   directory = undefined;
+  setAccountDisplay('');
+  $('#crm-search').value = '';
+  closeCrmSearch();
+  $('.account-menu').open = false;
   if ($('dialog').open) $('dialog').close();
   $('.frame').hidden = true;
   $('#login-screen').hidden = false;
@@ -318,6 +322,7 @@ async function start() {
     if (!response.ok) throw Error('Não foi possível verificar sua sessão.');
     const session = await response.json();
     if (!session.authenticated) { showLogin(); return; }
+    setAccountDisplay(session.user);
     $('#login-screen').hidden = true;
     $('.frame').hidden = false;
     await refresh();
@@ -341,6 +346,7 @@ $('#login-form').onsubmit = async event => {
     });
     const result = await response.json();
     if (!response.ok) throw Error(result.error || 'Usuário ou senha incorretos.');
+    setAccountDisplay(formElement.elements.username.value);
     formElement.elements.password.value = '';
     $('#login-screen').hidden = true;
     $('.frame').hidden = false;
@@ -360,6 +366,108 @@ $('#logout').onclick = async () => {
     $('#alert').textContent = error.message;
   }
 };
+
+function setAccountDisplay(username) {
+  const login = String(username || '');
+  const words = login.split('@')[0].split(/[._\s-]+/).filter(Boolean);
+  const name = words.map(word => word[0].toLocaleUpperCase('pt-BR') + word.slice(1)).join(' ');
+  const initials = words.slice(0, 2).map(word => word[0].toLocaleUpperCase('pt-BR')).join('');
+  document.querySelectorAll('[data-account-name]').forEach(node => { node.textContent = name; });
+  document.querySelectorAll('[data-account-initial]').forEach(node => { node.textContent = initials; });
+  $('#account-username').textContent = login;
+  $('.sidebar-account').hidden = !login;
+}
+
+function closeCrmSearch() {
+  const results = $('#crm-search-results');
+  if (results.hidden) return;
+  results.hidden = true;
+  results.replaceChildren();
+  $('#crm-search-status').textContent = '';
+}
+
+function drawCrmSearch() {
+  const query = $('#crm-search').value.trim();
+  if (!data || !directory || query.length < 2) { closeCrmSearch(); return; }
+  const term = normalizeSearch(query);
+  const inDirectory = directoryMatch(query);
+  const searches = [
+    ['contacts', 'Contato', inDirectory],
+    ['companies', 'Empresa', inDirectory],
+    ['deals', 'Negócio', row => normalizeSearch([row.name, linked('companies', row.company), row.stage].join(' ')).includes(term)]
+  ];
+  const results = $('#crm-search-results');
+  const items = [];
+  for (const [table, label, matches] of searches) {
+    let count = 0;
+    for (const row of data[table]) {
+      if (!matches(row)) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      const name = document.createElement('span');
+      name.textContent = row.name;
+      const kind = document.createElement('small');
+      kind.textContent = label;
+      button.append(name, kind);
+      button.onclick = () => {
+        $('#crm-search').value = '';
+        changePage(table);
+        form(table, row.id);
+      };
+      items.push(button);
+      if (++count === 3) break;
+    }
+  }
+  if (items.length) results.replaceChildren(...items);
+  else {
+    const empty = document.createElement('p');
+    empty.textContent = 'Nenhum contato, empresa ou negócio encontrado.';
+    results.replaceChildren(empty);
+  }
+  results.hidden = false;
+  $('#crm-search-status').textContent = items.length ? items.length + ' resultados na busca.' : 'Nenhum resultado.';
+}
+
+$('.crm-search').onsubmit = event => {
+  event.preventDefault();
+  drawCrmSearch();
+  $('#crm-search-results button')?.click();
+};
+$('#crm-search').addEventListener('input', drawCrmSearch);
+$('#crm-search').addEventListener('focus', drawCrmSearch);
+$('.crm-search').addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    $('#crm-search').focus();
+    closeCrmSearch();
+  } else if (event.key === 'ArrowDown' && event.target === $('#crm-search')) {
+    const first = $('#crm-search-results button');
+    if (first) { event.preventDefault(); first.focus(); }
+  }
+});
+document.addEventListener('click', event => {
+  if (!event.target.closest('.crm-search')) closeCrmSearch();
+  if (!event.target.closest('.account-menu')) $('.account-menu').open = false;
+});
+$('.account-menu').addEventListener('keydown', event => {
+  if (event.key === 'Escape' && $('.account-menu').open) {
+    $('.account-menu').open = false;
+    $('.account-menu summary').focus();
+  }
+});
+$('#topbar-tasks').onclick = () => { if (data) changePage('commercialTasks'); };
+
+async function openExecutiveDeal(id) {
+  try {
+    const dealId = Number(id);
+    if (!data.deals.some(deal => deal.id === dealId)) await refresh(false);
+    if (page !== 'dashboard') return;
+    if (!data.deals.some(deal => deal.id === dealId)) throw Error('O negócio não está mais disponível.');
+    form('deals', dealId);
+  } catch (error) {
+    if (page === 'dashboard') $('#alert').textContent = error.message;
+  }
+}
 
 function linked(table, id) {
   return directory[table].get(id)?.name || '';
@@ -698,7 +806,8 @@ function draw() {
       (page === key ? 'page' : 'false') + '"><span class="nav-icon">' + navIcon(key) +
       '</span><span>' + pages[key] + '</span></button>').join('') + '</div>').join('');
   const title = $('#page-title') || $('.heading h1');
-  title.textContent = pages[page];
+  title.textContent = page === 'dashboard' ? 'Visão geral' : pages[page];
+  $('.workspace-main').dataset.page = page;
   const breadcrumb = $('#breadcrumb');
   if (breadcrumb) breadcrumb.textContent = pages[page];
   $('#workspace-area').textContent = navigationGroups.find(group => group.pages.includes(page)).title;
@@ -709,7 +818,7 @@ function draw() {
     }).format(new Date()) : '';
   $('#subtitle').textContent = ({
     home: 'Acompanhe o funil e os negócios mais recentes.',
-    dashboard: 'Acompanhe vendas, novos leads e marketing no mesmo período.',
+    dashboard: 'Seu comercial, em um só lugar.',
     companies: 'Organize as empresas com quem você se relaciona.',
     segments: 'Combine regras para criar listas de contatos e consultar quem atende aos critérios.',
     contacts: 'Consulte telefones, e-mails e empresas vinculadas.',
@@ -728,15 +837,20 @@ function draw() {
     integrations: 'Acompanhe o status e reconecte os serviços usados pelo CRM.'
   })[page];
   $('#create').innerHTML = icon('plus', 18) + '<span>' +
-    (page === 'companies' ? 'Nova empresa' : page === 'contacts' ? 'Novo contato' : 'Nova oportunidade') +
+    (page === 'companies' ? 'Nova empresa' : page === 'contacts' ? 'Novo contato' :
+      page === 'dashboard' ? 'Novo negócio' : 'Nova oportunidade') +
     '</span>';
-  $('#create').hidden = !['home', 'companies', 'contacts', 'deals'].includes(page);
+  $('#create').hidden = !['home', 'dashboard', 'companies', 'contacts', 'deals'].includes(page);
+  const periodHost = $('#dashboard-period');
+  periodHost.hidden = page !== 'dashboard';
+  if (periodHost.hidden) periodHost.replaceChildren();
+  $('.heading-actions').hidden = periodHost.hidden && $('#create').hidden;
   $('#alert').textContent = '';
   $('#content').className = page === 'home' ? 'dashboard-view' :
     page === 'integrations' ? 'integrations-view' : 'records-view';
   document.title = pages[page] + ' | CRM Apito de Mestre';
   if (page === 'dashboard') {
-    IntelligentDashboard.mount($('#content'), {apiFetch, navigate: changePage});
+    IntelligentDashboard.mount($('#content'), {apiFetch, navigate: changePage, periodHost, openDeal: openExecutiveDeal});
     return;
   }
   if (Object.hasOwn(operationViews, page)) {
@@ -790,6 +904,7 @@ function changePage(next, contextId) {
     history.replaceState(null, '', location.pathname + location.search + hash);
   }
   page = next;
+  closeCrmSearch();
   pageContextId = contextId;
   directoryPage = 1;
   directoryFilter = '';
@@ -1261,7 +1376,7 @@ $('#main-nav').onclick = event => {
     $('#page-title').focus({preventScroll: true});
   }
 };
-$('#create').onclick = () => { if (data) form(page === 'home' ? 'deals' : page); };
+$('#create').onclick = () => { if (data) form(['home','dashboard'].includes(page) ? 'deals' : page); };
 const movesInProgress = new Set();
 let gesture = null;
 function endGesture() {

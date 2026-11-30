@@ -2,10 +2,34 @@ window.IntelligentDashboard = (() => {
   const endpoint = '/api/dashboard';
   const labels = {1: '1 mês', 3: '3 meses', 6: '6 meses'};
   const dayFormat = new Intl.DateTimeFormat('pt-BR', {day:'2-digit', month:'short', year:'numeric', timeZone:'UTC'});
+  const shortDay = new Intl.DateTimeFormat('pt-BR', {day:'2-digit', month:'short', timeZone:'UTC'});
+  const localDay = new Intl.DateTimeFormat('sv-SE', {year:'numeric', month:'2-digit', day:'2-digit', timeZone:'America/Sao_Paulo'});
   const integer = new Intl.NumberFormat('pt-BR', {maximumFractionDigits:0});
   const decimal = new Intl.NumberFormat('pt-BR', {maximumFractionDigits:2});
   const signed = new Intl.NumberFormat('pt-BR', {maximumFractionDigits:1, signDisplay:'always'});
+  const axisNumber = new Intl.NumberFormat('pt-BR', {notation:'compact', maximumFractionDigits:1});
   const moneyFormats = new Map();
+  const svgNamespace = 'http://www.w3.org/2000/svg';
+  const symbols = {
+    trophy:'<path d="M8 21h8m-4-4v4m-5-18h10v7a5 5 0 0 1-10 0V3ZM7 5H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4"/>',
+    loss:'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>',
+    people:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/>',
+    percent:'<path d="m5 19 14-14"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+    bars:'<path d="M4 21v-7m5 7V9m5 12V5m5 16V2"/>',
+    funnel:'<path d="M3 4h18l-7 8v6l-4 2v-8Z"/><path d="M6.5 8h11"/>',
+    deals:'<path d="m3 11 5-6 4 2 4-2 5 6-7 7a2.8 2.8 0 0 1-4 0zm9-4-3.5 3.5a2 2 0 0 0 2.8 2.8l2.1-2.1 5.2 5.2M7 15l2-2"/>',
+    tasks:'<path d="m3 6 1.6 1.6L7.5 4M3 12l1.6 1.6 2.9-3.6M3 18l1.6 1.6 2.9-3.6M11 6h10m-10 6h10m-10 6h10"/>',
+    calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+    clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    building:'<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M9 7h1m4 0h1m-6 4h1m4 0h1m-6 4h1m4 0h1m-5 6v-3h4v3"/>',
+    integrations:'<path d="M5 9h5V6a2 2 0 0 1 4 0v3h5v4h-2a2 2 0 0 0 0 4h2v4H5v-4h2a2 2 0 0 0 0-4H5Z"/>',
+    database:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+    arrow:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
+    chevron:'<path d="m6 9 6 6 6-6"/>',
+  };
+  const metricSymbols = {won:'trophy', lost:'loss', leads:'people', win_rate:'percent'};
+  const stageTones = {'Em contato':'contact', Proposta:'proposal', 'Orçamento aprovado':'proposal', 'Negociação':'negotiation', Ganho:'proposal', Clientes:'proposal', Perdido:'lost'};
+  const taskKinds = {followup:'Retorno', meeting:'Reunião', task:'Tarefa'};
   let lastChoice = 1;
   let stopLastView;
 
@@ -21,6 +45,21 @@ window.IntelligentDashboard = (() => {
     node.type = 'button';
     node.addEventListener('click', action);
     return node;
+  }
+
+  function glyph(name, className) {
+    const icon = document.createElementNS(svgNamespace, 'svg');
+    if (className) icon.setAttribute('class', className);
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('fill', 'none');
+    icon.setAttribute('stroke', 'currentColor');
+    icon.setAttribute('stroke-width', '1.7');
+    icon.setAttribute('stroke-linecap', 'round');
+    icon.setAttribute('stroke-linejoin', 'round');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.setAttribute('focusable', 'false');
+    icon.innerHTML = symbols[name];
+    return icon;
   }
 
   function number(value) {
@@ -60,34 +99,101 @@ window.IntelligentDashboard = (() => {
     return { text:signed.format(diff * 100 / Math.abs(previous)) + '%', up:diff > 0 };
   }
 
-  function metricCard(metric, compact = false) {
+  function sparkline(metric, series) {
+    const values = series.map(row => number(row.metrics?.[metric.id]));
+    const available = values.filter(value => value !== null);
+    if (available.length < 2) return null;
+    const min = Math.min(...available);
+    const max = Math.max(...available);
+    const graph = document.createElementNS(svgNamespace, 'svg');
+    graph.setAttribute('class', 'idash-sparkline');
+    graph.setAttribute('aria-hidden', 'true');
+    graph.setAttribute('viewBox', '0 0 112 40');
+    graph.setAttribute('preserveAspectRatio', 'none');
+    let run = [];
+    function drawRun() {
+      if (run.length < 2) return;
+      let curve = 'M ' + run[0].join(',');
+      for (let i = 1; i < run.length; i++) {
+        const [x,y] = run[i];
+        const [beforeX,beforeY] = run[i - 1];
+        const center = (beforeX + x) / 2;
+        curve += ` C ${center},${beforeY} ${center},${y} ${x},${y}`;
+      }
+      const shade = document.createElementNS(svgNamespace, 'path');
+      shade.setAttribute('class', 'idash-spark-area');
+      shade.setAttribute('d', curve + ' L ' + run.at(-1)[0] + ',39 L ' + run[0][0] + ',39 Z');
+      const line = document.createElementNS(svgNamespace, 'path');
+      line.setAttribute('class', 'idash-spark-line');
+      line.setAttribute('d', curve);
+      graph.append(shade, line);
+    }
+    values.forEach((value, index) => {
+      if (value === null) {
+        drawRun();
+        run = [];
+      } else {
+        run.push([1 + index * 110 / (values.length - 1), max === min ? 23 : 33 - (value - min) * 26 / (max - min)]);
+      }
+    });
+    drawRun();
+    return graph.childElementCount ? graph : null;
+  }
+
+  function metricCard(metric, compact = false, series = []) {
     const card = el('div', compact ? 'idash-minimetric' : 'idash-metric');
     const difference = variation(metric);
-    card.append(el('dt', 'idash-metric-label', metric.label), el('dd', 'idash-metric-value', format(metric.value, metric)));
+    const label = el('dt', 'idash-metric-label', metric.label);
+    card.append(label, el('dd', 'idash-metric-value', format(metric.value, metric)));
+    if (!compact) {
+      card.dataset.metric = metric.id;
+      label.prepend(glyph(metricSymbols[metric.id] || 'bars', 'idash-metric-icon'));
+      const graph = sparkline(metric, series);
+      if (graph) {
+        const preview = el('dd', 'idash-spark');
+        preview.append(graph);
+        card.append(preview);
+      }
+      if (metric.note) label.title = metric.note;
+    }
     if (number(metric.previous) !== null) {
       const comparison = el('dd', 'idash-comp');
       if (difference) {
         const change = el('span', 'idash-change', difference.text);
-        change.dataset.direction = difference.up ? 'up' : 'down';
+        const lessIsBetter = ['lost','cost','cpc','cpa','position'].includes(metric.id);
+        change.dataset.tone = difference.up !== lessIsBetter ? 'positive' : 'negative';
         change.setAttribute('aria-label', 'Variação de ' + difference.text);
         comparison.append(change);
       }
-      comparison.append(el('span', 'idash-before', 'Anterior ' + format(metric.previous, metric)));
+      const before = el('span', 'idash-before', compact || !difference ?
+        'Anterior ' + format(metric.previous, metric) : 'em relação ao período anterior');
+      before.title = 'Valor anterior ' + format(metric.previous, metric);
+      comparison.append(before);
       card.append(comparison);
     }
-    if (metric.note) card.append(el('dd', compact ? 'idash-note idash-mini-note' : 'idash-note', metric.note));
+    if (compact && metric.note) card.append(el('dd', 'idash-note idash-mini-note', metric.note));
     return card;
   }
 
-  function metricsList(metrics, compact = false) {
+  function metricsList(metrics, compact = false, series = []) {
     const list = el('dl', compact ? 'idash-source-metrics' : 'idash-metrics');
-    list.append(...metrics.map(metric => metricCard(metric, compact)));
+    list.append(...metrics.map(metric => metricCard(metric, compact, series)));
     return list;
   }
 
-  function panel(title) {
+  function panel(title, symbol, action) {
     const section = el('section', 'idash-panel');
-    section.append(el('h2', 'idash-section-title', title));
+    const header = el('header', 'idash-panel-head');
+    const heading = el('h2', 'idash-section-title');
+    if (symbol) heading.append(glyph(symbol, 'idash-panel-icon'));
+    heading.append(el('span', '', title));
+    header.append(heading);
+    if (action) {
+      const link = button(action.label, action.run, 'idash-panel-link');
+      link.append(glyph('arrow'));
+      header.append(link);
+    }
+    section.append(header);
     return section;
   }
 
@@ -103,28 +209,45 @@ window.IntelligentDashboard = (() => {
     const samples = series.map(row => ({label:row.label, value:number(row.metrics?.[metric.id])}));
     const valid = samples.map(sample => sample.value).filter(value => value !== null);
     if (!valid.length) return el('p', 'idash-empty', 'Sem valores para este indicador no período.');
-    const min = Math.min(0, ...valid);
-    const max = Math.max(0, ...valid);
-    const span = max - min || 1;
+    const low = Math.min(0, ...valid);
+    const high = Math.max(0, ...valid);
+    const interval = (high - low) / 6 || 1;
+    const magnitude = 10 ** Math.floor(Math.log10(interval));
+    const scale = [1, 2, 2.5, 5, 10].find(value => value * magnitude >= interval) * magnitude;
+    const step = metric.format === 'int' ? Math.max(1, Math.ceil(scale)) : scale;
+    const min = Math.floor(low / step) * step;
+    const max = Math.ceil(high / step) * step || (low < 0 ? 0 : step);
+    const span = max - min;
     const axes = el('div', 'idash-bars');
     axes.setAttribute('aria-hidden', 'true');
+    const marks = el('div', 'idash-gridlines');
+    for (let i = 0; i <= Math.round(span / step); i++) {
+      const value = min + step * i;
+      const line = el('div', 'idash-gridline');
+      line.style.setProperty('--tick', ((value - min) / span * 100) + '%');
+      if (i === Math.round(-min / step)) line.dataset.baseline = 'true';
+      line.append(el('span', '', axisNumber.format(value)));
+      marks.append(line);
+    }
+    const columns = el('div', 'idash-columns');
     for (const sample of samples) {
       const column = el('div', 'idash-column');
       const view = el('div', 'idash-plot');
-      view.style.setProperty('--baseline', ((-min / span) * 100) + '%');
-      const bar = el('div', 'idash-bar');
       if (sample.value !== null) {
+        const bar = el('div', 'idash-bar');
         bar.style.setProperty('--range', (Math.abs(sample.value) / span * 100) + '%');
         bar.style.setProperty('--from', (Math.min(0, sample.value) - min) / span * 100 + '%');
+        if (sample.value < 0) bar.dataset.negative = 'true';
+        view.append(bar);
       }
-      if (sample.value === null) bar.hidden = true;
-      if (sample.value < 0) bar.dataset.negative = 'true';
-      view.append(bar);
       const value = el('span', 'idash-bar-value', format(sample.value, metric));
+      value.style.setProperty('--above', ((Math.max(0, sample.value ?? 0) - min) / span * 100) + '%');
+      view.append(value);
       column.title = sample.label + ' · ' + value.textContent;
-      column.append(value, view, el('span', 'idash-bar-label', sample.label));
-      axes.append(column);
+      column.append(view, el('span', 'idash-bar-label', sample.label));
+      columns.append(column);
     }
+    axes.append(marks, columns);
     const details = el('details', 'idash-chart-details');
     const table = el('table', 'idash-table');
     const headings = el('tr');
@@ -164,7 +287,7 @@ window.IntelligentDashboard = (() => {
       if (group.childElementCount) options.append(group);
     }
     if (!available.length) return null;
-    const section = panel('Evolução no período');
+    const section = panel('Evolução dos resultados', 'bars');
     section.classList.add('idash-chart');
     const control = el('label', 'idash-chart-control');
     control.append(el('span', '', 'Indicador'));
@@ -246,68 +369,260 @@ window.IntelligentDashboard = (() => {
     return section;
   }
 
+  function funnelCard(funnel) {
+    const section = panel('Funil de vendas', 'funnel');
+    section.classList.add('idash-executive-card', 'idash-funnel-card');
+    const steps = funnel?.steps ?? [];
+    const total = steps.reduce((sum, step) => sum + Math.max(0, number(step.count) ?? 0), 0);
+    if (steps.length) {
+      const list = el('ul', 'idash-funnel');
+      for (const step of steps) {
+        const count = Math.max(0, number(step.count) ?? 0);
+        const rate = total ? count / total * 100 : 0;
+        const row = el('li', 'idash-funnel-row');
+        const heading = el('div', 'idash-funnel-label');
+        heading.append(el('span', '', step.label), el('span', '', integer.format(count) + ' (' + decimal.format(rate) + '%)'));
+        const track = el('div', 'idash-funnel-track');
+        track.setAttribute('aria-hidden', 'true');
+        const fill = el('span');
+        fill.style.setProperty('--share', rate + '%');
+        track.append(fill);
+        row.append(heading, track);
+        list.append(row);
+      }
+      section.append(list);
+    }
+    section.append(el('p', 'idash-executive-note', funnel?.note || 'Funil indisponível.'));
+    return section;
+  }
+
+  function displayDay(value, relative = false) {
+    const date = new Date(value + 'T00:00:00Z');
+    if (!Number.isFinite(+date)) return '';
+    if (relative) {
+      const now = new Date();
+      if (value === localDay.format(now)) return 'Hoje';
+      if (value === localDay.format(new Date(+now + 86400000))) return 'Amanhã';
+    }
+    return shortDay.format(date).replace(' de ', ' ').replace('.', '');
+  }
+
+  function recentDealsCard({recentDeals = [], recentDealsStatus}, {navigate, openDeal}) {
+    const section = panel('Negócios recentes', 'deals', {
+      label:'Ver todos os negócios', run:() => navigate?.('deals')
+    });
+    section.classList.add('idash-executive-card', 'idash-recent-card');
+    if (!recentDeals.length) {
+      section.append(el('p', 'idash-executive-empty',
+        recentDealsStatus === 'ok' ? 'Nenhum negócio cadastrado.' : 'Não foi possível consultar os negócios.'));
+      return section;
+    }
+    const frame = el('div', 'idash-recent-wrap');
+    const table = el('table', 'idash-recent-table');
+    const head = el('tr');
+    for (const label of ['Empresa / negócio', 'Etapa', 'Próxima ação']) {
+      const cell = el('th', '', label);
+      cell.scope = 'col';
+      head.append(cell);
+    }
+    table.createTHead().append(head);
+    const body = table.createTBody();
+    for (const deal of recentDeals) {
+      const row = el('tr');
+      const title = el('th');
+      title.scope = 'row';
+      const company = deal.company || deal.name;
+      const open = button(company, () => openDeal ? openDeal(deal.id) : navigate?.('deals'), 'idash-deal-link');
+      open.prepend(glyph('building'));
+      title.append(open);
+      if (company !== deal.name) title.append(el('small', 'idash-row-secondary', deal.name));
+      const stage = el('td');
+      const badge = el('span', 'idash-stage-badge', deal.stage || '—');
+      badge.dataset.tone = stageTones[deal.stage] || 'neutral';
+      stage.append(badge);
+      const next = el('td');
+      const action = el('div', 'idash-next-action');
+      if (deal.dueOn) action.append(glyph('calendar'));
+      action.append(el('span', '', deal.nextAction || '—'));
+      const due = displayDay(deal.dueOn, true);
+      if (due) action.append(el('small', '', due));
+      next.append(action);
+      row.append(title, stage, next);
+      body.append(row);
+    }
+    frame.append(table);
+    section.append(frame);
+    return section;
+  }
+
+  function upcomingTasksCard({tasks = [], tasksStatus}, {navigate, completeTask}) {
+    const section = panel('Próximas tarefas', 'tasks', {
+      label:'Ver todas as tarefas', run:() => navigate?.('commercialTasks')
+    });
+    section.classList.add('idash-executive-card', 'idash-tasks-card');
+    if (!tasks.length) {
+      section.append(el('p', 'idash-executive-empty',
+        tasksStatus === 'ok' ? 'Nenhuma tarefa pendente.' : 'Não foi possível consultar as tarefas.'));
+      return section;
+    }
+    const list = el('ul', 'idash-task-list');
+    const feedback = el('p', 'idash-task-feedback');
+    feedback.setAttribute('role', 'status');
+    for (const task of tasks) {
+      const row = el('li', 'idash-task-row');
+      const text = el('div', 'idash-task-copy');
+      text.append(el('strong', 'idash-task-name', task.title));
+      const detail = [taskKinds[task.kind], task.dealName || task.responsible].filter(Boolean).join(' · ');
+      if (detail) text.append(el('small', 'idash-row-secondary', detail));
+      if (completeTask && Number.isSafeInteger(+task.id) && +task.id > 0) {
+        const check = el('input', 'idash-task-check');
+        check.type = 'checkbox';
+        check.setAttribute('aria-label', 'Concluir ' + task.title);
+        check.addEventListener('change', async () => {
+          if (!check.checked) return;
+          check.disabled = true;
+          feedback.textContent = '';
+          try {
+            await completeTask(+task.id);
+          } catch {
+            check.checked = false;
+            check.disabled = false;
+            feedback.textContent = 'A tarefa continua pendente. Tente concluir novamente.';
+          }
+        });
+        row.append(check);
+      }
+      row.append(text);
+      const due = displayDay(task.dueOn, true);
+      if (due) {
+        const isOverdue = task.dueOn < localDay.format(new Date());
+        const badge = el('span', 'idash-due');
+        if (isOverdue) badge.title = 'Prazo vencido';
+        badge.append(glyph('clock'), el('span', '', due));
+        row.append(badge);
+      }
+      list.append(row);
+    }
+    section.append(list, feedback);
+    return section;
+  }
+
+  function integrationStrip(integrations, navigate) {
+    if (!integrations?.length) return null;
+    const section = panel('Integrações', 'integrations');
+    section.classList.add('idash-executive-card', 'idash-integrations-strip');
+    const providers = {
+      kommo:'kommo.png',
+      meeventos:'meeventos.png',
+    };
+    const statuses = {connected:'Conectado', configured:'Configurado', unconfigured:'Sem conexão', unknown:'Sem verificação'};
+    const list = el('ul', 'idash-provider-list');
+    for (const entry of integrations) {
+      const wrapper = el('li');
+      const provider = button('', () => navigate?.('integrations'), 'idash-provider');
+      const mark = el('span', 'idash-provider-icon');
+      if (Object.hasOwn(providers, entry.id)) {
+        const logo = el('img');
+        logo.alt = '';
+        logo.src = '/integration-icons/' + providers[entry.id];
+        logo.width = logo.height = 24;
+        mark.append(logo);
+      } else {
+        mark.append(glyph('database'));
+      }
+      const name = el('span');
+      name.append(el('strong', '', entry.label));
+      const status = el('small', 'idash-provider-status', statuses[entry.status] || statuses.unknown);
+      status.dataset.status = entry.status;
+      name.append(status);
+      provider.append(mark, name);
+      wrapper.append(provider);
+      list.append(wrapper);
+    }
+    section.append(list);
+    return section;
+  }
+
   function showReport(output, report, actions) {
     const commercial = report.commercial || {};
     const marketing = report.marketing || {};
+    const executive = report.executive || {};
     const sections = [];
-    const sales = panel('Vendas e leads');
+    const sales = el('section', 'idash-kpis');
+    sales.setAttribute('aria-label', 'Vendas e leads');
     const metrics = commercial.metrics || [];
-    sales.append(metrics.length ? metricsList(metrics) : el('p', 'idash-empty', 'Os indicadores comerciais estão indisponíveis.'));
+    const salesSeries = (commercial.series || []).map(row => {
+      const values = row.metrics || {};
+      const won = number(values.won);
+      const lost = number(values.lost);
+      if (number(values.win_rate) !== null || won === null || lost === null || won + lost <= 0) return row;
+      return {...row, metrics:{...values, win_rate:100 * won / (won + lost)}};
+    });
+    sales.append(metrics.length ? metricsList(metrics, false, salesSeries) : el('p', 'idash-empty', 'Os indicadores comerciais estão indisponíveis.'));
     if (!metrics.length) sales.append(button('Tentar novamente', actions.retry, 'idash-action'));
-    const explanation = notesList(commercial.notes);
-    if (explanation) sales.append(explanation);
     sections.push(sales);
 
     const chartMetrics = [...new Map([
       ...metrics, ...(commercial.sources || []).flatMap(sourceMetrics),
     ].map(metric => [metric.id,metric])).values()];
     const trend = chart([
-      {label:'Comercial', metrics:chartMetrics, series:commercial.series || []},
+      {label:'Comercial', metrics:chartMetrics, series:salesSeries},
       ...(marketing.sources || []).map(source => ({label:source.label, metrics:sourceMetrics(source), series:source.series || []})),
-    ]);
-    const highlights = insightsCard(report.insights);
-    if (trend && highlights) {
-      const spread = el('div', 'idash-spread');
-      spread.append(trend, highlights);
-      sections.push(spread);
-    } else if (trend || highlights) {
-      sections.push(trend || highlights);
+    ]) || panel('Evolução dos resultados', 'bars');
+    if (!trend.classList.contains('idash-chart')) {
+      trend.classList.add('idash-chart');
+      trend.append(el('p', 'idash-executive-empty', 'Não há valores para montar o gráfico no período.'));
     }
-    const breakdown = sourceSection('Vendas por origem', commercial.sources, [], actions);
+    const overview = el('div', 'idash-spread idash-overview-spread');
+    overview.append(trend, funnelCard(executive.funnel));
+    sections.push(overview);
+    const work = el('div', 'idash-spread idash-work-spread');
+    work.append(recentDealsCard(executive, actions), upcomingTasksCard(executive, actions));
+    sections.push(work);
+    const integrations = integrationStrip(executive.integrations, actions.navigate);
+    if (integrations) sections.push(integrations);
+    const highlights = insightsCard(report.insights);
+    if (highlights) sections.push(highlights);
+    const breakdown = sourceSection('Vendas por origem', commercial.sources, commercial.notes, actions);
     if (breakdown) sections.push(breakdown);
     const channels = sourceSection('Marketing', marketing.sources, marketing.notes, actions);
     if (channels) sections.push(channels);
     output.replaceChildren(...sections);
   }
 
-  function mount(host, {apiFetch, navigate} = {}) {
+  function mount(host, {apiFetch, navigate, openDeal, periodHost} = {}) {
     stopLastView?.();
     const root = el('div', 'idash');
     const toolbar = el('div', 'idash-toolbar');
-    const tabs = el('div', 'idash-periods');
-    tabs.setAttribute('role', 'group');
-    tabs.setAttribute('aria-label', 'Período do painel');
-    const ranges = el('div', 'idash-ranges');
-    const current = el('p', 'idash-current-range');
-    const previous = el('p', 'idash-previous-range');
-    ranges.append(current, previous);
+    const menu = el('label', 'idash-period-menu');
+    const range = el('span', 'idash-period-value', labels[lastChoice]);
+    range.setAttribute('aria-hidden', 'true');
+    const periods = el('select');
+    periods.setAttribute('aria-label', 'Período do painel');
+    const comparison = el('span', 'sr-only');
+    comparison.id = 'idash-comparison-period';
+    periods.setAttribute('aria-describedby', comparison.id);
+    periods.setAttribute('aria-live', 'off');
+    for (const months of [1,3,6]) {
+      const option = el('option', '', labels[months]);
+      option.value = String(months);
+      periods.append(option);
+    }
+    menu.append(glyph('calendar'), range, glyph('chevron'), periods, comparison);
+    periods.addEventListener('change', () => { void load(Number(periods.value)); });
     const content = el('div', 'idash-content');
     const feedback = el('p', 'idash-feedback');
     feedback.setAttribute('role', 'status');
     feedback.hidden = true;
-    toolbar.append(tabs, ranges);
-    root.append(toolbar, feedback, content);
+    if (periodHost) periodHost.replaceChildren(menu);
+    else {
+      toolbar.append(menu);
+      root.append(toolbar);
+    }
+    root.append(feedback, content);
     host.replaceChildren(root);
     let controller;
     let active = true;
-    const periodButtons = new Map();
-    for (const months of [1,3,6]) {
-      const control = button(labels[months], () => {
-        if (lastChoice !== months) void load(months);
-      });
-      periodButtons.set(months, control);
-      tabs.append(control);
-    }
     const observer = new MutationObserver(() => {
       if (!host.contains(root)) stop();
     });
@@ -316,20 +631,22 @@ window.IntelligentDashboard = (() => {
       active = false;
       controller?.abort();
       observer.disconnect();
+      menu.remove();
       if (stopLastView === stop) stopLastView = undefined;
     }
     stopLastView = stop;
 
     async function load(months) {
       lastChoice = months;
-      for (const [option, control] of periodButtons) control.setAttribute('aria-pressed', String(option === months));
+      periods.value = String(months);
       controller?.abort();
       const request = new AbortController();
       controller = request;
       content.replaceChildren();
       content.setAttribute('aria-busy', 'true');
-      current.textContent = '';
-      previous.textContent = '';
+      range.textContent = labels[months];
+      comparison.textContent = '';
+      menu.title = '';
       feedback.textContent = 'Carregando dados de ' + labels[months] + '…';
       feedback.hidden = false;
       try {
@@ -337,10 +654,19 @@ window.IntelligentDashboard = (() => {
         if (!response.ok) throw Error('Não foi possível consultar os indicadores.');
         const report = await response.json();
         if (!active || request.signal.aborted || !host.contains(root)) return;
-        current.textContent = dateRange(report.period);
+        const currentRange = dateRange(report.period);
+        if (currentRange) range.textContent = currentRange.replace(/ de /g, ' ').replace(/\./g, '');
         const previousRange = dateRange(report.previous);
-        previous.textContent = previousRange ? 'Comparação com ' + previousRange : '';
-        showReport(content, report, {navigate, retry:() => load(months)});
+        comparison.textContent = [currentRange, previousRange && 'Comparação com ' + previousRange].filter(Boolean).join('. ');
+        menu.title = comparison.textContent;
+        async function completeTask(id) {
+          const response = await apiFetch('/api/commercial-workspace/tasks/' + id, {
+            method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({completed:true})
+          });
+          if (!response.ok) throw Error('Não foi possível concluir a tarefa.');
+          if (active && controller === request && host.contains(root)) void load(months);
+        }
+        showReport(content, report, {navigate, openDeal, completeTask, retry:() => load(months)});
         feedback.hidden = true;
       } catch {
         if (!active || request.signal.aborted || !host.contains(root)) return;

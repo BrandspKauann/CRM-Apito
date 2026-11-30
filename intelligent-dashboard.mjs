@@ -1,3 +1,5 @@
+import {dashboardExecutive} from './dashboard-executive.mjs';
+
 const dateFormat = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit'
 });
@@ -102,9 +104,10 @@ export async function handleDashboard(req, res, {query, readKommoChanges, commer
   }
   const months = Number(requested[0] ?? 1);
   const dates = dashboardPeriods(months);
-  const [sales, traffic] = await Promise.allSettled([
+  const [sales, traffic, summary] = await Promise.allSettled([
     commercial({query, readKommoChanges, ...dates}),
-    marketing(dates)
+    marketing(dates),
+    dashboardExecutive(query)
   ]);
   if (sales.status === 'rejected') dashboardError('comercial', sales.reason);
   if (traffic.status === 'rejected') dashboardError('marketing', traffic.reason);
@@ -114,9 +117,14 @@ export async function handleDashboard(req, res, {query, readKommoChanges, commer
   const marketingData = traffic.status === 'fulfilled' ? traffic.value : {
     sources: [], notes: ['Relatórios do Google temporariamente indisponíveis. Atualize para tentar novamente.']
   };
+  if (summary.status === 'rejected') dashboardError('executivo', summary.reason);
+  const executive = summary.status === 'fulfilled' ? summary.value : await dashboardExecutive();
+  if (commercialData.sources.some(source => source.id === 'kommo' && source.live === true)) {
+    executive.integrations.find(source => source.id === 'kommo').status = 'connected';
+  }
   send(res, 200, {
     months, period: dates.period, previous: dates.previous, commercial: commercialData, marketing: marketingData,
-    insights: dashboardInsights(commercialData, marketingData)
+    insights: dashboardInsights(commercialData, marketingData), executive
   });
   return true;
 }

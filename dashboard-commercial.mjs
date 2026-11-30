@@ -185,7 +185,7 @@ export async function dashboardCommercial({query,period,previous,buckets,readKom
     kommoMetric('win_rate','Taxa de ganho',rate,'percent','Negócios ganhos entre os negócios com desfecho na Kommo.'),
   ];
   const sources=[
-    {id:'kommo',label:'Kommo',note:kommoNote,period:coveredPeriod,previousPeriod:coveredPrevious,metrics},
+    {id:'kommo',label:'Kommo',note:kommoNote,period:coveredPeriod,previousPeriod:coveredPrevious,live:kommo.live === true,metrics},
     {id:'crm',label:'CRM Apito',note:historyNote,metrics:[
       metricOf('crm_leads','Novas entradas no CRM',r=>total('crm_leads',r,flags.inbox),'int','Triagem criada no CRM, de origem manual, formulário, e-mail ou chat.'),
       historyMetric('crm_opportunities','Oportunidades criadas'),
@@ -207,7 +207,7 @@ export async function dashboardCommercial({query,period,previous,buckets,readKom
   const series=buckets.map(range=>({
     label:range.label,
     metrics:{
-      won:won(range),lost:lost(range),leads:leads(range),
+      won:won(range),lost:lost(range),leads:leads(range),win_rate:rate(range),
       crm_leads:total('crm_leads',range,flags.inbox),
       me_approved:total('me_approved',range,hasEventsImport),
       revenue:total('revenue',range,flags.finance),expenses:total('expenses',range,flags.finance),

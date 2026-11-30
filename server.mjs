@@ -28,6 +28,7 @@ const assets = {
   '/': ['index.html', 'text/html'],
   '/favicon.png': ['favicon.png', 'image/png'],
   '/style.css': ['style.css', 'text/css'],
+  '/executive-theme.css': ['executive-theme.css', 'text/css'],
   '/auth.css': ['auth.css', 'text/css'],
   '/dashboard.css': ['dashboard.css', 'text/css'],
   '/intelligent-dashboard.js': ['intelligent-dashboard.js', 'text/javascript'],

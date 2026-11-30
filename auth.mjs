@@ -31,28 +31,29 @@ function cookieOptions(req) {
   const secure = req.socket?.encrypted || req.headers['x-forwarded-proto'] === 'https';
   return `Path=/; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
 }
-function isAuthenticated(req) {
+export function authenticatedUsername(req) {
   const raw = (req.headers.cookie || '').split(';').map(part => part.trim()).find(part => part.startsWith(cookieName + '='));
-  if (!raw) return false;
+  if (!raw) return null;
   const [payload, mac] = raw.slice(cookieName.length + 1).split('.');
-  if (!payload || !mac || !equal(signature(payload), mac)) return false;
+  if (!payload || !mac || !equal(signature(payload), mac)) return null;
   try {
     const session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return accounts.has(session.user) && Number.isSafeInteger(session.expires) && session.expires > Date.now();
-  } catch { return false; }
+    return accounts.has(session.user) && Number.isSafeInteger(session.expires) && session.expires > Date.now() ? session.user : null;
+  } catch { return null; }
 }
 function issueCookie(req, user) {
   const payload = Buffer.from(JSON.stringify({user, expires: Date.now() + lifetimeSeconds * 1000})).toString('base64url');
   return `${cookieName}=${payload}.${signature(payload)}; Max-Age=${lifetimeSeconds}; ${cookieOptions(req)}`;
 }
 export function requireAuth(req, res) {
-  if (isAuthenticated(req)) return true;
+  if (authenticatedUsername(req)) return true;
   send(res, 401, {error: 'Acesso não autorizado'});
   return false;
 }
 export async function handleAuth(req, res) {
   if (req.url === '/api/session' && req.method === 'GET') {
-    send(res, 200, {authenticated: isAuthenticated(req)});
+    const user = authenticatedUsername(req);
+    send(res, 200, user ? {authenticated: true, user} : {authenticated: false});
     return true;
   }
   if (req.url === '/api/logout' && req.method === 'POST') {
@@ -82,10 +83,4 @@ export async function handleAuth(req, res) {
   }
   send(res, 200, {ok: true}, {'Set-Cookie': issueCookie(req, body.username)});
   return true;
-}
-
-export function authenticatedUsername(req) {
-  if (!isAuthenticated(req)) return null;
-  const raw=(req.headers.cookie||'').split(';').map(p=>p.trim()).find(p=>p.startsWith(cookieName+'='));
-  return JSON.parse(Buffer.from(raw.slice(cookieName.length+1).split('.')[0],'base64url').toString('utf8')).user;
 }
