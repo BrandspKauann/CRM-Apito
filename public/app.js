@@ -676,7 +676,7 @@ function draw() {
     deals: 'Acompanhe cada oportunidade até o fechamento.',
     staffing: 'Organize as vagas, os convites e as confirmações de cada evento.',
     automations: 'Defina o que acontece quando um negócio é criado ou muda de etapa.',
-    integrations: 'Configure as conexões com Kommo e MeEventos.'
+    integrations: 'Acompanhe o status e reconecte os serviços usados pelo CRM.'
   })[page];
   $('#create').innerHTML = icon('plus', 18) + '<span>' +
     (page === 'companies' ? 'Nova empresa' : page === 'contacts' ? 'Novo contato' : 'Nova oportunidade') +
@@ -723,78 +723,192 @@ function changePage(next) {
   draw();
   window.scrollTo(0, 0);
 }
+const crmIntegrations = [
+  {
+    id: 'kommo', title: 'Kommo', category: 'Contatos e oportunidades',
+    description: 'Consulte dados da conta e acompanhe a importação.',
+    placeholder: 'https://suaempresa.kommo.com', tokenHint: 'Token de longa duração da integração privada'
+  },
+  {
+    id: 'meeventos', title: 'MeEventos', category: 'Eventos e clientes',
+    description: 'O CRM tem dados importados do MeEventos. Para novas consultas, configure o acesso à conta.',
+    placeholder: 'https://seusistema.com.br', tokenHint: 'API Token da Loja de Apps'
+  }
+];
+const googleIntegrations = [
+  {
+    id: 'google-analytics', title: 'Google Analytics (GA4)', category: 'Tráfego do site',
+    url: 'https://analytics.google.com/', details: 'Abra a propriedade do site no Google Analytics para revisar o acesso.'
+  },
+  {
+    id: 'google-search-console', title: 'Google Search Console', category: 'Desempenho na busca',
+    url: 'https://search.google.com/search-console', details: 'Abra a propriedade do site no Search Console para revisar o acesso.'
+  },
+  {
+    id: 'google-ads', title: 'Google Ads', category: 'Campanhas e anúncios',
+    url: 'https://ads.google.com/', details: 'Abra a conta de anúncios no Google Ads para revisar o acesso.'
+  }
+];
+const integrationStatus = {
+  checking: 'Verificando…',
+  connected: 'Conectada',
+  disconnected: 'Não conectada'
+};
+
+function integrationHeading({id, title, category}, state, label = integrationStatus[state]) {
+  return `<div class="integration-heading">
+    <span class="integration-logo ${id}" aria-hidden="true">${title[0]}</span>
+    <div class="integration-name"><small>${category}</small><h2>${title}</h2></div>
+    <span class="status is-${state}" role="status">${label}</span>
+  </div>`;
+}
+
+function setIntegrationStatus(card, state) {
+  const status = card.querySelector('.status');
+  status.className = 'status is-' + state;
+  status.textContent = integrationStatus[state];
+}
+
+function renderCrmIntegration(integration, config = {connected: false, baseUrl: ''}) {
+  const {id, description, placeholder, tokenHint} = integration;
+  return `<article class="integration-card" data-provider="${id}">
+    ${integrationHeading(integration, config.connected ? 'checking' : 'disconnected')}
+    <p class="integration-description">${description}</p>
+    <div class="integration-actions">
+      <button type="button" data-reconnect="${id}" ${config.connected ? 'data-has-config disabled' : ''}>Reconectar</button>
+      <button type="button" data-preview="${id}" hidden>Consultar dados</button>
+    </div>
+    <details class="integration-settings">
+      <summary>Editar conexão</summary>
+      <form data-integration="${id}"><fieldset>
+        <label>Endereço da conta
+          <input name="baseUrl" type="url" required placeholder="${placeholder}" value="${esc(config.baseUrl)}">
+        </label>
+        <label>${tokenHint}
+          <input name="token" type="password" autocomplete="off" placeholder="${config.connected ? 'Deixe vazio para manter o token' : 'Cole o token aqui'}">
+        </label>
+        <div class="integration-actions">
+          <button type="button" data-test="${id}">Testar conexão</button>
+          <button type="submit">Salvar conexão</button>
+        </div>
+      </fieldset></form>
+    </details>
+    <p class="integration-feedback" role="status"></p>
+    ${id === 'kommo' ? '<div id="kommo-import-panel"></div>' : ''}
+    <div class="integration-preview"></div>
+  </article>`;
+}
+
+function renderGoogleIntegration(integration) {
+  return `<article class="integration-card" data-provider="${integration.id}">
+    ${integrationHeading(integration, 'disconnected', 'Fora do CRM')}
+    <p class="integration-description">Leitura pela API validada fora do CRM. A conexão no CRM está pendente.</p>
+    <details class="integration-settings">
+      <summary>Reconectar</summary>
+      <p class="integration-description">${integration.details}</p>
+      <a href="${integration.url}" target="_blank" rel="noopener noreferrer">Abrir ${integration.title}</a>
+    </details>
+  </article>`;
+}
+
 async function drawIntegrations() {
-  $('#content').innerHTML = '<p class="loading-state">Carregando integrações...</p>';
+  const content = $('#content');
+  const grid = document.createElement('div');
+  grid.className = 'integration-grid';
+  grid.innerHTML = '<p class="loading-state">Carregando integrações…</p>';
+  content.replaceChildren(grid);
   try {
     const response = await apiFetch('/api/integrations');
     if (!response.ok) throw Error('Não foi possível carregar as integrações.');
     const settings = await response.json();
-    if (page !== 'integrations') return;
-    $('#content').innerHTML = '<div class="integration-grid">' +
-      [
-        ['kommo', 'Kommo', 'CRM e contatos',
-          'Subdomínio da conta, como https://suaempresa.kommo.com',
-          'Token de longa duração da integração privada'],
-        ['meeventos', 'Meeventos', 'Eventos e clientes',
-          'URL HTTPS do seu sistema Meeventos', 'API Token da Loja de Apps']
-      ].map(([id, title, category, placeholder, hint]) => {
-        const connected = settings[id].connected;
-        return '<article class="integration-card"><div class="integration-heading">' +
-          '<span class="integration-logo ' + id + '">' + title[0] + '</span>' +
-          '<div class="integration-name"><small>' + category + '</small><h2>' + title + '</h2></div>' +
-          '<span class="status ' + (connected ? 'is-connected' : '') + '">' +
-          (connected ? 'Configurada' : 'Não conectada') + '</span></div>' +
-          '<p class="integration-description">' + hint + '</p>' +
-          '<form data-integration="' + id + '"><label>Endereço da conta' +
-          '<input name="baseUrl" type="url" required placeholder="' + placeholder +
-          '" value="' + esc(settings[id].baseUrl) + '"></label>' +
-          '<label>Token de acesso<input name="token" type="password" autocomplete="off" placeholder="' +
-          (connected ? 'Deixe vazio para manter o token' : 'Cole o token aqui') +
-          '"></label><div class="integration-actions"><button type="button" data-test="' + id +
-          '">Testar conexão</button><button type="submit">Salvar conexão</button>' +
-          (connected ? '<button type="button" data-preview="' + id + '">Consultar dados</button>' : '') +
-          '</div></form><p class="integration-feedback" role="status"></p>' +
-          (id === 'kommo' ? '<div id="kommo-import-panel"></div>' : '') +
-          '<div class="integration-preview"></div></article>';
-      }).join('') + '</div>';
-    if (settings.kommo.connected) KommoImport.mount($('#kommo-import-panel'));
+    if (!grid.isConnected) return;
+    grid.innerHTML = crmIntegrations.map(integration => renderCrmIntegration(integration, settings[integration.id])).join('') +
+      googleIntegrations.map(renderGoogleIntegration).join('');
+    for (const button of grid.querySelectorAll('[data-reconnect][data-has-config]')) {
+      void checkSavedIntegration(button);
+    }
   } catch (error) {
-    if (page === 'integrations') $('#content').innerHTML =
-      '<p class="loading-state" role="alert">' + esc(error.message) + '</p>';
+    if (grid.isConnected) grid.innerHTML = '<p class="loading-state" role="alert">' + esc(error.message) + '</p>';
   }
 }
+
+async function sendIntegrationRequest(provider, body, save = false) {
+  const response = await apiFetch('/api/integrations/' + provider + (save ? '' : '/test'), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error);
+}
+
+function showConnectedIntegration(card) {
+  setIntegrationStatus(card, 'connected');
+  card.querySelector('[data-preview]').hidden = false;
+  const panel = card.querySelector('#kommo-import-panel');
+  if (panel && !panel.firstElementChild) KommoImport.mount(panel);
+}
+
+async function checkSavedIntegration(button, manual = false) {
+  const card = button.closest('.integration-card');
+  const settings = card.querySelector('.integration-settings');
+  const feedback = card.querySelector('.integration-feedback');
+  if (!button.hasAttribute('data-has-config')) {
+    settings.open = true;
+    settings.querySelector('input[name="baseUrl"]').focus();
+    feedback.textContent = 'Informe o endereço e o token da conta para conectar.';
+    return;
+  }
+
+  const form = settings.querySelector('form');
+  const preview = card.querySelector('[data-preview]');
+  button.disabled = true;
+  form.querySelector('fieldset').disabled = true;
+  preview.hidden = true;
+  setIntegrationStatus(card, 'checking');
+  feedback.textContent = '';
+  try {
+    await sendIntegrationRequest(button.dataset.reconnect, {});
+    if (!card.isConnected) return;
+    showConnectedIntegration(card);
+    if (manual) feedback.textContent = 'Conexão confirmada.';
+  } catch (error) {
+    if (!card.isConnected) return;
+    setIntegrationStatus(card, 'disconnected');
+    feedback.textContent = error.message || 'Falha na conexão.';
+    if (manual) settings.open = true;
+  } finally {
+    button.disabled = false;
+    form.querySelector('fieldset').disabled = false;
+  }
+}
+
 async function integrationRequest(formElement, card, action) {
   const provider = formElement.dataset.integration;
   const feedback = card.querySelector('.integration-feedback');
-  const buttons = formElement.querySelectorAll('button');
-  buttons.forEach(button => button.disabled = true);
-  feedback.textContent = 'Verificando conexão...';
+  const reconnect = card.querySelector('[data-reconnect]');
+  const fields = formElement.querySelector('fieldset');
+  const body = Object.fromEntries(new FormData(formElement));
+  if (!formElement.reportValidity() || fields.disabled) return;
+
+  fields.disabled = true;
+  reconnect.disabled = true;
+  feedback.textContent = 'Verificando conexão…';
   try {
-    const response = await apiFetch('/api/integrations/' + provider +
-      (action === 'test' ? '/test' : ''), {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(Object.fromEntries(new FormData(formElement)))
-    });
-    const result = await response.json();
-    if (!response.ok) throw Error(result.error);
-    feedback.textContent = action === 'test' ?
-      'Conexão válida. Salve para ativar.' : 'Conexão salva.';
-    if (action === 'save') {
+    await sendIntegrationRequest(provider, body, action === 'save');
+    if (!card.isConnected) return;
+    if (action === 'test') {
+      feedback.textContent = 'Conexão válida. Salve para ativar.';
+    } else {
       formElement.elements.token.value = '';
-      const status = card.querySelector('.status');
-      status.textContent = 'Configurada';
-      status.classList.add('is-connected');
-      if (!card.querySelector('[data-preview]')) {
-        formElement.querySelector('.integration-actions').insertAdjacentHTML('beforeend',
-          '<button type="button" data-preview="' + provider + '">Consultar dados</button>');
-      }
-      if (provider === 'kommo') KommoImport.mount($('#kommo-import-panel'));
-      await showPreview(provider, card);
+      formElement.elements.token.placeholder = 'Deixe vazio para manter o token';
+      reconnect.setAttribute('data-has-config', '');
+      showConnectedIntegration(card);
+      feedback.textContent = 'Conexão salva e confirmada.';
     }
   } catch (error) {
     feedback.textContent = error.message || 'Falha na conexão.';
   } finally {
-    buttons.forEach(button => button.disabled = false);
+    fields.disabled = false;
+    reconnect.disabled = false;
   }
 }
 async function showPreview(provider, card) {
@@ -1115,6 +1229,11 @@ $('#content').addEventListener('click', async event => {
   }
   const add = event.target.closest('[data-new]');
   if (add) { form(add.dataset.new); return; }
+  const reconnect = event.target.closest('[data-reconnect]');
+  if (reconnect) {
+    await checkSavedIntegration(reconnect, true);
+    return;
+  }
   const preview = event.target.closest('[data-preview]');
   if (preview) {
     await showPreview(preview.dataset.preview, preview.closest('.integration-card'));

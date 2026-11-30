@@ -80,7 +80,7 @@ const KommoImport = (() => {
     const current = generation;
     active = true;
     if (write) remember(true);
-    notice = write ? 'Importando para o Neon. Mantenha esta aba aberta.' : 'Consultando importação…';
+    notice = write ? 'Importando para o Brain Apito. Mantenha esta aba aberta.' : 'Consultando importação…';
     render();
     let failures = 0;
     try {
@@ -121,7 +121,7 @@ const KommoImport = (() => {
     }
   }
   function mount(panel) {
-    panel.innerHTML = '<section class="kommo-import" aria-label="Importação para o Neon"><h3>Importar para o Neon</h3>' +
+    panel.innerHTML = '<section class="kommo-import" aria-label="Importação para o Brain Apito"><h3>Importar para o Brain Apito</h3>' +
       '<p id="kommo-import-summary" data-import-summary role="status"></p>' +
       '<p data-import-capacity hidden></p>' +
       '<details hidden><summary></summary><table><thead><tr><th>Recurso</th><th>Lidos</th><th>Estado</th></tr></thead><tbody></tbody></table></details>' +

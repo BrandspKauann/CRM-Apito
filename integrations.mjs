@@ -143,6 +143,7 @@ export async function handleIntegration(req, res) {
       }
       const body = JSON.parse(Buffer.concat(parts).toString('utf8'));
       const previous = await getConfig(provider);
+      if (!body.baseUrl && !previous?.baseUrl) throw Error('Informe o endereço HTTPS da conta para conectar.');
       const baseUrl = validUrl(provider, String(body.baseUrl || previous?.baseUrl || '').replace(/\/+$/, '') + '/');
       const token = String(body.token || '').trim();
       if (!token && (!previous?.token || baseUrl !== previous.baseUrl)) throw Error('Informe o token para este endereço');

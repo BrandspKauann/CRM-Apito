@@ -849,3 +849,59 @@
 .kommo-import :is(th, td):nth-child(2) { width: 19%; text-align: end; }
 .kommo-import td small { display: block; color: var(--muted); }
 #content .kommo-import .integration-actions { margin-top: 12px; }
+
+#content .integration-heading {
+  flex-wrap: wrap;
+}
+#content .integration-card .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+#content .integration-card .status::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#content .integration-card .status.is-connected {
+  color: #1854ad;
+  background: #e9f2ff;
+}
+#content .integration-card .status.is-disconnected {
+  color: #ac2937;
+  background: #fdecee;
+}
+#content .integration-card .status.is-checking {
+  color: #5d5962;
+  background: #efedf0;
+}
+#content .integration-settings {
+  margin-top: 16px;
+}
+#content .integration-settings summary {
+  color: var(--ink, #252b2c);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+}
+#content .integration-settings form,
+#content .integration-settings .integration-description {
+  margin-top: 16px;
+}
+#content .integration-settings fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+#content .integration-settings a {
+  color: #1854ad;
+  font-size: 13px;
+  font-weight: 700;
+}
+#content .integration-card .integration-feedback:empty {
+  display: none;
+}
