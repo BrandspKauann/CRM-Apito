@@ -10,9 +10,12 @@ import {loadBrandRegister} from './brand-register.mjs';
 import {commercialHistorySql, attachCommercialHistory} from './commercial-history.mjs';
 import {handleAuth, requireAuth} from './auth.mjs';
 import {handleStaffing, handleStaffingInvite} from './staffing.mjs';
-import {handleIntegration, readKommoIncoming, readMeEventos} from './integrations.mjs';
+import {handleIntegration, readKommoChanges, readKommoIncoming, readMeEventos} from './integrations.mjs';
 import {handleOperations} from './operations.mjs';
 import {handleCommercialWorkspace} from './commercial-workspace.mjs';
+import {handleDashboard} from './intelligent-dashboard.mjs';
+import {dashboardCommercial} from './dashboard-commercial.mjs';
+import {dashboardMarketing} from './dashboard-marketing.mjs';
 import {followUpError, writableFields} from './follow-up.mjs';
 
 const fields = {
@@ -25,6 +28,8 @@ const assets = {
   '/style.css': ['style.css', 'text/css'],
   '/auth.css': ['auth.css', 'text/css'],
   '/dashboard.css': ['dashboard.css', 'text/css'],
+  '/intelligent-dashboard.js': ['intelligent-dashboard.js', 'text/javascript'],
+  '/intelligent-dashboard.css': ['intelligent-dashboard.css', 'text/css'],
   '/pipeline.css': ['pipeline.css', 'text/css'],
   '/relationships.css': ['relationships.css', 'text/css'],
   '/brain-segments.js': ['brain-segments.js','text/javascript'],
@@ -75,6 +80,7 @@ export async function handler(req, res) {
     }
     if (await handleStaffingInvite(req, res, {query, transaction})) return;
     if (!requireAuth(req, res)) return;
+    if (await handleDashboard(req, res, {query, readKommoChanges, commercial: dashboardCommercial, marketing: dashboardMarketing})) return;
     if (req.method === 'GET' && req.url === '/api/data-source') {
       const {rows: [source]} = await query("SELECT current_database() AS database, current_user AS application_role, current_setting('search_path') AS namespaces");
       json(res, 200, {name: source.database === 'brain_apito' ? 'Brain Apito' : 'Base configurada', ...source});

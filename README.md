@@ -10,7 +10,7 @@ O **Brain Apito** é a base central de dados, independente da interface do CRM. 
 
 As mídias ficam separadas do PostgreSQL, em `/srv/crm-apito-media`, e compõem o acervo do Brain. A reorganização não move essa pasta nem altera os IDs dos arquivos. O backup completo deve incluir banco e mídias. O tamanho do banco sozinho não representa o espaço de todos os dados.
 
-O esquema base para instalações novas está em [`schema.sql`](schema.sql). Aplique também [automações](migrations/automations.sql), [operação de eventos](migrations/007_event_operations.sql) e [área comercial](migrations/008_commercial_workspace.sql) no esquema `crm`, na ordem indicada, antes de iniciar esta versão. Em produção, aplique as migrações com o papel dono do esquema e conceda ao papel da aplicação as operações necessárias nas tabelas e sequências novas. Consulte a documentação da base para reorganizar uma instalação existente.
+O esquema base para instalações novas está em [`schema.sql`](schema.sql). Aplique também [automações](migrations/automations.sql), [operação de eventos](migrations/007_event_operations.sql), [área comercial](migrations/008_commercial_workspace.sql) e [histórico de etapas](migrations/009_deal_stage_history.sql) no esquema `crm`, na ordem indicada, antes de iniciar esta versão. Em produção, aplique as migrações com o papel dono do esquema e conceda ao papel da aplicação as operações necessárias nas tabelas e sequências novas. Consulte a documentação da base para reorganizar uma instalação existente.
 
 ## Configurar e executar
 

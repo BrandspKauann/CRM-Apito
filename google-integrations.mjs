@@ -68,17 +68,33 @@ function dateRange(timeZone, delay = 1) {
   return { startDate: before(delay + 6), endDate: before(delay) };
 }
 
-export async function googleReport(provider) {
+export async function openGoogleReporting(provider) {
   if (!googleConfigured(provider)) {
     throw Object.assign(Error('Configure a credencial e a propriedade do Google no servidor do CRM.'), { status: 409 });
   }
   const property = googleConfig(provider);
-  const headers = await headersFor(provider);
-  const post = (url, body) => googleJson(url, { method: 'POST', headers, body: JSON.stringify(body) });
-
+  let endpoint;
   if (provider === 'google-analytics') {
     if (!/^\d+$/.test(property)) throw Error('ID da propriedade GA4 inválido.');
-    const report = await post('https://analyticsdata.googleapis.com/v1beta/properties/' + property + ':runReport', {
+    endpoint = 'https://analyticsdata.googleapis.com/v1beta/properties/' + property;
+  } else if (provider === 'google-search-console') {
+    endpoint = 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query';
+  } else {
+    if (!/^\d{10}$/.test(property)) throw Error('ID da conta Google Ads inválido.');
+    endpoint = 'https://googleads.googleapis.com/v23/customers/' + property + '/googleAds:search';
+  }
+  const headers = await headersFor(provider);
+  return (body, analyticsMethod = 'runReport') => {
+    if (!['runReport', 'batchRunReports'].includes(analyticsMethod)) throw Error('Consulta ao Google inválida.');
+    const url = provider === 'google-analytics' ? endpoint + ':' + analyticsMethod : endpoint;
+    return googleJson(url, { method: 'POST', headers, body: JSON.stringify(body) });
+  };
+}
+
+export async function googleReport(provider) {
+  const post = await openGoogleReporting(provider);
+  if (provider === 'google-analytics') {
+    const report = await post({
       dateRanges: [{ startDate: '7daysAgo', endDate: 'yesterday' }],
       metrics: ['sessions', 'totalUsers', 'screenPageViews'].map(name => ({name})),
     });
@@ -90,21 +106,18 @@ export async function googleReport(provider) {
 
   if (provider === 'google-search-console') {
     const range = dateRange('America/Los_Angeles', 3);
-    const url = 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query';
-    const report = await post(url, { ...range, rowLimit: 1, dataState: 'final' });
+    const report = await post({ ...range, rowLimit: 1, dataState: 'final' });
     const row = report.rows?.[0];
     return { period: range.startDate + ' a ' + range.endDate, metrics: row ? [
       ['Cliques', row.clicks], ['Impressões', row.impressions], ['Posição média', row.position],
     ] : [] };
   }
 
-  if (!/^\d{10}$/.test(property)) throw Error('ID da conta Google Ads inválido.');
-  const url = 'https://googleads.googleapis.com/v23/customers/' + property + '/googleAds:search';
-  const account = await post(url, {query: 'SELECT customer.time_zone, customer.currency_code FROM customer LIMIT 1'});
+  const account = await post({query: 'SELECT customer.time_zone, customer.currency_code FROM customer LIMIT 1'});
   const customer = account.results?.[0]?.customer;
   if (!customer) throw Error('O Google Ads não retornou os dados da conta configurada.');
   const range = dateRange(customer.timeZone);
-  const report = await post(url, {query: 'SELECT metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions ' +
+  const report = await post({query: 'SELECT metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions ' +
     "FROM customer WHERE segments.date BETWEEN '" + range.startDate + "' AND '" + range.endDate + "'"});
   const row = report.results?.[0]?.metrics;
   const cost = value => new Intl.NumberFormat('pt-BR', {style: 'currency', currency: customer.currencyCode}).format(Number(value) / 1e6);

@@ -45,10 +45,10 @@ function validUrl(provider, raw) {
   }
   throw Error('Informe a URL HTTPS da conta, sem o caminho da API');
 }
-async function request(provider, config, path) {
+async function request(provider, config, path, signal = AbortSignal.timeout(12000)) {
   const response = await fetch(config.baseUrl + path, {
     headers: {Authorization: provider === 'kommo' ? 'Bearer ' + unseal(config.token) : unseal(config.token), Accept: 'application/json'},
-    redirect: 'error', signal: AbortSignal.timeout(12000),
+    redirect: 'error', signal,
   });
   if (!response.ok) throw Error(response.status === 401 || response.status === 403 ? 'Token recusado pelo serviço' : 'Serviço respondeu HTTP ' + response.status);
   return response.status === 204 ? {} : response.json();
@@ -66,6 +66,51 @@ export async function readKommoIncoming() {
   if (!config) throw Error('Conecte a Kommo na aba Integrações.');
   const baseUrl = validUrl('kommo', config.baseUrl);
   return request('kommo', {...config, baseUrl}, '/api/v4/leads/unsorted?limit=30');
+}
+
+let dashboardKommoCache;
+export async function readKommoChanges(since) {
+  if (!Number.isSafeInteger(since) || since <= 0) throw Error('Data da origem Kommo indisponível.');
+  const config = await getConfig('kommo');
+  if (!config) throw Error('Conecte a Kommo na aba Integrações.');
+  const baseUrl = validUrl('kommo', config.baseUrl);
+  const key = [baseUrl, config.lastChecked, since].join('|');
+  if (dashboardKommoCache?.key === key && dashboardKommoCache.expires > Date.now()) {
+    return dashboardKommoCache.promise;
+  }
+  const until = Math.floor(Date.now() / 1000);
+  const promise = collectKommoChanges({...config, baseUrl}, since, until);
+  const cache = {key, expires: Date.now() + 90000, promise};
+  dashboardKommoCache = cache;
+  void promise.catch(() => { cache.expires = Date.now() + 10000; });
+  return promise;
+}
+
+async function collectKommoChanges(config, since, until) {
+  const signal = AbortSignal.timeout(8500);
+  const leads = new Map();
+  const limit = 250;
+  for (let page = 1; page <= 6; page++) {
+    const parameters = new URLSearchParams({
+      'filter[updated_at][from]': String(since), 'filter[updated_at][to]': String(until),
+      'order[id]': 'asc', limit: String(limit), page: String(page)
+    });
+    const payload = await request('kommo', config, '/api/v4/leads?' + parameters, signal);
+    const rows = payload._embedded?.leads ?? (Object.keys(payload).length ? null : []);
+    if (!Array.isArray(rows)) throw Error('Resposta inesperada da Kommo.');
+    for (const row of rows) {
+      if (!Number.isSafeInteger(row.id) || !Number.isSafeInteger(row.updated_at) ||
+          row.updated_at < since || row.updated_at > until) throw Error('A Kommo retornou registros fora do intervalo.');
+      leads.set(row.id, {
+        id: row.id, status_id: row.status_id, created_at: row.created_at,
+        closed_at: row.closed_at, price: row.price
+      });
+    }
+    if (!payload._links?.next && rows.length < limit) {
+      return {leads: [...leads.values()], updatedTo: new Date(until * 1000).toISOString()};
+    }
+  }
+  throw Error('O histórico da Kommo precisa de uma nova importação.');
 }
 export async function handleIntegration(req, res) {
   if (req.url === '/api/integrations/kommo/sync') {

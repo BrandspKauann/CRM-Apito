@@ -1,6 +1,7 @@
 const $ = selector => document.querySelector(selector);
 const pages = {
   home: 'Visão geral',
+  dashboard: 'Dashboard',
   companies: 'Empresas',
   contacts: 'Contatos',
   segments: 'Segmentação de contatos',
@@ -15,7 +16,7 @@ const pages = {
   integrations: 'Integrações'
 };
 const navigationGroups = [
-  {title: 'CRM', pages: ['home']},
+  {title: 'CRM', pages: ['home', 'dashboard']},
   {title: 'Comercial', pages: ['commercialInbox', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'contacts', 'companies', 'segments']},
   {title: 'Operação', pages: ['operations', 'staffing']},
   {title: 'Integrações', pages: ['integrations', 'automations']}
@@ -51,6 +52,7 @@ const navEmblems = {
   staffing: '<path d="M2 5h20v17H2z"/><path class="ink-cut" d="M4 10h16v10H4z"/><path class="ink-accent" d="M6 2h3v5H6zm9 0h3v5h-3zM7 12h4v3H7zm6 0h4v3h-4z"/>',
   automations: '<path d="M14 1 3 14h8l-1 9L22 9h-9z"/>',
   home: '<path d="M2 21V3h20v18z"/><path class="ink-cut" d="M5 6h14v9H5z"/><path class="ink-accent" d="M6 13 9 8l3 3 5-4 2 6z"/><path class="ink-cut" d="M5 17h6v1H5z"/>',
+  dashboard: '<path d="M2 3h2v17h18v2H2zM7 13h3v5H7zm5-4h3v9h-3z"/><path class="ink-accent" d="M17 5h4v13h-4z"/>',
   companies: '<path d="m2 7 12-5v19H2z"/><path class="ink-accent" d="m16 8 6 3v10h-6z"/><path class="ink-cut" d="M5 9h2v3H5zm5-2h2v3h-2zm-5 7h2v3H5zm5-2h2v3h-2zm-2 6h3v3H8zm10-5h2v3h-2z"/>',
   segments: '<path d="M2 3h20l-7 8H9z"/><path class="ink-accent" d="M9 13h6v6l-6 3z"/>',
   contacts: '<path class="ink-accent" d="m5 4 14-3 3 16-4 1V6H5z"/><path d="M2 7h16v15H2z"/><circle class="ink-cut" cx="10" cy="12" r="2.3"/><path class="ink-cut" d="M5.5 19c0-5.5 9-5.5 9 0z"/>',
@@ -73,7 +75,8 @@ function icon(name, size = 20) {
 const money = amount => Number(amount || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-let page = 'home', data, editing, search = '', pageContextId;
+let page = location.hash === '#dashboard' ? 'dashboard' : 'home';
+let data, editing, search = '', pageContextId;
 const directoryPageSize = 50;
 let directoryPage = 1, directoryFilter = '', directory;
 
@@ -690,6 +693,7 @@ function draw() {
     }).format(new Date()) : '';
   $('#subtitle').textContent = ({
     home: 'Acompanhe o funil e os negócios mais recentes.',
+    dashboard: 'Acompanhe vendas, novos leads e marketing no mesmo período.',
     companies: 'Organize as empresas com quem você se relaciona.',
     segments: 'Combine regras para criar listas de contatos e consultar quem atende aos critérios.',
     contacts: 'Consulte telefones, e-mails e empresas vinculadas.',
@@ -711,6 +715,10 @@ function draw() {
   $('#content').className = page === 'home' ? 'dashboard-view' :
     page === 'integrations' ? 'integrations-view' : 'records-view';
   document.title = pages[page] + ' | CRM Apito de Mestre';
+  if (page === 'dashboard') {
+    IntelligentDashboard.mount($('#content'), {apiFetch, navigate: changePage});
+    return;
+  }
   if (page === 'operations') {
     const host = $('#content');
     ApitoOperations.render(host, {
@@ -751,6 +759,10 @@ function draw() {
 }
 function changePage(next, contextId) {
   if (!pages[next]) return;
+  if (next === 'dashboard' || location.hash === '#dashboard') {
+    const hash = next === 'dashboard' ? '#dashboard' : '';
+    history.replaceState(null, '', location.pathname + location.search + hash);
+  }
   page = next;
   pageContextId = contextId;
   directoryPage = 1;
