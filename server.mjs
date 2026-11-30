@@ -10,6 +10,7 @@ import {loadBrandRegister} from './brand-register.mjs';
 import {commercialHistorySql, attachCommercialHistory} from './commercial-history.mjs';
 import {handleAuth, requireAuth} from './auth.mjs';
 import {handleStaffing, handleStaffingInvite} from './staffing.mjs';
+import {handleStaffingCast} from './staffing-cast.mjs';
 import {handleIntegration, readKommoChanges, readKommoIncoming, readMeEventos} from './integrations.mjs';
 import {handleOperations} from './operations.mjs';
 import {handleCommercialWorkspace} from './commercial-workspace.mjs';
@@ -25,6 +26,7 @@ const fields = {
 };
 const assets = {
   '/': ['index.html', 'text/html'],
+  '/favicon.png': ['favicon.png', 'image/png'],
   '/style.css': ['style.css', 'text/css'],
   '/auth.css': ['auth.css', 'text/css'],
   '/dashboard.css': ['dashboard.css', 'text/css'],
@@ -37,6 +39,8 @@ const assets = {
   '/segments.js': ['segments.js','text/javascript'],
   '/staffing.js': ['staffing.js','text/javascript'],
   '/staffing.css': ['staffing.css','text/css'],
+  '/staffing-cast.js': ['staffing-cast.js','text/javascript'],
+  '/staffing-cast.css': ['staffing-cast.css','text/css'],
   '/operations.js': ['operations.js','text/javascript'],
   '/operations.css': ['operations.css','text/css'],
   '/commercial-workspace.js': ['commercial-workspace.js','text/javascript'],
@@ -87,6 +91,7 @@ export async function handler(req, res) {
       return;
     }
     if (await handleBrainSegments(req,res)) return;
+    if (await handleStaffingCast(req, res, {query, transaction})) return;
     if (await handleStaffing(req, res, {query, transaction})) return;
     if (await handleOperations(req, res, {query, transaction, readMeEventos})) return;
     if (await handleCommercialWorkspace(req, res, stages, readKommoIncoming)) return;

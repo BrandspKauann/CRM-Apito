@@ -94,8 +94,12 @@ async function createRole(query, id, body) {
 }
 async function invite(query,id,body) {
   if (!validId(body.contact_id)) throw new StaffingError(400,'Selecione um contato.');
-  return (await query(`INSERT INTO crm.staffing_assignments(role_id,contact_id) VALUES($1,$2) RETURNING id`,
-    [id,body.contact_id])).rows[0];
+  const {rows:[assignment]}=await query(`INSERT INTO crm.staffing_assignments(role_id,contact_id)
+    SELECT $1,$2
+    WHERE COALESCE((SELECT active FROM crm.staffing_cast WHERE contact_id=$2 FOR UPDATE), true)
+    RETURNING id`,[id,body.contact_id]);
+  if (!assignment) throw new StaffingError(409,'Este integrante está inativo no Casting.');
+  return assignment;
 }
 async function lockAssignment(client,id) {
   // All assignment writers take locks in the same order. READ COMMITTED makes

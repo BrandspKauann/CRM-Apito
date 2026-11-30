@@ -23,7 +23,7 @@ window.ApitoOperations = (() => {
   const resourceLabels = {
     venues:{one:'local',many:'Locais de eventos',add:'Novo local',import:true,search:'Nome, cidade, UF ou endereço'},
     inventory:{one:'item',many:'Itens em estoque',add:'Novo item',import:true,search:'Nome, código ou categoria'},
-    partners:{one:'parceiro',many:'Parceiros e fornecedores',add:'Novo parceiro',search:'Nome, categoria ou cidade'},
+    partners:{one:'parceiro ou fornecedor',many:'Parceiros e fornecedores',add:'Novo parceiro ou fornecedor',search:'Nome, categoria ou cidade'},
     catalog:{one:'produto ou serviço',many:'Produtos e serviços',add:'Novo produto ou serviço',import:true,search:'Nome ou categoria'}
   };
   const states = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'].map(code=>[code,code]);
@@ -84,6 +84,8 @@ window.ApitoOperations = (() => {
   }
 
   function render(host,{apiFetch,view,navigate,data={},directory,dealId}={}) {
+    const requested = String(view || '').split(':')[1];
+    const directList = ['venues','inventory','partners'].includes(requested);
     const root = el('section',null,'ops');
     root.setAttribute('aria-label','Operação de eventos');
     const tabs = el('div',null,'ops-tabs');
@@ -92,7 +94,8 @@ window.ApitoOperations = (() => {
     const notice = el('p',null,'ops-notice');
     notice.setAttribute('role','status');
     const content = el('div',null,'ops-content');
-    root.append(tabs,notice,content);
+    if (!directList) root.append(tabs);
+    root.append(notice,content);
     host.replaceChildren(root);
 
     const companies=data.companies || Array.from(directory?.companies?.values() ?? []);
@@ -101,7 +104,6 @@ window.ApitoOperations = (() => {
     const companyById=directory?.companies || new Map(companies.map(row=>[Number(row.id),row]));
     const contactById=directory?.contacts || new Map(contacts.map(row=>[Number(row.id),row]));
     const dealById=new Map(deals.map(row=>[Number(row.id),row]));
-    const requested = String(view || '').split(':')[1];
     let active = Object.hasOwn(navigation,requested) ? requested : 'events';
     let records, selected, editing, saving=false, filter='', search='', stockHistory, proposal=false;
     const tabButtons = new Map(Object.entries(navigation).map(([key,label]) => [key,button(label,()=>switchView(key))]));
@@ -336,7 +338,6 @@ window.ApitoOperations = (() => {
         return;
       }
       const section=card();
-      const title=el('h2',labels.many);
       const actions=el('div',null,'ops-actions');
       const add=button(labels.add,()=>openEditor('resource'),true);
       if (labels.import) actions.append(button('Importar do MeEventos',()=>mutate(
@@ -346,7 +347,8 @@ window.ApitoOperations = (() => {
       )));
       actions.append(add);
       const top=el('div',null,'ops-toolbar');
-      top.append(title,actions);
+      if (!directList) top.append(el('h2',labels.many));
+      top.append(actions);
       section.append(top);
       if (editing?.type==='resource') {
         const row=records[key].find(entry=>same(entry.id,editing.id));
@@ -373,7 +375,10 @@ window.ApitoOperations = (() => {
           (!term || [row.name,row.city,row.address,row.state,row.code,row.category].some(value=>normalize(value).includes(term))));
         count.textContent=number.format(rows.length)+' '+(rows.length===1?'registro':'registros');
         list.replaceChildren(...rows.map(row=>resourceRow(key,row)));
-        if (!rows.length) list.append(el('p',term || filter?'Nenhum resultado para esses filtros.':'Nenhum cadastro ainda.','ops-empty'));
+        if (!rows.length) {
+          const empty = key === 'partners' ? 'Nenhum parceiro ou fornecedor cadastrado.' : 'Nenhum cadastro ainda.';
+          list.append(el('p',term || filter?'Nenhum resultado para esses filtros.':empty,'ops-empty'));
+        }
       };
       searchControl.input.addEventListener('input',()=>{search=searchControl.input.value;fill();});
       category.input.addEventListener('change',()=>{filter=category.input.value;fill();});

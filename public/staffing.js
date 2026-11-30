@@ -43,6 +43,7 @@ const EventStaffing = (() => {
     section.append(notice,view);
     root.replaceChildren(section);
     let events = [], selectedId = eventId, busy = false, creating = false;
+    let casting = null;
 
     async function request(path, method, payload) {
       const response = await apiFetch(endpoint + path, method ? {
@@ -53,8 +54,13 @@ const EventStaffing = (() => {
       return json;
     }
 
-    async function load() {
-      const result = await request('');
+    async function loadCasting() {
+      try { casting = await window.StaffingCast.list(apiFetch); }
+      catch { casting = null; }
+    }
+
+    async function load(withCasting = false) {
+      const [result] = await Promise.all([request(''), withCasting ? loadCasting() : null]);
       if (!Array.isArray(result.events)) throw Error('Resposta de escala inválida.');
       events = result.events;
       if (!events.some(e=>e.id===selectedId)) selectedId=events[0]?.id;
@@ -69,7 +75,7 @@ const EventStaffing = (() => {
     async function start() {
       view.replaceChildren();
       notice.textContent = 'Carregando escalas…';
-      try { await load(); notice.textContent=''; }
+      try { await load(true); notice.textContent=''; }
       catch (err) {retryLoad(err.message);}
     }
 
@@ -211,27 +217,73 @@ const EventStaffing = (() => {
         }
         row.append(name,status,controls);panel.append(row);
       }
+      const already=new Set(role.assignments.map(a=>String(a.contact_id)));
+      const addContact=id=>change(
+        '/roles/'+role.id+'/assignments','POST',{contact_id:id},
+        'Pessoa adicionada à escala. Use as opções do convite para compartilhá-lo.'
+      );
+      appendCastingPicker(panel, role, already, addContact);
+      const legacy=element('details',undefined,'staff-legacy');
+      legacy.append(element('summary','Buscar outro contato'));
       const searchBox=element('div',undefined,'staff-search');
-      const search=field(searchBox,'Convidar parceiro','search',false);
+      const search=field(searchBox,'Buscar contato','search',false);
       search.placeholder='Buscar contato por nome, e-mail ou telefone';
       const choices=element('div',undefined,'staff-choices');
       const searchStatus=element('span','','staff-help');searchStatus.setAttribute('role','status');
-      const already=new Set(role.assignments.map(a=>String(a.contact_id)));
+      const castingContacts=new Set(casting?.map(person=>String(person.contact_id)));
       search.oninput=()=>{
         choices.replaceChildren();searchStatus.textContent='';
         const term=normalize(search.value.trim());
         if (term.length<2) {if(term) searchStatus.textContent='Digite pelo menos dois caracteres.';return;}
         let found=0;
-        for(const p of data.contacts) {
-          if(already.has(String(p.id)) || !normalize([p.name,p.email,p.phone].join(' ')).includes(term)) continue;
-          const item=action([p.name,p.email || p.phone].filter(Boolean).join(' · '),()=>change(
-            '/roles/'+role.id+'/assignments','POST',{contact_id:p.id},'Convite registrado. Copie a proposta para enviá-la ao parceiro.'));
+        for(const p of data?.contacts ?? []) {
+          if(already.has(String(p.id)) || castingContacts.has(String(p.id)) ||
+              !normalize([p.name,p.email,p.phone].join(' ')).includes(term)) continue;
+          const item=action([p.name,p.email || p.phone].filter(Boolean).join(' · '),()=>addContact(p.id));
           choices.append(item);
           if(++found===8) break;
         }
         searchStatus.textContent=found ? 'Selecione um contato para registrar o convite.' : 'Nenhum contato disponível para essa busca.';
       };
-      searchBox.append(searchStatus,choices);panel.append(searchBox);grid.append(panel);
+      searchBox.append(searchStatus,choices);
+      legacy.append(searchBox);
+      panel.append(legacy);
+      grid.append(panel);
+    }
+
+    function appendCastingPicker(panel, role, already, addContact) {
+      const active = casting?.filter(person => person.active) ?? [];
+      const available = active.filter(person => !already.has(String(person.contact_id)));
+      if (!available.length) {
+        let message = 'Cadastre funcionários ativos na área de Casting para adicioná-los à escala.';
+        if (!casting) message = 'Não foi possível consultar a equipe do Casting.';
+        else if (active.length) message = 'A equipe ativa já foi adicionada a esta função.';
+        panel.append(element('p',message,'staff-help staff-cast-empty'));
+        return;
+      }
+
+      const form=element('form',undefined,'staff-cast-picker');
+      const label=element('label','Funcionário do Casting');
+      const select=element('select');
+      const normalizedRole=normalize(role.name);
+      const isDifferent=person=>Number(normalize(person.role)!==normalizedRole);
+      available.sort((a,b)=>isDifferent(a)-isDifferent(b));
+      select.add(new Option('Selecione um funcionário',''));
+      for (const person of available) {
+        select.add(new Option([person.name,person.role].filter(Boolean).join(' · '),String(person.contact_id)));
+      }
+      select.required=true;
+      label.append(select);
+      const add=element('button','Adicionar à escala','staff-primary');
+      add.type='submit';
+      add.disabled=true;
+      select.onchange=()=>{add.disabled=!select.value;};
+      form.onsubmit=event=>{
+        event.preventDefault();
+        if (select.value) addContact(Number(select.value));
+      };
+      form.append(label,add);
+      panel.append(form);
     }
 
     await start();

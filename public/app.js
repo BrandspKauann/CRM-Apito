@@ -11,6 +11,10 @@ const pages = {
   commercialInbox: 'Novos leads',
   commercialConversations: 'Conversas',
   operations: 'Produção e cadastros',
+  venueList: 'Locais de eventos',
+  inventoryList: 'Estoque',
+  partnerList: 'Parceiros e fornecedores',
+  casting: 'Casting / equipe',
   staffing: 'Escalas de eventos',
   automations: 'Automações',
   integrations: 'Integrações'
@@ -18,10 +22,18 @@ const pages = {
 const navigationGroups = [
   {title: 'CRM', pages: ['home', 'dashboard']},
   {title: 'Comercial', pages: ['commercialInbox', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'contacts', 'companies', 'segments']},
-  {title: 'Operação', pages: ['operations', 'staffing']},
+  {title: 'Operação', pages: ['operations', 'venueList', 'inventoryList', 'partnerList', 'casting', 'staffing']},
   {title: 'Integrações', pages: ['integrations', 'automations']}
 ];
 const commercialPages = ['commercialPipelines', 'commercialTasks', 'commercialInbox', 'commercialConversations'];
+const operationViews = {
+  operations: 'operations', venueList: 'operations:venues',
+  inventoryList: 'operations:inventory', partnerList: 'operations:partners'
+};
+const pageAnchors = {
+  dashboard: '#dashboard', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
+  partnerList: '#parceiros', casting: '#casting', staffing: '#escalas'
+};
 const singular = { companies: 'empresa', contacts: 'contato', deals: 'oportunidade' };
 const labels = {
   name: 'Nome', city: 'Cidade', email: 'E-mail', phone: 'Telefone',
@@ -62,6 +74,10 @@ const navEmblems = {
   commercialInbox: '<path d="M4 4h16l3 10v7H1v-7z"/><path class="ink-cut" d="M6 7h12l2 6h-4l-2 3h-4l-2-3H4z"/><path class="ink-accent" d="M7 8h10v2H7z"/>',
   commercialConversations: '<path class="ink-accent" d="M8 7h14v11h-3v4l-5-4H8z"/><path d="M2 2h15v12H9l-5 4v-4H2z"/><path class="ink-cut" d="M5 6h9v2H5zm0 4h6v1H5z"/>',
   operations: '<path d="m2 6 4-4h12l4 4v15H2z"/><path class="ink-cut" d="M4 10h16v9H4z"/><path class="ink-accent" d="M8 12h8v3H8z"/>',
+  venueList: '<path d="M12 2a7 7 0 0 1 7 7c0 4.4-7 12-7 12S5 13.4 5 9a7 7 0 0 1 7-7z"/><circle class="ink-cut" cx="12" cy="9" r="2.5"/><path class="ink-accent" d="M5 21h14v2H5z"/>',
+  inventoryList: '<path d="M3 4h18v5H3zm1 7h16v11H4z"/><path class="ink-accent" d="M8 14h8v2H8z"/>',
+  partnerList: '<path d="M1 6h22v14H1z"/><path class="ink-accent" d="M8 3h8v3H8z"/><path class="ink-cut" d="M3 11h18v2H3z"/><path d="M10 10h4v5h-4z"/>',
+  casting: '<circle cx="8" cy="7" r="4"/><path d="M1 21v-3a7 7 0 0 1 14 0v3z"/><circle class="ink-accent" cx="18" cy="9" r="3"/><path class="ink-accent" d="M17 21v-3a9 9 0 0 0-1.3-4.6A5 5 0 0 1 23 18v3z"/>',
   integrations: '<path d="m2 13 4-4 2 2 3-3 1.6 1.6-3 3 1.8 1.8 3-3L16 13l-3 3 1 1-3.5 3.5a5 5 0 0 1-7-7z"/><path class="ink-accent" d="m22 10-3 3-8-8 3-3a5 5 0 0 1 7 0l1 1a5 5 0 0 1 0 7z"/>'
 };
 function navIcon(page) {
@@ -75,7 +91,7 @@ function icon(name, size = 20) {
 const money = amount => Number(amount || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-let page = location.hash === '#dashboard' ? 'dashboard' : 'home';
+let page = Object.keys(pageAnchors).find(key => pageAnchors[key] === location.hash) || 'home';
 let data, editing, search = '', pageContextId;
 const directoryPageSize = 50;
 let directoryPage = 1, directoryFilter = '', directory;
@@ -703,6 +719,10 @@ function draw() {
     commercialInbox: 'Revise novas entradas antes de criar uma oportunidade.',
     commercialConversations: 'Consulte conversas e modelos importados da Kommo.',
     operations: 'Organize eventos, locais, materiais, parceiros e orçamentos.',
+    venueList: 'Veja os locais cadastrados e filtre por cidade, estado ou endereço.',
+    inventoryList: 'Consulte o saldo, as reservas e as movimentações de cada item.',
+    partnerList: 'Consulte parceiros e fornecedores e vincule-os a eventos ou itens de estoque.',
+    casting: 'Cadastre e consulte a equipe que pode ser escalada para os eventos.',
     staffing: 'Organize as vagas, os convites e as confirmações de cada evento.',
     automations: 'Defina o que acontece quando um negócio é criado ou muda de etapa.',
     integrations: 'Acompanhe o status e reconecte os serviços usados pelo CRM.'
@@ -719,11 +739,17 @@ function draw() {
     IntelligentDashboard.mount($('#content'), {apiFetch, navigate: changePage});
     return;
   }
-  if (page === 'operations') {
+  if (Object.hasOwn(operationViews, page)) {
     const host = $('#content');
     ApitoOperations.render(host, {
-      view: page, apiFetch, data, directory, navigate: changePage, dealId: pageContextId
+      view: operationViews[page], apiFetch, data, directory, navigate: changePage,
+      dealId: page === 'operations' ? pageContextId : undefined
     });
+    return;
+  }
+  if (page === 'casting') {
+    StaffingCast.mount($('#content'), {apiFetch, navigate: changePage, data, directory,
+      onSaved: () => { void refresh(false).catch(() => {}); }});
     return;
   }
   if (commercialPages.includes(page)) {
@@ -758,9 +784,9 @@ function draw() {
   renderRows();
 }
 function changePage(next, contextId) {
-  if (!pages[next]) return;
-  if (next === 'dashboard' || location.hash === '#dashboard') {
-    const hash = next === 'dashboard' ? '#dashboard' : '';
+  if (!Object.hasOwn(pages, next)) return;
+  if (pageAnchors[next] || Object.values(pageAnchors).includes(location.hash)) {
+    const hash = pageAnchors[next] || '';
     history.replaceState(null, '', location.pathname + location.search + hash);
   }
   page = next;
@@ -1201,7 +1227,7 @@ function form(table, id, trail = [], initial = {}) {
     dialog.showModal();
   }
 }
-async function refresh() {
+async function refresh(render = true) {
   const response = await apiFetch('/api/crm');
   if (!response.ok) throw Error('Falha ao carregar o CRM.');
   const records = await response.json();
@@ -1219,8 +1245,10 @@ async function refresh() {
   data = records;
   directory = buildDirectory(data);
   directory.portfolio = portfolioRanks(data);
-  draw();
-  KommoImport.resume();
+  if (render) {
+    draw();
+    KommoImport.resume();
+  }
 }
 $('#menu-toggle').onclick = event => {
   const toggle = event.currentTarget;
