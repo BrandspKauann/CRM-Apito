@@ -13,10 +13,14 @@
   <link rel="stylesheet" href="/directory.css">
   <link rel="stylesheet" href="/segments.css">
   <link rel="stylesheet" href="/staffing.css">
+  <link rel="stylesheet" href="/operations.css">
+  <link rel="stylesheet" href="/commercial-workspace.css">
   <script src="/relationships.js" defer></script>
   <script src="/kommo-import.js" defer></script>
   <script src="/segments.js" defer></script>
   <script src="/staffing.js" defer></script>
+  <script src="/operations.js" defer></script>
+  <script src="/commercial-workspace.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -39,13 +43,17 @@
   <div class="frame" hidden>
     <a class="skip-link" href="#page-title">Ir para o conteúdo</a>
     <aside class="sidebar">
-      <div class="brand"><img class="apito-logo" src="https://apitodemestre.com.br/wp-content/uploads/2025/04/logo-OficialApito.webp" width="48" height="48" alt=""><span class="wordmark">Apito <i>de</i> Mestre<span>CRM COMERCIAL</span></span></div>
-      
-      <nav aria-label="Menu principal"></nav>
+      <div class="sidebar-top">
+        <div class="brand"><img class="apito-logo" src="https://apitodemestre.com.br/wp-content/uploads/2025/04/logo-OficialApito.webp" width="48" height="48" alt=""><span class="wordmark">Apito <i>de</i> Mestre<span>CRM</span></span></div>
+        <button id="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav">Menu
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+      </div>
+      <nav id="main-nav" aria-label="Menu principal"></nav>
     </aside>
     <div class="workspace-main">
       <header class="topbar">
-        <div class="crumb"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9 5v14"/></svg><span>Workspace</span><span aria-hidden="true">/</span><b id="breadcrumb">Visão geral</b></div>
+        <div class="crumb"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9 5v14"/></svg><span id="workspace-area">CRM</span><span aria-hidden="true">/</span><b id="breadcrumb">Visão geral</b></div>
         <button id="logout" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5v16h5m-1-8h12m-4-4 4 4-4 4"/></svg>Sair</button>
       </header>
       <main class="page-body">

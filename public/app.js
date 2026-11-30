@@ -4,11 +4,23 @@ const pages = {
   companies: 'Empresas',
   contacts: 'Contatos',
   segments: 'Segmentação de contatos',
-  deals: 'Funil de negócios',
+  deals: 'Negócios',
+  commercialPipelines: 'Funis de vendas',
+  commercialTasks: 'Tarefas e retornos',
+  commercialInbox: 'Novos leads',
+  commercialConversations: 'Conversas',
+  operations: 'Produção e cadastros',
   staffing: 'Escalas de eventos',
   automations: 'Automações',
   integrations: 'Integrações'
 };
+const navigationGroups = [
+  {title: 'CRM', pages: ['home']},
+  {title: 'Comercial', pages: ['commercialInbox', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'contacts', 'companies', 'segments']},
+  {title: 'Operação', pages: ['operations', 'staffing']},
+  {title: 'Integrações', pages: ['integrations', 'automations']}
+];
+const commercialPages = ['commercialPipelines', 'commercialTasks', 'commercialInbox', 'commercialConversations'];
 const singular = { companies: 'empresa', contacts: 'contato', deals: 'oportunidade' };
 const labels = {
   name: 'Nome', city: 'Cidade', email: 'E-mail', phone: 'Telefone',
@@ -34,7 +46,7 @@ const iconPaths = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
   check: '<path d="m5 12 4 4L19 6"/>'
 };
-// Solid silhouettes and a second ink for the five navigation emblems.
+// Solid silhouettes and a second ink for the navigation emblems.
 const navEmblems = {
   staffing: '<path d="M2 5h20v17H2z"/><path class="ink-cut" d="M4 10h16v10H4z"/><path class="ink-accent" d="M6 2h3v5H6zm9 0h3v5h-3zM7 12h4v3H7zm6 0h4v3h-4z"/>',
   automations: '<path d="M14 1 3 14h8l-1 9L22 9h-9z"/>',
@@ -43,6 +55,11 @@ const navEmblems = {
   segments: '<path d="M2 3h20l-7 8H9z"/><path class="ink-accent" d="M9 13h6v6l-6 3z"/>',
   contacts: '<path class="ink-accent" d="m5 4 14-3 3 16-4 1V6H5z"/><path d="M2 7h16v15H2z"/><circle class="ink-cut" cx="10" cy="12" r="2.3"/><path class="ink-cut" d="M5.5 19c0-5.5 9-5.5 9 0z"/>',
   deals: '<path d="M1 4h22l-4 5H5z"/><path class="ink-accent" d="M5.7 11h12.6l-3.5 4H9.2z"/><path d="M9.6 17h4.8v3.2l-4.8 2z"/>',
+  commercialPipelines: '<path d="M2 3h5v18H2zm7 0h6v13H9zm8 0h5v8h-5z"/><path class="ink-accent" d="M9 18h6v3H9zm8-5h5v3h-5z"/>',
+  commercialTasks: '<path d="M4 4h16v18H4z"/><path class="ink-accent" d="M8 2h8v5H8z"/><path class="ink-cut" d="m7 13 2.8 3 6.4-7 1.8 1.7-8.2 8.8-4.5-4.8z"/>',
+  commercialInbox: '<path d="M4 4h16l3 10v7H1v-7z"/><path class="ink-cut" d="M6 7h12l2 6h-4l-2 3h-4l-2-3H4z"/><path class="ink-accent" d="M7 8h10v2H7z"/>',
+  commercialConversations: '<path class="ink-accent" d="M8 7h14v11h-3v4l-5-4H8z"/><path d="M2 2h15v12H9l-5 4v-4H2z"/><path class="ink-cut" d="M5 6h9v2H5zm0 4h6v1H5z"/>',
+  operations: '<path d="m2 6 4-4h12l4 4v15H2z"/><path class="ink-cut" d="M4 10h16v9H4z"/><path class="ink-accent" d="M8 12h8v3H8z"/>',
   integrations: '<path d="m2 13 4-4 2 2 3-3 1.6 1.6-3 3 1.8 1.8 3-3L16 13l-3 3 1 1-3.5 3.5a5 5 0 0 1-7-7z"/><path class="ink-accent" d="m22 10-3 3-8-8 3-3a5 5 0 0 1 7 0l1 1a5 5 0 0 1 0 7z"/>'
 };
 function navIcon(page) {
@@ -56,7 +73,7 @@ function icon(name, size = 20) {
 const money = amount => Number(amount || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-let page = 'home', data, editing, search = '';
+let page = 'home', data, editing, search = '', pageContextId;
 const directoryPageSize = 50;
 let directoryPage = 1, directoryFilter = '', directory;
 
@@ -655,14 +672,17 @@ function drawHome() {
     '</div></article>';
 }
 function draw() {
-  $('nav').innerHTML = Object.entries(pages).map(([key, title]) =>
-    '<button type="button" data-page="' + key + '" aria-current="' +
-    (page === key ? 'page' : 'false') + '"><span class="nav-icon">' +
-    navIcon(key) + '</span><span>' + title + '</span></button>').join('');
+  $('#main-nav').innerHTML = navigationGroups.map(group =>
+    '<div class="nav-group" role="group" aria-label="' + group.title + '">' +
+    (group.title === 'CRM' ? '' : '<div class="nav-label" aria-hidden="true">' + group.title + '</div>') +
+    group.pages.map(key => '<button type="button" data-page="' + key + '" aria-current="' +
+      (page === key ? 'page' : 'false') + '"><span class="nav-icon">' + navIcon(key) +
+      '</span><span>' + pages[key] + '</span></button>').join('') + '</div>').join('');
   const title = $('#page-title') || $('.heading h1');
   title.textContent = pages[page];
   const breadcrumb = $('#breadcrumb');
   if (breadcrumb) breadcrumb.textContent = pages[page];
+  $('#workspace-area').textContent = navigationGroups.find(group => group.pages.includes(page)).title;
   const eyebrow = $('#eyebrow');
   if (eyebrow) eyebrow.textContent = page === 'home' ?
     new Intl.DateTimeFormat('pt-BR', {
@@ -674,6 +694,11 @@ function draw() {
     segments: 'Combine regras para criar listas de contatos e consultar quem atende aos critérios.',
     contacts: 'Consulte telefones, e-mails e empresas vinculadas.',
     deals: 'Acompanhe cada oportunidade até o fechamento.',
+    commercialPipelines: 'Organize as oportunidades por processo de venda.',
+    commercialTasks: 'Acompanhe retornos, reuniões e prazos da equipe.',
+    commercialInbox: 'Revise novas entradas antes de criar uma oportunidade.',
+    commercialConversations: 'Consulte conversas e modelos importados da Kommo.',
+    operations: 'Organize eventos, locais, materiais, parceiros e orçamentos.',
     staffing: 'Organize as vagas, os convites e as confirmações de cada evento.',
     automations: 'Defina o que acontece quando um negócio é criado ou muda de etapa.',
     integrations: 'Acompanhe o status e reconecte os serviços usados pelo CRM.'
@@ -681,12 +706,23 @@ function draw() {
   $('#create').innerHTML = icon('plus', 18) + '<span>' +
     (page === 'companies' ? 'Nova empresa' : page === 'contacts' ? 'Novo contato' : 'Nova oportunidade') +
     '</span>';
-  $('#create').hidden = ['integrations','automations','segments','staffing'].includes(page);
+  $('#create').hidden = !['home', 'companies', 'contacts', 'deals'].includes(page);
   $('#alert').textContent = '';
   $('#content').className = page === 'home' ? 'dashboard-view' :
     page === 'integrations' ? 'integrations-view' : 'records-view';
   document.title = pages[page] + ' | CRM Apito de Mestre';
-  if (page === 'staffing') { EventStaffing.mount($('#content'), data, directory, apiFetch); return; }
+  if (page === 'operations') {
+    const host = $('#content');
+    ApitoOperations.render(host, {
+      view: page, apiFetch, data, directory, navigate: changePage, dealId: pageContextId
+    });
+    return;
+  }
+  if (commercialPages.includes(page)) {
+    CommercialWorkspace.mount($('#content'), {view: page, apiFetch, data, form, changePage, refresh});
+    return;
+  }
+  if (page === 'staffing') { EventStaffing.mount($('#content'), data, directory, apiFetch, pageContextId); return; }
   if (page === 'segments') { ContactSegments.mount($('#content'), data, directory, apiFetch, form); return; }
   if (page === 'automations') { drawAutomations(); return; }
   if (page === 'integrations') { drawIntegrations(); return; }
@@ -713,13 +749,15 @@ function draw() {
   $('#search').oninput = event => { search = event.target.value; directoryPage = 1; boardPages.clear(); renderRows(); };
   renderRows();
 }
-function changePage(next) {
+function changePage(next, contextId) {
   if (!pages[next]) return;
   page = next;
+  pageContextId = contextId;
   directoryPage = 1;
   directoryFilter = '';
   boardPages.clear();
   search = '';
+  $('#menu-toggle').setAttribute('aria-expanded', 'false');
   draw();
   window.scrollTo(0, 0);
 }
@@ -731,7 +769,7 @@ const crmIntegrations = [
   },
   {
     id: 'meeventos', title: 'MeEventos', category: 'Eventos e clientes',
-    description: 'Consulte os clientes e eventos da conta MeEventos.',
+    description: 'Consulte clientes e eventos. Importe locais, estoque e catálogo na área de Operação.',
     placeholder: 'https://app3.meeventos.com.br/sua-conta', defaultBaseUrl: 'https://app3.meeventos.com.br/apitodemestre',
     tokenHint: 'API Token da Loja de Apps'
   }
@@ -755,10 +793,17 @@ const integrationStatus = {
   connected: 'Conectada',
   disconnected: 'Não conectada'
 };
+const integrationIcons = {
+  kommo: 'kommo.png',
+  meeventos: 'meeventos.png',
+  'google-analytics': 'google-analytics.svg',
+  'google-search-console': 'google-search-console.png',
+  'google-ads': 'google-ads.svg'
+};
 
 function integrationHeading({id, title, category}, state, label = integrationStatus[state]) {
   return `<div class="integration-heading">
-    <span class="integration-logo ${id}" aria-hidden="true">${title[0]}</span>
+    <span class="integration-logo" aria-hidden="true"><img src="/integration-icons/${integrationIcons[id]}" width="29" height="29" alt=""></span>
     <div class="integration-name"><small>${category}</small><h2>${title}</h2></div>
     <span class="status is-${state}" role="status">${label}</span>
   </div>`;
@@ -1076,6 +1121,19 @@ function form(table, id, trail = [], initial = {}) {
     showContact();
     if (id) {
       $('#modalTitle').textContent = row.name;
+      const editor = $('dialog form');
+      const original = new URLSearchParams(new FormData(editor)).toString();
+      const plan = document.createElement('button');
+      plan.type = 'button';
+      plan.className = 'rel-action';
+      plan.textContent = 'Planejar evento';
+      plan.onclick = () => {
+        if (new URLSearchParams(new FormData(editor)).toString() !== original &&
+            !window.confirm('Abrir a produção e descartar as alterações não salvas da oportunidade?')) return;
+        $('dialog').close();
+        changePage('operations', id);
+        $('#page-title').focus({preventScroll: true});
+      };
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'rel-action';
@@ -1097,13 +1155,15 @@ function form(table, id, trail = [], initial = {}) {
           submit.disabled = false;
         }
       };
-      $('#fields').append(remove);
+      $('#fields').append(plan, remove);
     }
   }
   $('#error').textContent = '';
   RecordRelationships.mount(table, row, data, trail, form);
   if (id && (table === 'contacts' || table === 'companies')) {
-    void showRecordDates(table, row, data, $('#fields .rel-groups'));
+    const groups = $('#fields .rel-groups');
+    void showRecordDates(table, row, data, groups);
+    CommercialWorkspace.attachProfile(groups, {table, record: row, apiFetch});
   }
   if (page === 'deals' && table === 'contacts' && id) {
     const editor = $('dialog form');
@@ -1150,9 +1210,16 @@ async function refresh() {
   draw();
   KommoImport.resume();
 }
-$('nav').onclick = event => {
+$('#menu-toggle').onclick = event => {
+  const toggle = event.currentTarget;
+  toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+};
+$('#main-nav').onclick = event => {
   const button = event.target.closest('[data-page]');
-  if (button) changePage(button.dataset.page);
+  if (button) {
+    changePage(button.dataset.page);
+    $('#page-title').focus({preventScroll: true});
+  }
 };
 $('#create').onclick = () => { if (data) form(page === 'home' ? 'deals' : page); };
 const movesInProgress = new Set();

@@ -10,7 +10,9 @@ import {loadBrandRegister} from './brand-register.mjs';
 import {commercialHistorySql, attachCommercialHistory} from './commercial-history.mjs';
 import {handleAuth, requireAuth} from './auth.mjs';
 import {handleStaffing, handleStaffingInvite} from './staffing.mjs';
-import {handleIntegration} from './integrations.mjs';
+import {handleIntegration, readKommoIncoming, readMeEventos} from './integrations.mjs';
+import {handleOperations} from './operations.mjs';
+import {handleCommercialWorkspace} from './commercial-workspace.mjs';
 import {followUpError, writableFields} from './follow-up.mjs';
 
 const fields = {
@@ -30,6 +32,15 @@ const assets = {
   '/segments.js': ['segments.js','text/javascript'],
   '/staffing.js': ['staffing.js','text/javascript'],
   '/staffing.css': ['staffing.css','text/css'],
+  '/operations.js': ['operations.js','text/javascript'],
+  '/operations.css': ['operations.css','text/css'],
+  '/commercial-workspace.js': ['commercial-workspace.js','text/javascript'],
+  '/commercial-workspace.css': ['commercial-workspace.css','text/css'],
+  '/integration-icons/kommo.png': ['integration-icons/kommo.png','image/png'],
+  '/integration-icons/meeventos.png': ['integration-icons/meeventos.png','image/png'],
+  '/integration-icons/google-analytics.svg': ['integration-icons/google-analytics.svg','image/svg+xml'],
+  '/integration-icons/google-search-console.png': ['integration-icons/google-search-console.png','image/png'],
+  '/integration-icons/google-ads.svg': ['integration-icons/google-ads.svg','image/svg+xml'],
   '/convite.html': ['convite.html','text/html'],
   '/convite.js': ['convite.js','text/javascript'],
   '/convite.css': ['convite.css','text/css'],
@@ -71,6 +82,8 @@ export async function handler(req, res) {
     }
     if (await handleBrainSegments(req,res)) return;
     if (await handleStaffing(req, res, {query, transaction})) return;
+    if (await handleOperations(req, res, {query, transaction, readMeEventos})) return;
+    if (await handleCommercialWorkspace(req, res, stages, readKommoIncoming)) return;
     if (await handleIntegration(req, res)) return;
     if (req.method === 'GET' && req.url === '/api/commercial-history') {
       const imported = await query("SELECT to_regclass('crm_enrichment.crm_contact_sources') IS NOT NULL AND to_regclass('crm_enrichment.meeventos_crosswalk') IS NOT NULL AND to_regclass('kommo_import.sync_state') IS NOT NULL AS available");

@@ -53,6 +53,20 @@ async function request(provider, config, path) {
   if (!response.ok) throw Error(response.status === 401 || response.status === 403 ? 'Token recusado pelo serviço' : 'Serviço respondeu HTTP ' + response.status);
   return response.status === 204 ? {} : response.json();
 }
+export async function readMeEventos(path) {
+  if (!/^\/api\/v1\/(eventlocation|equipment|products-services)(\?page=[1-9]\d{0,3}&limit=[1-9]\d{0,2})?$/.test(path)) throw Error('Consulta ao MeEventos inválida.');
+  const config = await getConfig('meeventos');
+  if (!config) throw Error('Conecte o MeEventos na aba Integrações.');
+  const baseUrl = validUrl('meeventos', config.baseUrl);
+  if (!new URL(baseUrl).hostname.endsWith('.meeventos.com.br')) throw Error('Confira o endereço MeEventos na aba Integrações.');
+  return request('meeventos', {...config, baseUrl}, path);
+}
+export async function readKommoIncoming() {
+  const config = await getConfig('kommo');
+  if (!config) throw Error('Conecte a Kommo na aba Integrações.');
+  const baseUrl = validUrl('kommo', config.baseUrl);
+  return request('kommo', {...config, baseUrl}, '/api/v4/leads/unsorted?limit=30');
+}
 export async function handleIntegration(req, res) {
   if (req.url === '/api/integrations/kommo/sync') {
     try {

@@ -598,13 +598,12 @@
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  color: #fff;
-  background: #563c6a;
-  font-size: 21px;
-  font-weight: 800;
+  border: 1px solid var(--line);
+  background: #fff;
 }
-#content .integration-logo.meeventos {
-  background: #ad6458;
+#content .integration-logo img {
+  display: block;
+  object-fit: contain;
 }
 #content .integration-name {
   flex: 1;

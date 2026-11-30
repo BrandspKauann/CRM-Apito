@@ -1,0 +1,496 @@
+import {randomUUID} from 'node:crypto';
+
+class OperationsError extends Error {
+  constructor(status,message) {
+    super(message);
+    this.status=status;
+  }
+}
+
+function invalid(message) {
+  throw new OperationsError(400,message);
+}
+
+function field(value,label,limit,required=false) {
+  if (value == null && !required) return '';
+  if (typeof value !== 'string' || value.trim().length > limit || value.includes('\0') ||
+      (required && !value.trim())) invalid('Confira o campo ' + label + '.');
+  return value.trim();
+}
+
+function identifier(value,required=false) {
+  if (!required && (value == null || value === '')) return null;
+  if (!['string','number'].includes(typeof value) || !/^\d{1,10}$/.test(String(value)) || Number(value)<1 || Number(value)>2147483647) {
+    invalid('Selecione um registro válido.');
+  }
+  return Number(value);
+}
+
+function decimal(value,label,{scale=2,positive=false,max=99999999999,fallback=0}={}) {
+  if (value == null || value === '') return fallback;
+  if (!['number','string'].includes(typeof value)) invalid('Confira o valor de ' + label + '.');
+  const raw=String(value).trim().replace(',', '.');
+  if (!new RegExp('^\\d+(?:\\.\\d{1,' + scale + '})?$').test(raw) ||
+      Number(raw)>max || (positive && Number(raw)<=0)) invalid('Confira o valor de ' + label + '.');
+  return raw;
+}
+
+function select(value,choices,label) {
+  if (!choices.includes(value)) invalid('Selecione ' + label + ' válido.');
+  return value;
+}
+
+function date(value) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) {
+    invalid('Informe uma data válida.');
+  }
+  const day=new Date(value+'T00:00:00Z');
+  if (!Number.isFinite(+day) || day.toISOString().slice(0,10)!==value) invalid('Informe uma data válida.');
+  return value;
+}
+
+function instant(value) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) {
+    invalid('Informe data e horário válidos.');
+  }
+  date(value.slice(0,10));
+  const result=new Date(value);
+  if (!Number.isFinite(+result)) invalid('Informe data e horário válidos.');
+  return result;
+}
+
+function quantity(value,label,options) {
+  return decimal(value,label,{scale:3,...options});
+}
+
+const eventStatuses=['draft','quoted','confirmed','completed','cancelled'];
+const movementKinds=['entry','exit','reserve','release','consume'];
+
+const entities={
+  venues:{
+    table:'operation_venues',
+    values:body=>({
+      name:field(body.name,'nome',180,true),address:field(body.address,'endereço',300),
+      city:field(body.city,'cidade',140),state:field(body.state,'estado',40),
+      postal_code:field(body.postal_code,'CEP',24),capacity:identifier(body.capacity),
+      notes:field(body.notes,'observações',3000),
+    }),
+  },
+  partners:{
+    table:'operation_partners',
+    values:body=>({
+      name:field(body.name,'nome',180,true),company_id:identifier(body.company_id),
+      category:field(body.category,'categoria',120),email:field(body.email,'e-mail',254),
+      phone:field(body.phone,'telefone',60),city:field(body.city,'cidade',140),
+      notes:field(body.notes,'observações',3000),
+    }),
+  },
+  inventory:{
+    table:'operation_inventory',
+    values:body=>({
+      name:field(body.name,'nome',180,true),code:field(body.code,'código',100),
+      category:field(body.category,'categoria',120),unit:field(body.unit,'unidade',60)||'un',
+      minimum:quantity(body.minimum,'estoque mínimo'),cost:decimal(body.cost,'custo'),
+      partner_id:identifier(body.partner_id),notes:field(body.notes,'observações',3000),
+    }),
+  },
+  catalog:{
+    table:'operation_catalog',
+    values:body=>({
+      name:field(body.name,'nome',180,true),category:field(body.category,'categoria',120),
+      unit:field(body.unit,'unidade',60)||'un',cost:decimal(body.cost,'custo'),price:decimal(body.price,'preço'),
+      description:field(body.description,'descrição',3000),
+    }),
+  },
+  events:{
+    table:'operation_events',
+    values:body=>{
+      const starts_at=instant(body.starts_at),ends_at=instant(body.ends_at);
+      if ((starts_at || ends_at) && !(starts_at && ends_at && starts_at<ends_at)) {
+        invalid('Preencha início e fim do evento com o fim posterior ao início.');
+      }
+      const percent=(value,label,fallback)=>decimal(value,label,{max:99.99,fallback});
+      const target_margin=percent(body.target_margin,'margem',33);
+      const tax_percent=percent(body.tax_percent,'impostos',0);
+      const commission_percent=percent(body.commission_percent,'comissão',0);
+      const basisPoints=value=>Math.round(Number(value)*100);
+      if (basisPoints(target_margin)+basisPoints(tax_percent)+basisPoints(commission_percent)>=10000) {
+        invalid('A soma da margem, dos impostos e da comissão precisa ficar abaixo de 100%.');
+      }
+      return {
+        name:field(body.name,'nome',160,true),venue_id:identifier(body.venue_id),partner_id:identifier(body.partner_id),
+        deal_id:identifier(body.deal_id),contact_id:identifier(body.contact_id),staffing_event_id:identifier(body.staffing_event_id),
+        starts_at,ends_at,status:select(body.status ?? 'draft',eventStatuses,'um status'),
+        notes:field(body.notes,'observações',3000),proposal_price:decimal(body.proposal_price,'preço da proposta',{fallback:null}),
+        target_margin,tax_percent,commission_percent,
+      };
+    },
+  },
+  items:{
+    table:'operation_items',
+    values:body=>{
+      const catalog_id=identifier(body.catalog_id),inventory_id=identifier(body.inventory_id);
+      if (catalog_id && inventory_id) invalid('Escolha um item de catálogo ou de estoque.');
+      return {
+        name:field(body.name,'nome',180,true),catalog_id,inventory_id,
+        quantity:quantity(body.quantity,'quantidade',{positive:true,fallback:null}) ?? invalid('Informe a quantidade.'),
+        unit_cost:decimal(body.unit_cost,'custo unitário'),unit_price:decimal(body.unit_price,'preço unitário'),
+      };
+    },
+  },
+  expenses:{
+    table:'operation_expenses',
+    values:body=>({
+      description:field(body.description,'descrição',240,true),category:field(body.category,'categoria',120),
+      kind:select(body.kind,['expense','revenue'],'um tipo'),status:select(body.status,['planned','realized'],'um status'),
+      amount:decimal(body.amount,'lançamento',{positive:true,fallback:null}) ?? invalid('Informe o valor do lançamento.'),
+      occurred_on:date(body.occurred_on),partner_id:identifier(body.partner_id),
+    }),
+  },
+};
+
+const eventReadSql=`
+  WITH totals AS (
+    SELECT e.*,v.name AS venue_name,p.name AS partner_name,
+      coalesce(i.items,'[]'::jsonb) AS items,coalesce(x.expenses,'[]'::jsonb) AS expenses,
+      round(coalesce(i.item_cost,0)+coalesce(x.planned_cost,0),2) AS estimated_cost,
+      round(coalesce(i.item_price,0),2) AS listed_price,
+      coalesce(x.actual_revenue,0) AS actual_revenue,
+      coalesce(x.actual_cost,0) AS actual_cost
+    FROM crm.operation_events e
+    LEFT JOIN crm.operation_venues v ON v.id=e.venue_id
+    LEFT JOIN crm.operation_partners p ON p.id=e.partner_id
+    LEFT JOIN LATERAL (
+      SELECT sum(unit_cost*quantity) AS item_cost,sum(unit_price*quantity) AS item_price,
+        jsonb_agg(to_jsonb(i) ORDER BY i.id) AS items
+      FROM crm.operation_items i WHERE i.event_id=e.id
+    ) i ON true
+    LEFT JOIN LATERAL (
+      SELECT sum(amount) FILTER(WHERE kind='expense' AND status='planned') AS planned_cost,
+        sum(amount) FILTER(WHERE kind='expense' AND status='realized') AS actual_cost,
+        sum(amount) FILTER(WHERE kind='revenue' AND status='realized') AS actual_revenue,
+        jsonb_agg(to_jsonb(x) ORDER BY x.id) AS expenses
+      FROM crm.operation_expenses x WHERE x.event_id=e.id
+    ) x ON true
+  ),
+  minimum AS (
+    SELECT totals.*,
+      ceil(estimated_cost*10000/(100-target_margin-tax_percent-commission_percent))/100 AS suggested_price
+    FROM totals
+  ),
+  pricing AS (
+    SELECT minimum.*,coalesce(proposal_price,greatest(listed_price,suggested_price)) AS effective_price
+    FROM minimum
+  )
+  SELECT pricing.*, round(actual_revenue-actual_cost,2) AS actual_balance,
+    CASE WHEN effective_price>0 THEN round(
+      100-tax_percent-commission_percent-estimated_cost/effective_price*100,2
+    ) END AS net_margin
+  FROM pricing
+  ORDER BY starts_at DESC NULLS LAST,id DESC`;
+
+async function overview(query) {
+  const names=['venues','partners','inventory','catalog'];
+  const rows=await Promise.all([
+    ...names.map(name=>query('SELECT * FROM crm.'+entities[name].table+' ORDER BY lower(name),id')),
+    query(eventReadSql),
+    query('SELECT id,name,starts_at,ends_at,location FROM crm.staffing_events ORDER BY starts_at DESC,id DESC'),
+  ]);
+  return Object.fromEntries([...names,'events','staffing'].map((name,index)=>[name,rows[index].rows]));
+}
+
+async function insert(query,table,values,ignoreConflict=false) {
+  const columns=Object.keys(values);
+  const vars=columns.map((_,index)=>'$'+(index+1));
+  const {rows:[record]}=await query(`INSERT INTO crm.${table} (${columns.join(',')})
+    VALUES (${vars.join(',')}) ${ignoreConflict?'ON CONFLICT DO NOTHING':''} RETURNING id`,Object.values(values));
+  return record;
+}
+
+async function update(query,table,id,values,owner) {
+  const assignments=Object.keys(values).map((column,index)=>column+'=$'+(index+1));
+  const params=[...Object.values(values),id];
+  const where=['id=$'+params.length];
+  if (owner) where.push('event_id=$'+params.push(owner));
+  const {rows:[record]}=await query(`UPDATE crm.${table} SET ${assignments.join(',')}
+    WHERE ${where.join(' AND ')} RETURNING id`,params);
+  if (!record) throw new OperationsError(404,'Registro não encontrado.');
+  return record;
+}
+
+async function loadEvent(query,id) {
+  const {rows:[event]}=await query('SELECT * FROM crm.operation_events WHERE id=$1 FOR UPDATE',[id]);
+  if (!event) throw new OperationsError(404,'Evento não encontrado.');
+  return event;
+}
+
+async function saveEvent(query,id,values) {
+  if (id) {
+    await loadEvent(query,id);
+    if (['completed','cancelled'].includes(values.status)) {
+      const held=await query(`SELECT inventory_id FROM crm.operation_movements
+        WHERE event_id=$1 AND kind IN ('reserve','release','consume')
+        GROUP BY inventory_id
+        HAVING sum(CASE WHEN kind='reserve' THEN quantity ELSE -quantity END)>0 LIMIT 1`,[id]);
+      if (held.rowCount) throw new OperationsError(409,'Resolva as reservas de estoque antes de encerrar o evento.');
+    }
+  }
+  if (values.staffing_event_id) {
+    const {rows:[staff]}=await query('SELECT starts_at,ends_at FROM crm.staffing_events WHERE id=$1',[values.staffing_event_id]);
+    if (!staff) throw new OperationsError(404,'Escala não encontrada.');
+    if (values.starts_at && (+staff.starts_at!==+values.starts_at || +staff.ends_at!==+values.ends_at)) {
+      invalid('Use no evento as mesmas datas da escala vinculada.');
+    }
+    values.starts_at=staff.starts_at;
+    values.ends_at=staff.ends_at;
+  }
+  return id ? update(query,entities.events.table,id,values) : insert(query,entities.events.table,values);
+}
+
+async function createStaffing(query,id) {
+  const event=await loadEvent(query,id);
+  if (event.staffing_event_id) return {id:event.staffing_event_id};
+  if (!event.starts_at || !event.ends_at) invalid('Informe a data e o horário antes de criar a escala.');
+  const {rows:[venue]}=await query('SELECT name,address,city FROM crm.operation_venues WHERE id=$1',[event.venue_id]);
+  const location=venue ? [venue.name,venue.address,venue.city].filter(Boolean).join(' · ').slice(0,250) : '';
+  const record=await insert(query,'staffing_events',{
+    name:event.name,starts_at:event.starts_at,ends_at:event.ends_at,location,
+  });
+  await update(query,entities.events.table,id,{staffing_event_id:record.id});
+  return record;
+}
+
+
+async function stockMovement(query,id,{kind,quantity:amount,event_id,notes,request_id}) {
+  // Bloqueie o evento antes do item, para serializar reservas e encerramento.
+  const event=event_id && await loadEvent(query,event_id);
+  const {rows:[stock]}=await query('SELECT id FROM crm.operation_inventory WHERE id=$1 FOR UPDATE',[id]);
+  if (!stock) throw new OperationsError(404,'Item de estoque não encontrado.');
+
+  const {rows:[previous]}=await query(`SELECT id,inventory_id=$2 AND event_id IS NOT DISTINCT FROM $3::integer
+    AND kind=$4 AND quantity=$5 AND notes=$6 AS same_request
+    FROM crm.operation_movements WHERE request_id=$1`,[request_id,id,event_id,kind,amount,notes]);
+  if (previous) {
+    if (!previous.same_request) throw new OperationsError(409,'Já existe uma movimentação com essa referência.');
+    return {id:previous.id};
+  }
+  if (kind==='reserve' && ['completed','cancelled'].includes(event.status)) {
+    throw new OperationsError(409,'O evento está encerrado.');
+  }
+  if (kind==='release' || kind==='consume') {
+    const {rows:[held]}=await query(`SELECT coalesce(sum(CASE WHEN kind='reserve' THEN quantity ELSE -quantity END),0)
+      >= $3::numeric AS enough FROM crm.operation_movements
+      WHERE inventory_id=$1 AND event_id=$2 AND kind IN ('reserve','release','consume')`,[id,event_id,amount]);
+    if (!held.enough) throw new OperationsError(409,'O evento tem uma reserva menor que a quantidade informada.');
+  }
+
+  const [stockDirection,reserveDirection]={
+    entry:[1,0],exit:[-1,0],reserve:[0,1],release:[0,-1],consume:[-1,-1],
+  }[kind];
+  const changed=await query(`UPDATE crm.operation_inventory
+    SET quantity=quantity+$2::numeric*$3::integer,reserved=reserved+$2::numeric*$4::integer
+    WHERE id=$1 AND reserved+$2::numeric*$4::integer BETWEEN 0 AND quantity+$2::numeric*$3::integer`,
+    [id,amount,stockDirection,reserveDirection]);
+  if (!changed.rowCount) throw new OperationsError(409,'O saldo disponível é menor que a quantidade informada.');
+  return insert(query,'operation_movements',{inventory_id:id,event_id,kind,quantity:amount,notes,request_id});
+}
+
+function movementValues(body) {
+  const kind=select(body.kind,movementKinds,'um tipo de movimento');
+  const request_id=body.request_id ?? randomUUID();
+  if (typeof request_id!=='string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(request_id)) {
+    invalid('A referência da movimentação é inválida.');
+  }
+  return {
+    kind,event_id:identifier(body.event_id,!['entry','exit'].includes(kind)),request_id,
+    notes:field(body.notes,'observações',1000),
+    quantity:quantity(body.quantity,'quantidade',{positive:true,fallback:null}) ?? invalid('Informe a quantidade.'),
+  };
+}
+
+async function createInventory(query,values,initial,ignoreConflict) {
+  const record=await insert(query,'operation_inventory',values,ignoreConflict);
+  if (record && Number(initial)>0) {
+    await stockMovement(query,record.id,{
+      kind:'entry',quantity:initial,event_id:null,request_id:randomUUID(),
+      notes:values.source_id?'Saldo inicial importado do MeEventos':'Saldo inicial',
+    });
+  }
+  return record;
+}
+
+const importPaths={venues:'eventlocation',inventory:'equipment',catalog:'products-services'};
+
+function sourceText(value,limit) {
+  if (typeof value!=='string' && typeof value!=='number') return '';
+  return String(value).replaceAll('\0','').trim().slice(0,limit);
+}
+
+function sourceDecimal(value,scale) {
+  const raw=sourceText(value,36).replace(/\s/g,'');
+  const number=Number(raw.includes(',')?raw.replaceAll('.','').replace(',','.'):raw);
+  if (!Number.isFinite(number) || number<0 || number>99999999999) return '0';
+  return number.toFixed(scale);
+}
+
+function importValues(resource,row) {
+  const source_id=sourceText(row?.id,100),name=sourceText(row?.nome,180);
+  if (!source_id || !name) return null;
+  if (resource==='venues') {
+    return {source_id,name,address:[sourceText(row.endereco,240),sourceText(row.numero,30),
+      sourceText(row.bairro,120)].filter(Boolean).join(', ').slice(0,300),
+      city:sourceText(row.cidade,140),state:sourceText(row.estado,40),postal_code:sourceText(row.cep,24)};
+  }
+  if (resource==='inventory') {
+    return {source_id,name,code:sourceText(row.codigo,100),category:sourceText(row.categoria,120),
+      minimum:sourceDecimal(row.lembrete_estoque_minimo,3),cost:sourceDecimal(row.valor_de_custo,2),
+      notes:sourceText(row.descricao,3000)};
+  }
+  return {source_id,name,category:sourceText(row.id_cat,120),cost:sourceDecimal(row.valorcusto,2),
+    price:sourceDecimal(row.valor,2),description:sourceText(row.descricao,3000)};
+}
+
+async function importMeEventos(resource,read,transaction) {
+  if (typeof read!=='function') throw new OperationsError(503,'Integração MeEventos indisponível.');
+  const items=[],limit=100;
+  const base='/api/v1/'+importPaths[resource];
+  try {
+    for (let page=1;page<=10;page++) {
+      const data=await read(resource==='venues'?base:base+'?page='+page+'&limit='+limit);
+      const rows=Array.isArray(data)?data:data?.data;
+      if (!Array.isArray(rows)) throw new Error('Formato inválido');
+      items.push(...rows);
+      const pageCount=Number(data?.pagination?.total_page);
+      if (resource==='venues' || (Number.isFinite(pageCount)?page>=pageCount:rows.length<limit)) break;
+      if (page===10) throw new OperationsError(422,'O cadastro tem mais de 1.000 registros e excede o limite desta importação.');
+    }
+  } catch (error) {
+    if (error instanceof OperationsError) throw error;
+    throw new OperationsError(502,'Confira a conexão com o MeEventos na aba Integrações.');
+  }
+
+  return transaction(async client=>{
+    const query=client.query.bind(client);
+    // Reimportar só inclui fontes inéditas e preserva edições e saldos locais.
+    let inserted=0;
+    for (const row of items) {
+      const values=importValues(resource,row);
+      if (!values) continue;
+      const record=resource==='inventory'
+        ? await createInventory(query,values,sourceDecimal(row.total_em_estoque,3),true)
+        : await insert(query,entities[resource].table,values,true);
+      if (record) inserted++;
+    }
+    return {inserted,skipped:items.length-inserted};
+  });
+}
+
+async function bodyOf(req) {
+  let size=0;
+  const parts=[];
+  for await (const part of req) {
+    const chunk=Buffer.isBuffer(part)?part:Buffer.from(part);
+    size+=chunk.length;
+    if (size>16000) throw new OperationsError(413,'Solicitação muito longa.');
+    parts.push(chunk);
+  }
+  try {
+    const data=JSON.parse(Buffer.concat(parts).toString('utf8'));
+    if (data && typeof data==='object' && !Array.isArray(data)) return data;
+  } catch {
+    // A resposta é a mesma para JSON inválido e valores que não são objetos.
+  }
+  invalid('Dados inválidos.');
+}
+
+function allowWrite(req) {
+  if (req.headers['sec-fetch-site']==='cross-site' ||
+      req.headers['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json') return false;
+  if (!req.headers.origin) return true;
+  try { return new URL(req.headers.origin).host===req.headers.host; }
+  catch { return false; }
+}
+
+function reply(res,status,data) {
+  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}).end(JSON.stringify(data));
+}
+
+export async function handleOperations(req,res,{query,transaction,readMeEventos}) {
+  const path=req.url.split('?')[0],method=req.method;
+  if (path!=='/api/operations' && !path.startsWith('/api/operations/')) return false;
+
+  try {
+    if (path==='/api/operations') {
+      if (method!=='GET') throw new OperationsError(405,'Método inválido.');
+      reply(res,200,await overview(query));
+      return true;
+    }
+
+    const entity=/^\/api\/operations\/(venues|partners|inventory|catalog|events)(?:\/(\d+))?$/.exec(path);
+    const relation=/^\/api\/operations\/events\/(\d+)\/(items|expenses)(?:\/(\d+))?$/.exec(path);
+    const movement=/^\/api\/operations\/inventory\/(\d+)\/movements$/.exec(path);
+    const staffing=/^\/api\/operations\/events\/(\d+)\/staffing$/.exec(path);
+    const source=/^\/api\/operations\/import\/(venues|inventory|catalog)$/.exec(path);
+    if (!(entity || relation || movement || staffing || source)) {
+      throw new OperationsError(404,'Recurso de operação não encontrado.');
+    }
+
+    if (movement && method==='GET') {
+      const id=identifier(movement[1],true);
+      const {rows}=await query(`SELECT m.id,m.event_id,e.name AS event_name,m.kind,m.quantity,m.notes,m.created_at
+        FROM crm.operation_movements m LEFT JOIN crm.operation_events e ON e.id=m.event_id
+        WHERE m.inventory_id=$1 ORDER BY m.id DESC LIMIT 200`,[id]);
+      reply(res,200,{items:rows});
+      return true;
+    }
+
+    const id=identifier((entity || relation)?.[entity?2:3]);
+    const allowed=id?(relation?['PUT','DELETE']:['PUT']):['POST'];
+    if (!allowed.includes(method)) throw new OperationsError(405,'Método inválido.');
+    if (!allowWrite(req)) throw new OperationsError(403,'Origem ou formato inválido.');
+    const body=method==='DELETE'?{}:await bodyOf(req);
+    let result;
+
+    if (entity) {
+      const resource=entity[1],spec=entities[resource],values=spec.values(body);
+      if (resource==='events') {
+        result=await transaction(client=>saveEvent(client.query.bind(client),id,values));
+      } else if (resource==='inventory' && !id) {
+        const initial=quantity(body.initial_quantity,'saldo inicial');
+        result=await transaction(client=>createInventory(client.query.bind(client),values,initial,false));
+      } else {
+        result=id?await update(query,spec.table,id,values):await insert(query,spec.table,values);
+      }
+    } else if (relation) {
+      const owner=identifier(relation[1],true),spec=entities[relation[2]];
+      if (method==='DELETE') {
+        const deleted=await query('DELETE FROM crm.'+spec.table+' WHERE id=$1 AND event_id=$2 RETURNING id',[id,owner]);
+        if (!deleted.rowCount) throw new OperationsError(404,'Registro não encontrado.');
+        result=deleted.rows[0];
+      } else {
+        const values=spec.values(body);
+        result=id?await update(query,spec.table,id,values,owner):await insert(query,spec.table,{...values,event_id:owner});
+      }
+    } else if (movement) {
+      const inventory=identifier(movement[1],true),values=movementValues(body);
+      result=await transaction(client=>stockMovement(client.query.bind(client),inventory,values));
+    } else if (staffing) {
+      const event=identifier(staffing[1],true);
+      result=await transaction(client=>createStaffing(client.query.bind(client),event));
+    } else {
+      result=await importMeEventos(source[1],readMeEventos,transaction);
+    }
+    reply(res,source || id?200:201,result);
+  } catch (error) {
+    if (error instanceof OperationsError) reply(res,error.status,{error:error.message});
+    else if (error.code==='42P01') reply(res,503,{error:'A estrutura de operação ainda precisa ser instalada no banco de dados.'});
+    else if (error.code==='23503') reply(res,404,{error:'Um dos registros vinculados não está disponível.'});
+    else if (error.code==='23505') reply(res,409,{error:'Já existe um cadastro com esse código, referência ou vínculo.'});
+    else if (error.code==='23514' || error.code==='22003') reply(res,400,{error:'Confira os valores informados.'});
+    else throw error;
+  }
+  return true;
+}

@@ -35,14 +35,14 @@ const EventStaffing = (() => {
     form.append(button);
   }
 
-  async function mount(root, data, directory, apiFetch) {
+  async function mount(root, data, directory, apiFetch, eventId) {
     const section = element('section', undefined, 'staffing');
     const notice = element('p', '', 'staff-notice');
     notice.setAttribute('role','status');
     const view = element('div');
     section.append(notice,view);
     root.replaceChildren(section);
-    let events = [], selectedId, busy = false, creating = false;
+    let events = [], selectedId = eventId, busy = false, creating = false;
 
     async function request(path, method, payload) {
       const response = await apiFetch(endpoint + path, method ? {
