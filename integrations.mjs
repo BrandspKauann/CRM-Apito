@@ -1,5 +1,6 @@
 import {randomBytes, createCipheriv, createDecipheriv} from 'node:crypto';
 import {query} from './db.mjs';
+import {googleConfigured, googleProviders, googleReport} from './google-integrations.mjs';
 import {missingMessageScope} from './kommo-extended.mjs';
 import {advanceSync, syncStatus} from './kommo-sync.mjs';
 
@@ -33,11 +34,16 @@ async function getConfig(provider) {
 }
 function validUrl(provider, raw) {
   const url = new URL(raw);
-  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash || url.pathname !== '/' || !url.hostname.includes('.') || url.hostname === 'localhost' || /^\d+(\.\d+){3}$/.test(url.hostname)) {
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash || !url.hostname.includes('.') || url.hostname === 'localhost' || /^\d+(\.\d+){3}$/.test(url.hostname)) {
     throw Error('Informe a URL HTTPS do sistema');
   }
   if (provider === 'kommo' && !url.hostname.endsWith('.kommo.com')) throw Error('Informe o endereço da sua conta Kommo');
-  return url.origin;
+  const tenant = url.pathname.replace(/\/+$/, '');
+  if (!tenant) return url.origin;
+  if (provider === 'meeventos' && url.hostname.endsWith('.meeventos.com.br') && /^\/[a-z0-9_-]+$/i.test(tenant)) {
+    return url.origin + tenant;
+  }
+  throw Error('Informe a URL HTTPS da conta, sem o caminho da API');
 }
 async function request(provider, config, path) {
   const response = await fetch(config.baseUrl + path, {
@@ -103,13 +109,34 @@ export async function handleIntegration(req, res) {
     }
     return true;
   }
+  const googleRoute = /^\/api\/integrations\/(google-analytics|google-search-console|google-ads)\/(test|preview)$/.exec(req.url);
+  if (googleRoute) {
+    const [, provider, action] = googleRoute;
+    if (req.method !== (action === 'test' ? 'POST' : 'GET')) {
+      send(res, 405, {error: 'Método inválido'});
+      return true;
+    }
+    if (action === 'test' && (!req.headers['content-type']?.startsWith('application/json') ||
+        (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host))) {
+      send(res, 403, {error: 'Origem inválida'});
+      return true;
+    }
+    try {
+      const report = await googleReport(provider);
+      send(res, 200, action === 'test' ? {ok: true, connected: true} : report);
+    } catch (error) {
+      send(res, error.status || 502, {error: error.status ? error.message : 'Não foi possível consultar o Google. Confira a configuração do servidor.'});
+    }
+    return true;
+  }
   const route = /^\/api\/integrations(?:\/(kommo|meeventos)(?:\/(test|preview))?)?$/.exec(req.url);
   if (!route) return false;
   const [, provider, action] = route;
   if (req.method === 'GET' && !provider) {
     const result = await query('SELECT provider, base_url, token_encrypted, last_checked FROM integration_configs');
     const configs = Object.fromEntries(result.rows.map(row => [row.provider, mapRow(row)]));
-    send(res, 200, {kommo: publicConfig(configs.kommo), meeventos: publicConfig(configs.meeventos)});
+    const google = Object.fromEntries(googleProviders.map(provider => [provider, {connected: googleConfigured(provider)}]));
+    send(res, 200, {kommo: publicConfig(configs.kommo), meeventos: publicConfig(configs.meeventos), ...google});
     return true;
   }
   if (!provider) { send(res, 405, {error: 'Método inválido'}); return true; }

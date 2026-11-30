@@ -731,8 +731,9 @@ const crmIntegrations = [
   },
   {
     id: 'meeventos', title: 'MeEventos', category: 'Eventos e clientes',
-    description: 'O CRM tem dados importados do MeEventos. Para novas consultas, configure o acesso à conta.',
-    placeholder: 'https://seusistema.com.br', tokenHint: 'API Token da Loja de Apps'
+    description: 'Consulte os clientes e eventos da conta MeEventos.',
+    placeholder: 'https://app3.meeventos.com.br/sua-conta', defaultBaseUrl: 'https://app3.meeventos.com.br/apitodemestre',
+    tokenHint: 'API Token da Loja de Apps'
   }
 ];
 const googleIntegrations = [
@@ -770,7 +771,7 @@ function setIntegrationStatus(card, state) {
 }
 
 function renderCrmIntegration(integration, config = {connected: false, baseUrl: ''}) {
-  const {id, description, placeholder, tokenHint} = integration;
+  const {id, description, placeholder, defaultBaseUrl = '', tokenHint} = integration;
   return `<article class="integration-card" data-provider="${id}">
     ${integrationHeading(integration, config.connected ? 'checking' : 'disconnected')}
     <p class="integration-description">${description}</p>
@@ -782,7 +783,7 @@ function renderCrmIntegration(integration, config = {connected: false, baseUrl: 
       <summary>Editar conexão</summary>
       <form data-integration="${id}"><fieldset>
         <label>Endereço da conta
-          <input name="baseUrl" type="url" required placeholder="${placeholder}" value="${esc(config.baseUrl)}">
+          <input name="baseUrl" type="url" required placeholder="${placeholder}" value="${esc(config.baseUrl || defaultBaseUrl)}">
         </label>
         <label>${tokenHint}
           <input name="token" type="password" autocomplete="off" placeholder="${config.connected ? 'Deixe vazio para manter o token' : 'Cole o token aqui'}">
@@ -799,15 +800,22 @@ function renderCrmIntegration(integration, config = {connected: false, baseUrl: 
   </article>`;
 }
 
-function renderGoogleIntegration(integration) {
-  return `<article class="integration-card" data-provider="${integration.id}">
-    ${integrationHeading(integration, 'disconnected', 'Fora do CRM')}
-    <p class="integration-description">Leitura pela API validada fora do CRM. A conexão no CRM está pendente.</p>
+function renderGoogleIntegration(integration, config) {
+  const {id, category, details, title, url} = integration;
+  return `<article class="integration-card" data-provider="${id}">
+    ${integrationHeading(integration, config?.connected ? 'checking' : 'disconnected')}
+    <p class="integration-description">${category}. Consulte o resumo dos últimos dias disponíveis.</p>
+    <div class="integration-actions">
+      <button type="button" data-reconnect="${id}" ${config?.connected ? 'data-has-config disabled' : ''}>Reconectar</button>
+      <button type="button" data-preview="${id}" hidden>Consultar dados</button>
+    </div>
     <details class="integration-settings">
-      <summary>Reconectar</summary>
-      <p class="integration-description">${integration.details}</p>
-      <a href="${integration.url}" target="_blank" rel="noopener noreferrer">Abrir ${integration.title}</a>
+      <summary>Abrir serviço</summary>
+      <p class="integration-description">${details}</p>
+      <a href="${url}" target="_blank" rel="noopener noreferrer">Abrir ${title}</a>
     </details>
+    <p class="integration-feedback" role="status"></p>
+    <div class="integration-preview"></div>
   </article>`;
 }
 
@@ -823,7 +831,7 @@ async function drawIntegrations() {
     const settings = await response.json();
     if (!grid.isConnected) return;
     grid.innerHTML = crmIntegrations.map(integration => renderCrmIntegration(integration, settings[integration.id])).join('') +
-      googleIntegrations.map(renderGoogleIntegration).join('');
+      googleIntegrations.map(integration => renderGoogleIntegration(integration, settings[integration.id])).join('');
     for (const button of grid.querySelectorAll('[data-reconnect][data-has-config]')) {
       void checkSavedIntegration(button);
     }
@@ -853,15 +861,18 @@ async function checkSavedIntegration(button, manual = false) {
   const feedback = card.querySelector('.integration-feedback');
   if (!button.hasAttribute('data-has-config')) {
     settings.open = true;
-    settings.querySelector('input[name="baseUrl"]').focus();
-    feedback.textContent = 'Informe o endereço e o token da conta para conectar.';
+    const address = settings.querySelector('input[name="baseUrl"]');
+    if (address?.value) settings.querySelector('input[name="token"]').focus();
+    else address?.focus();
+    feedback.textContent = address ? 'Confira o endereço e informe o token da conta para conectar.'
+      : 'A credencial e a propriedade do Google precisam ser configuradas no servidor do CRM.';
     return;
   }
 
-  const form = settings.querySelector('form');
+  const fields = settings.querySelector('fieldset');
   const preview = card.querySelector('[data-preview]');
   button.disabled = true;
-  form.querySelector('fieldset').disabled = true;
+  if (fields) fields.disabled = true;
   preview.hidden = true;
   setIntegrationStatus(card, 'checking');
   feedback.textContent = '';
@@ -877,7 +888,7 @@ async function checkSavedIntegration(button, manual = false) {
     if (manual) settings.open = true;
   } finally {
     button.disabled = false;
-    form.querySelector('fieldset').disabled = false;
+    if (fields) fields.disabled = false;
   }
 }
 
@@ -918,6 +929,17 @@ async function showPreview(provider, card) {
     const response = await apiFetch('/api/integrations/' + provider + '/preview');
     const list = await response.json();
     if (!response.ok) throw Error(list.error);
+    if (Array.isArray(list.metrics)) {
+      const format = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 2});
+      card.querySelector('.integration-preview').innerHTML = '<h3>' + esc(list.period) + '</h3>' +
+        (list.metrics.length ? '<ul>' + list.metrics.map(([label, value]) => {
+          const display = typeof value === 'number' || (typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value))
+            ? format.format(Number(value)) : value;
+          return '<li>' + esc(label) + ' <strong>' + esc(display) + '</strong></li>';
+        }).join('') + '</ul>' : '<p>O serviço retornou um relatório sem dados nesse período.</p>');
+      feedback.textContent = '';
+      return;
+    }
     card.querySelector('.integration-preview').innerHTML =
       Object.entries(list).map(([label, rows]) =>
         '<h3>' + ({ contacts: 'Contatos', leads: 'Negócios', clients: 'Clientes',
