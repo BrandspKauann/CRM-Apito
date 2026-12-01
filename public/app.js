@@ -294,6 +294,107 @@ function mountLinkPicker(key, id) {
   fill('');
 }
 
+function mountOpportunityPicker(key, id) {
+  const isContact = key === 'contact';
+  const table = isContact ? 'contacts' : 'companies';
+  const entity = isContact ? 'contato' : 'empresa';
+  const select = $('#fields select[name="' + key + '"]');
+  const label = select.closest('label');
+  label.hidden = true;
+  const panel = document.createElement('section');
+  panel.className = 'opportunity-picker';
+  panel.innerHTML = '<label>Buscar ' + entity + '<input type="search" autocomplete="off" maxlength="180"></label>' +
+    '<div class="opportunity-selection"></div><div class="opportunity-results"></div><small role="status"></small>';
+  label.after(panel);
+  const input = panel.querySelector('input');
+  const selection = panel.querySelector('.opportunity-selection');
+  const results = panel.querySelector('.opportunity-results');
+  const status = panel.querySelector('[role="status"]');
+  input.placeholder = isContact ? 'Nome, e-mail ou telefone' : 'Nome da empresa ou cidade';
+
+  function button(text, action) {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.textContent = text;
+    element.onclick = action;
+    return element;
+  }
+
+  function choose(row) {
+    select.replaceChildren(new Option(row?.name || 'Sem vínculo', row?.id ?? '', true, true));
+    selection.replaceChildren();
+    if (row) selection.append(document.createTextNode(row.name + ' '), button('Remover vínculo', () => {
+      choose(null);
+      input.focus();
+    }));
+    input.value = '';
+    render();
+    select.dispatchEvent(new Event('change'));
+  }
+
+  async function create(name) {
+    const form = select.form;
+    const submit = form.querySelector('[type="submit"]');
+    if (submit.disabled) return;
+    const fields = {name};
+    if (isContact) {
+      fields.company = Number(form.elements.company.value) || null;
+      fields.email = '';
+      fields.phone = '';
+    } else fields.city = '';
+    submit.disabled = input.disabled = true;
+    results.replaceChildren();
+    status.textContent = 'Cadastrando…';
+    try {
+      const response = await apiFetch('/api/' + table, {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(fields)
+      });
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error || 'Falha ao cadastrar.');
+      if (!panel.isConnected || !data) return;
+      const row = {...fields, id:result.id};
+      data[table].push(row);
+      directory = buildDirectory(data);
+      choose(row);
+      status.textContent = 'Cadastro criado e selecionado.';
+    } catch (error) {
+      render();
+      status.textContent = error.message;
+    } finally {
+      submit.disabled = input.disabled = false;
+      if (panel.isConnected) input.focus();
+    }
+  }
+
+  function render() {
+    results.replaceChildren();
+    status.textContent = '';
+    const query = input.value.trim();
+    if (!query) return;
+    const matches = data[table].filter(directoryMatch(query));
+    for (const row of matches.slice(0, 12)) {
+      const detail = isContact ? [linked('companies', row.company), row.email, row.phone] : [row.city];
+      const option = button([row.name, ...detail].filter(Boolean).join(' · '), () => {
+        choose(row);
+        input.focus();
+      });
+      results.append(option);
+    }
+    if (!matches.length) status.textContent = 'Nenhum resultado.';
+    else if (matches.length > 12) status.textContent = 'Refine a busca para encontrar mais resultados.';
+    results.append(button('Cadastrar ' + entity + ' “' + query + '”', () => create(query)));
+  }
+
+  input.addEventListener('input', render);
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      results.firstElementChild?.focus();
+    }
+  });
+  choose(directory[table].get(id));
+}
+
 function showLogin(message = '') {
   KommoImport.endSession();
   data = undefined;
@@ -1235,8 +1336,8 @@ function form(table, id, trail = [], initial = {}) {
   }).join('');
   if (table === 'contacts') mountLinkPicker('company', row.company);
   if (table === 'deals') {
-    mountLinkPicker('contact', row.contact);
-    mountLinkPicker('company', row.company);
+    mountOpportunityPicker('contact', row.contact);
+    mountOpportunityPicker('company', row.company);
   }
   if (table === 'deals') {
     const contactSelect = $('#fields select[name="contact"]');
