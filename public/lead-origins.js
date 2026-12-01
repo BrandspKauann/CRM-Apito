@@ -24,7 +24,9 @@ window.LeadOrigins = (() => {
       feedback.textContent = 'Carregando origens…';
       target.replaceChildren();
       try {
-        const data = await apiFetch('/api/lead-origins?days=' + select.value);
+        const response = await apiFetch('/api/lead-origins?days=' + select.value);
+        if (!response.ok) throw Error('Não foi possível carregar as origens. Tente outro período.');
+        const data = await response.json();
         if (!root.isConnected || request !== version) return;
         feedback.textContent = '';
         target.innerHTML = '<div class="lead-origin-cards">' +
