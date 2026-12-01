@@ -1,0 +1,55 @@
+window.LeadOrigins = (() => {
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
+  const number = new Intl.NumberFormat('pt-BR');
+  const date = new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+  const status = {new:'Novo',converted:'Convertido',archived:'Arquivado'};
+  const show = (value, fallback = '—') => esc(value || fallback);
+  const table = (columns, rows, empty) => rows.length
+    ? '<div class="lead-origin-table"><table><thead><tr>' + columns.map(v => '<th scope="col">'+esc(v)+'</th>').join('') +
+      '</tr></thead><tbody>' + rows.map(row => '<tr>'+row.map(v => '<td>'+v+'</td>').join('')+'</tr>').join('') + '</tbody></table></div>'
+    : '<p class="lead-origin-empty">'+esc(empty)+'</p>';
+
+  function mount(host, {apiFetch}) {
+    host.innerHTML = '<section class="idash lead-origins"><div class="lead-origin-toolbar"><label>Período <select>' +
+      '<option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option><option value="90">Últimos 90 dias</option>' +
+      '</select></label></div><p role="status" class="lead-origin-status"></p><div class="idash-content"></div></section>';
+    const root = host.firstElementChild;
+    const select = root.querySelector('select');
+    const feedback = root.querySelector('[role="status"]');
+    const target = root.querySelector('.idash-content');
+    let version = 0;
+    async function load() {
+      const request = ++version;
+      feedback.textContent = 'Carregando origens…';
+      target.replaceChildren();
+      try {
+        const data = await apiFetch('/api/lead-origins?days=' + select.value);
+        if (!root.isConnected || request !== version) return;
+        feedback.textContent = '';
+        target.innerHTML = '<div class="lead-origin-cards">' +
+          [['Leads do formulário',data.total],['Com origem UTM',data.attributed],['Sem origem UTM',data.total-data.attributed]]
+          .map(([label,count]) => '<article class="dashboard-card"><span>'+label+'</span><strong>'+number.format(count)+'</strong></article>').join('') +
+          '</div><article class="dashboard-card"><h2>Leads por campanha</h2>' +
+          table(['Origem','Meio','Campanha','Leads'],data.origins.map(row =>
+            [show(row.source,'Sem UTM'),show(row.medium),show(row.campaign),number.format(row.total)]),'Nenhum lead de formulário neste período.') +
+          '</article><article class="dashboard-card"><h2>Leads recentes do site</h2>' +
+          table(['Data','Lead','Origem','Campanha','Situação'],data.recent.map(row => [
+            date.format(new Date(row.createdAt)),show(row.contactName || row.title),show(row.attribution.utm_source,'Sem UTM'),
+            show(row.attribution.utm_campaign),show(status[row.status])]),'Nenhum cadastro no período.') +
+          '</article><article class="dashboard-card"><h2>Tráfego no Google Analytics</h2>' +
+          (data.analytics.available
+            ? '<p><strong>'+number.format(data.analytics.leadEvents)+'</strong> eventos de geração de lead medidos pelo GA4.</p>'
+            : '') +
+          table(['Origem','Meio','Campanha','Sessões'],data.analytics.rows.map(row =>
+            [show(row.source),show(row.medium),show(row.campaign),number.format(row.sessions)]),data.analytics.available
+              ? 'Nenhuma sessão retornada para o período.' : 'O Google Analytics está indisponível no momento.') + '</article>';
+      } catch (error) {
+        if (root.isConnected && request === version) feedback.textContent = error.message || 'Não foi possível carregar as origens.';
+      }
+    }
+    select.addEventListener('change',load);
+    void load();
+  }
+  return {mount};
+})();

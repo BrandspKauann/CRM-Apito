@@ -5,6 +5,8 @@ import {followUpError} from './follow-up.mjs';
 
 const base = '/api/commercial-workspace';
 const taskKinds = ['followup', 'meeting', 'task'];
+import {websiteAttribution} from './lead-origins.mjs';
+
 const leadSources = ['manual', 'form', 'email', 'chat'];
 const inboxStates = ['new', 'converted', 'archived'];
 const importOrigin = `WITH active_account AS (
@@ -148,9 +150,10 @@ async function saveInbox(body, author) {
   const phone = text(body.phone,{name:'telefone',max:60});
   const notes = text(body.notes,{name:'observações',max:3000});
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('Informe um e-mail válido.');
-  const created = await query(`INSERT INTO crm.commercial_inbox(title,source,source_ref,contact_name,email,phone,notes,created_by)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(source,source_ref) DO NOTHING RETURNING id`,
-    [title,body.source,reference,contact,email,phone,notes,author]);
+  const attribution = body.source === 'form' ? websiteAttribution(body.attribution) : {};
+  const created = await query(`INSERT INTO crm.commercial_inbox(title,source,source_ref,contact_name,email,phone,notes,created_by,attribution)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(source,source_ref) DO NOTHING RETURNING id`,
+    [title,body.source,reference,contact,email,phone,notes,author,attribution]);
   return created.rows[0] || record(await query('SELECT id FROM crm.commercial_inbox WHERE source=$1 AND source_ref=$2',[body.source,reference]));
 }
 const leadChannels = {sip:'Telefone',mail:'E-mail',chats:'Chat',forms:'Formulário'};

@@ -15,6 +15,7 @@ import {handleIntegration, readKommoChanges, readKommoIncoming, readMeEventos} f
 import {handleOperations} from './operations.mjs';
 import {handleCommercialWorkspace} from './commercial-workspace.mjs';
 import {handleDashboard} from './intelligent-dashboard.mjs';
+import {leadOrigins} from './lead-origins.mjs';
 import {financeDashboardMonth, financeDashboardSql, buildFinanceDashboard} from './finance-dashboard.mjs';
 import {FinanceBalanceError, readFinanceBalance, saveFinanceBalance} from './finance-balance.mjs';
 import {handleWhatsApp} from './whatsapp-api.mjs';
@@ -36,6 +37,7 @@ const assets = {
   '/dashboard.css': ['dashboard.css', 'text/css'],
   '/intelligent-dashboard.js': ['intelligent-dashboard.js', 'text/javascript'],
   '/intelligent-dashboard.css': ['intelligent-dashboard.css', 'text/css'],
+  '/lead-origins.js': ['lead-origins.js', 'text/javascript'],
   '/finance-dashboard.js': ['finance-dashboard.js', 'text/javascript'],
   '/finance-dashboard.css': ['finance-dashboard.css', 'text/css'],
   '/whatsapp.js': ['whatsapp.js', 'text/javascript'],
@@ -142,6 +144,12 @@ export async function handler(req, res) {
       query, transaction, json, sameOrigin, readJson, username: authenticatedUsername
     })) return;
     const [path, search] = req.url.split('?', 2);
+    if (path === '/api/lead-origins') {
+      if (req.method !== 'GET') return json(res, 405, {error:'Método inválido.'});
+      const days = new URLSearchParams(search).get('days') ?? '30';
+      if (!['7','30','90'].includes(days)) return json(res, 400, {error:'Escolha 7, 30 ou 90 dias.'});
+      return json(res, 200, await leadOrigins(query, Number(days)));
+    }
     if (path === '/api/finance-dashboard') {
       return await financeDashboard(req, res, new URLSearchParams(search).get('month'));
     }

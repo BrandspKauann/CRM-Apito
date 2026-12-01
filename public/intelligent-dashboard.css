@@ -716,3 +716,15 @@
   .idash-bar-label, .idash-gridline > span { font-size: 10px; }
   .idash-integrations-strip .idash-panel-head { border-right: 0; padding-right: 0; }
 }
+.lead-origin-toolbar { display:flex; justify-content:flex-end; }
+.lead-origin-toolbar label { display:flex; align-items:center; gap:10px; }
+.lead-origin-toolbar select { width:auto; }
+.lead-origin-status:empty { display:none; }
+.lead-origin-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); gap:14px; }
+.lead-origin-cards strong { display:block; color:var(--dash-berry); font-size:2rem; margin-top:6px; }
+.lead-origins .dashboard-card { min-width:0; padding:16px; }
+.lead-origins h2 { margin:0 0 10px; font-size:1.1rem; }
+.lead-origin-table { overflow:auto; }
+.lead-origin-table table { width:100%; min-width:430px; border-collapse:collapse; }
+.lead-origin-table :is(th,td) { padding:8px; border-bottom:1px solid var(--dash-line); text-align:left; overflow-wrap:anywhere; }
+.lead-origin-empty { margin:8px 0 0; }

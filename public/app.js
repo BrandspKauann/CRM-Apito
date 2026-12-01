@@ -10,6 +10,7 @@ const pages = {
   commercialPipelines: 'Funis de vendas',
   commercialTasks: 'Tarefas e retornos',
   commercialInbox: 'Novos leads',
+  leadOrigins: 'Origem dos leads',
   commercialConversations: 'Conversas',
   whatsapp: 'WhatsApp',
   operations: 'Produção e cadastros',
@@ -23,7 +24,7 @@ const pages = {
 };
 const navigationGroups = [
   {title: 'CRM', pages: ['home', 'dashboard']},
-  {title: 'Comercial', pages: ['commercialInbox', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'whatsapp', 'contacts', 'companies', 'segments']},
+  {title: 'Comercial', pages: ['commercialInbox', 'leadOrigins', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'whatsapp', 'contacts', 'companies', 'segments']},
   {title: 'Operação', pages: ['operations', 'venueList', 'inventoryList', 'partnerList', 'casting', 'staffing']},
   {title: 'Gestão', pages: ['finance', 'integrations', 'automations']}
 ];
@@ -33,7 +34,7 @@ const operationViews = {
   inventoryList: 'operations:inventory', partnerList: 'operations:partners'
 };
 const pageAnchors = {
-  dashboard: '#dashboard', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
+  dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
   partnerList: '#parceiros', casting: '#casting', staffing: '#escalas', whatsapp: '#whatsapp'
 };
 const singular = { companies: 'empresa', contacts: 'contato', deals: 'oportunidade' };
@@ -85,7 +86,7 @@ const navEmblems = {
   integrations: '<path d="m2 13 4-4 2 2 3-3 1.6 1.6-3 3 1.8 1.8 3-3L16 13l-3 3 1 1-3.5 3.5a5 5 0 0 1-7-7z"/><path class="ink-accent" d="m22 10-3 3-8-8 3-3a5 5 0 0 1 7 0l1 1a5 5 0 0 1 0 7z"/>'
 };
 function navIcon(page) {
-  return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">' + navEmblems[page] + '</svg>';
+  return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">' + (page === 'leadOrigins' ? navEmblems.dashboard : navEmblems[page]) + '</svg>';
 }
 function icon(name, size = 20) {
   return '<svg aria-hidden="true" focusable="false" width="' + size + '" height="' + size +
@@ -935,6 +936,7 @@ function draw() {
     commercialPipelines: 'Organize as oportunidades por processo de venda.',
     commercialTasks: 'Acompanhe retornos, reuniões e prazos da equipe.',
     commercialInbox: 'Revise novas entradas antes de criar uma oportunidade.',
+    leadOrigins: 'Veja os leads recebidos pelo formulário e acompanhe o tráfego por campanha.',
     commercialConversations: 'Consulte conversas e modelos importados da Kommo.',
     whatsapp: 'Abra uma conversa ou responda pelo número conectado.',
     operations: 'Organize eventos, locais, materiais, parceiros e orçamentos.',
@@ -959,6 +961,10 @@ function draw() {
   $('#content').className = page === 'home' ? 'dashboard-view' :
     page === 'integrations' ? 'integrations-view' : 'records-view';
   document.title = pages[page] + ' | CRM Apito de Mestre';
+  if (page === 'leadOrigins') {
+    LeadOrigins.mount($('#content'), {apiFetch});
+    return;
+  }
   if (page === 'dashboard') {
     IntelligentDashboard.mount($('#content'), {apiFetch, navigate: changePage, periodHost, openDeal: openExecutiveDeal});
     return;
