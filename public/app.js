@@ -578,7 +578,10 @@ function dealContactLabel(deal) {
   return [contact?.name, linked('companies', deal.company ?? contact?.company)].filter(Boolean).join(' · ');
 }
 function summary(row, table) {
-  if (table === 'companies') return [row.city, RecordRelationships.websiteDomain(row.website)].filter(Boolean).join(' · ') || 'Cidade não informada';
+  if (table === 'companies') {
+    return [row.name_pending_verification && 'Nome a confirmar', row.city, RecordRelationships.websiteDomain(row.website)]
+      .filter(Boolean).join(' · ') || 'Cidade não informada';
+  }
   if (table === 'contacts') {
     return [...(row.commercial_tags || []), linked('companies', row.company), row.email, row.phone].filter(Boolean).join(' · ');
   }

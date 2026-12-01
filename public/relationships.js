@@ -220,6 +220,9 @@ const RecordRelationships = (() => {
         groups.append(companySection, relationshipGroup('Negócios do contato', deals, 'deals',
           row => [row.stage, money(row.amount)].filter(Boolean).join(' · '), 'Nenhum negócio vinculado.', navigate));
       } else {
+        if (record.name_pending_verification) {
+          properties.append(element('p', 'rel-copy', 'Nome a confirmar. O nome exibido foi extraído do domínio.'));
+        }
         const domain = websiteDomain(record.website);
         if (domain) {
           const site = element('div', 'rel-copy');

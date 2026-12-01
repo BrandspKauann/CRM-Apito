@@ -1,6 +1,7 @@
 // The caller must use a single transaction and the same transaction-scoped
 // advisory lock for load/modify/save. Ordinary readers only need load.
 const marker = 'crm-apito/company-brand-register/v1';
+export const provisionalBrandSource = 'Rótulo provisório do domínio';
 const maxBytes = 16 * 1024 * 1024;
 const domainPattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const markerQuery = `
