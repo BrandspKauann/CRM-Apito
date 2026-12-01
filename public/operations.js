@@ -83,7 +83,7 @@ window.ApitoOperations = (() => {
     return value ? day.format(new Date(value.slice(0,10)+'T12:00:00')) : '';
   }
 
-  function render(host,{apiFetch,view,navigate,data={},directory,dealId}={}) {
+  function render(host,{apiFetch,view,navigate,data={},directory,dealId,eventId}={}) {
     const requested = String(view || '').split(':')[1];
     const directList = ['venues','inventory','partners'].includes(requested);
     const root = el('section',null,'ops');
@@ -145,12 +145,18 @@ window.ApitoOperations = (() => {
       setNotice('Carregando operação…');
       try {
         await load();
+        if (eventId != null) selected=records.events.find(event=>same(event.id,eventId))?.id;
         if (dealId != null && !selected && !editing && ['events','budgets'].includes(active)) {
           selected=records.events.find(event=>same(event.deal_id,dealId))?.id;
           if (!selected) editing={type:'event',mode:{deal_id:dealId,name:dealById.get(Number(dealId))?.name}};
         }
         setNotice();
         draw();
+        if (eventId != null && selected && root.isConnected) {
+          const financeHeading=content.querySelector('.ops-event-finance h2');
+          financeHeading?.focus({preventScroll:true});
+          financeHeading?.scrollIntoView({block:'start'});
+        }
       } catch (err) {
         setNotice(err.message,'error');
         content.replaceChildren(button('Tentar novamente',start));
@@ -758,7 +764,7 @@ window.ApitoOperations = (() => {
         fieldSpec('status','Situação','select',{options:Object.entries(expenseStatuses),empty:false,defaultValue:'planned'}),
         fieldSpec('amount','Valor (R$)','number',{required:true,min:'0.01'}),
         fieldSpec('category','Categoria','text',{maxLength:100,placeholder:'Transporte, equipe, alimentação…'}),
-        fieldSpec('occurred_on','Data','date'),
+        fieldSpec('occurred_on','Vencimento ou data da baixa','date'),
         fieldSpec('partner_id','Parceiro ou fornecedor','select',{options:optionsFor(records.partners),numeric:true})
       ],row,'Salvar lançamento',payload=>{
         mutate('/events/'+event.id+'/expenses'+(row?'/'+row.id:''),row?'PUT':'POST',payload,'Lançamento salvo.',()=>{editing=null;});
@@ -766,8 +772,11 @@ window.ApitoOperations = (() => {
     }
     function renderExpenses(event) {
       const section=card();
+      section.classList.add('ops-event-finance');
       const tools=el('div',null,'ops-toolbar');
-      tools.append(el('h2','Financeiro do evento'),button('Novo lançamento',()=>openEditor('expense'),true));
+      const title=el('h2','Financeiro do evento');
+      title.tabIndex=-1;
+      tools.append(title,button('Novo lançamento',()=>openEditor('expense'),true));
       section.append(tools,metrics([
         ['Despesas realizadas',shownMoney(event.actual_cost)],
         ['Receitas realizadas',shownMoney(event.actual_revenue)],

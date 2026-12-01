@@ -15,6 +15,8 @@ import {handleIntegration, readKommoChanges, readKommoIncoming, readMeEventos} f
 import {handleOperations} from './operations.mjs';
 import {handleCommercialWorkspace} from './commercial-workspace.mjs';
 import {handleDashboard} from './intelligent-dashboard.mjs';
+import {financeDashboardMonth, financeDashboardSql, buildFinanceDashboard} from './finance-dashboard.mjs';
+import {FinanceBalanceError, readFinanceBalance, saveFinanceBalance} from './finance-balance.mjs';
 import {dashboardCommercial} from './dashboard-commercial.mjs';
 import {dashboardMarketing} from './dashboard-marketing.mjs';
 import {followUpError, writableFields} from './follow-up.mjs';
@@ -33,6 +35,8 @@ const assets = {
   '/dashboard.css': ['dashboard.css', 'text/css'],
   '/intelligent-dashboard.js': ['intelligent-dashboard.js', 'text/javascript'],
   '/intelligent-dashboard.css': ['intelligent-dashboard.css', 'text/css'],
+  '/finance-dashboard.js': ['finance-dashboard.js', 'text/javascript'],
+  '/finance-dashboard.css': ['finance-dashboard.css', 'text/css'],
   '/pipeline.css': ['pipeline.css', 'text/css'],
   '/relationships.css': ['relationships.css', 'text/css'],
   '/brain-segments.js': ['brain-segments.js','text/javascript'],
@@ -74,6 +78,52 @@ function isDatabaseInputError(error) {
   return typeof error?.code === 'string' && (/^23/.test(error.code) || /^22/.test(error.code));
 }
 
+async function readJson(req, res) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const part = Buffer.from(chunk);
+    size += part.length;
+    if (size > 32000) { json(res, 413, {error:'Texto muito longo'}); return; }
+    chunks.push(part);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { json(res, 400, {error:'Dados inválidos'}); }
+}
+
+async function financeDashboard(req, res, month) {
+  if (req.method !== 'GET') return json(res, 405, {error:'Método inválido'});
+  let period;
+  try { period = financeDashboardMonth(month ?? undefined); }
+  catch (error) {
+    if (error instanceof RangeError) return json(res, 400, {error:error.message});
+    throw error;
+  }
+  const [{rows}, balance] = await Promise.all([
+    query(financeDashboardSql, [period.start, period.endExclusive, period.today, period.nextWeekEnd]),
+    readFinanceBalance(query, period.today)
+  ]);
+  return json(res, 200, {
+    ...buildFinanceDashboard(period, rows, balance?.amount ?? null),
+    balanceUpdatedAt: balance?.updatedAt ?? null
+  });
+}
+
+async function recordFinanceBalance(req, res) {
+  if (req.method !== 'PUT') return json(res, 405, {error:'Método inválido'});
+  if (!req.headers['content-type']?.startsWith('application/json') || !sameOrigin(req)) {
+    return json(res, 403, {error:'Origem ou formato inválido'});
+  }
+  const body = await readJson(req, res);
+  if (body === undefined) return;
+  try {
+    return json(res, 200, await saveFinanceBalance(query, financeDashboardMonth().today, body?.amount));
+  } catch (error) {
+    if (error instanceof FinanceBalanceError) return json(res, error.status, {error:error.message});
+    throw error;
+  }
+}
+
 export async function handler(req, res) {
   try {
     if (await handleAuth(req, res)) return;
@@ -85,6 +135,11 @@ export async function handler(req, res) {
     }
     if (await handleStaffingInvite(req, res, {query, transaction})) return;
     if (!requireAuth(req, res)) return;
+    const [path, search] = req.url.split('?', 2);
+    if (path === '/api/finance-dashboard') {
+      return await financeDashboard(req, res, new URLSearchParams(search).get('month'));
+    }
+    if (path === '/api/finance-dashboard/balance') return await recordFinanceBalance(req, res);
     if (await handleDashboard(req, res, {query, readKommoChanges, commercial: dashboardCommercial, marketing: dashboardMarketing})) return;
     if (req.method === 'GET' && req.url === '/api/data-source') {
       const {rows: [source]} = await query("SELECT current_database() AS database, current_user AS application_role, current_setting('search_path') AS namespaces");
@@ -146,15 +201,8 @@ export async function handler(req, res) {
       const result = await query('DELETE FROM deals WHERE id = $1 RETURNING id', [id]);
       return json(res, result.rowCount ? 200 : 404, result.rows[0] || {error:'Oportunidade não encontrada.'});
     }
-    const chunks = []; let size = 0;
-    for await (const chunk of req) {
-      size += chunk.length;
-      if (size > 32000) { json(res, 413, {error:'Texto muito longo'}); return; }
-      chunks.push(chunk);
-    }
-    let body;
-    try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-    catch { json(res, 400, {error:'Dados inválidos'}); return; }
+    const body = await readJson(req, res);
+    if (body === undefined) return;
     if (segments) {
       if (!validSegment(body)) return json(res,400,{error:'Confira o nome, o período e os filtros da lista.'});
       try { return json(res,201,await saveSegment(body)); }
