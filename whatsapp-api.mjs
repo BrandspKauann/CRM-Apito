@@ -1,6 +1,7 @@
 import {
   listWhatsAppConversations, getWhatsAppConversation, getWhatsAppProfile
 } from './whatsapp-store.mjs';
+import {listWhatsAppOutbox, openWhatsAppConversation, queueWhatsAppText, WhatsAppOutboxError} from './whatsapp-outbox.mjs';
 
 const prefix = '/api/whatsapp/';
 const connectionSql = `
@@ -33,19 +34,39 @@ function identifier(value) {
   return Number(value);
 }
 
-export async function handleWhatsApp(req, res, {query, json, sameOrigin}) {
+export async function handleWhatsApp(req, res, {query, transaction, json, sameOrigin, readJson, username}) {
   const [path, search] = req.url.split('?', 2);
   if (!path.startsWith(prefix)) return false;
   const endpoint = path.slice(prefix.length);
   const send = (status, body) => { json(res, status, body); return true; };
+  const allowedWrite = () => sameOrigin(req) && req.headers['content-type']?.startsWith('application/json');
   const params = new URLSearchParams(search);
 
   try {
+    if (endpoint === 'conversations' && req.method === 'POST') {
+      if (!allowedWrite()) return send(403, {error:'Origem ou formato inválido.'});
+      const body = await readJson(req, res);
+      if (body === undefined) return true;
+      return send(200, await openWhatsAppConversation(transaction, {phone: body?.phone}));
+    }
+    const outbox = /^conversations\/([^/]+)\/(messages|outbox)$/.exec(endpoint);
+    if (outbox) {
+      const id = identifier(outbox[1]);
+      if (outbox[2] === 'outbox' && req.method === 'GET') {
+        const result = await listWhatsAppOutbox(query, id);
+        return result ? send(200, result) : send(404, {error:'Conversa não encontrada.'});
+      }
+      if (outbox[2] !== 'messages' || req.method !== 'POST') return send(405, {error:'Método inválido.'});
+      if (!allowedWrite()) return send(403, {error:'Origem ou formato inválido.'});
+      const body = await readJson(req, res);
+      if (body === undefined) return true;
+      return send(202, await queueWhatsAppText(transaction, id, {
+        text: body?.text, requestId: body?.requestId, author: username(req)
+      }));
+    }
     if (endpoint === 'pair') {
       if (req.method !== 'POST') return send(405, {error:'Método inválido.'});
-      if (!sameOrigin(req) || !req.headers['content-type']?.startsWith('application/json')) {
-        return send(403, {error:'Origem ou formato inválido.'});
-      }
+      if (!allowedWrite()) return send(403, {error:'Origem ou formato inválido.'});
       await query(`UPDATE crm.whatsapp_connection SET pair_requested_at=now()
         WHERE id=1 AND updated_at >= now() - interval '90 seconds'
           AND state <> 'connected'
@@ -73,6 +94,7 @@ export async function handleWhatsApp(req, res, {query, json, sameOrigin}) {
     }
     return send(404, {error:'Recurso não encontrado.'});
   } catch (error) {
+    if (error instanceof WhatsAppOutboxError) return send(error.status, {error:error.message});
     if (error instanceof RangeError) return send(400, {error:error.message});
     if (error.code === '42P01') return send(503, {error:'O serviço de WhatsApp ainda está sendo configurado.'});
     throw error;

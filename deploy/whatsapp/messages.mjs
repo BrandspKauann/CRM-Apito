@@ -35,8 +35,8 @@ export function toMessage(message, {accountId, captureSince}) {
   const key = message?.key;
   const primary = chatIdOf(key?.remoteJid);
   if (!accountId || !primary || typeof key.id !== 'string' || !/^[\w.-]{1,160}$/.test(key.id)) return null;
-  const alternate = chatIdOf(key.remoteJidAlt);
-  const chatId = alternate.endsWith('@lid') ? alternate : primary;
+  const phone = numberOf(key.remoteJid) || numberOf(key.remoteJidAlt);
+  const chatId = phone ? phone + '@s.whatsapp.net' : primary;
   const sentAt = Number(message.messageTimestamp) * 1000;
   if (!Number.isFinite(sentAt) || sentAt < captureSince || sentAt > Date.now() + 300_000) return null;
   const content = message.message?.deviceSentMessage?.message ?? message.message;
@@ -46,7 +46,7 @@ export function toMessage(message, {accountId, captureSince}) {
     accountId,
     chatId,
     messageId: key.id,
-    phone: numberOf(key.remoteJid) || numberOf(key.remoteJidAlt),
+    phone,
     name: key.fromMe ? '' : String(message.pushName ?? '').trim().slice(0, 180),
     direction: key.fromMe ? 'outbound' : 'inbound',
     sentAt: new Date(sentAt).toISOString(),

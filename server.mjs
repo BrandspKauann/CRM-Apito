@@ -8,7 +8,7 @@ import {resolve} from 'node:path';
 import {query, transaction} from './db.mjs';
 import {loadBrandRegister, provisionalBrandSource} from './brand-register.mjs';
 import {commercialHistorySql, attachCommercialHistory} from './commercial-history.mjs';
-import {handleAuth, requireAuth} from './auth.mjs';
+import {handleAuth, requireAuth, authenticatedUsername} from './auth.mjs';
 import {handleStaffing, handleStaffingInvite} from './staffing.mjs';
 import {handleStaffingCast} from './staffing-cast.mjs';
 import {handleIntegration, readKommoChanges, readKommoIncoming, readMeEventos} from './integrations.mjs';
@@ -138,7 +138,9 @@ export async function handler(req, res) {
     }
     if (await handleStaffingInvite(req, res, {query, transaction})) return;
     if (!requireAuth(req, res)) return;
-    if (await handleWhatsApp(req, res, {query, json, sameOrigin})) return;
+    if (await handleWhatsApp(req, res, {
+      query, transaction, json, sameOrigin, readJson, username: authenticatedUsername
+    })) return;
     const [path, search] = req.url.split('?', 2);
     if (path === '/api/finance-dashboard') {
       return await financeDashboard(req, res, new URLSearchParams(search).get('month'));

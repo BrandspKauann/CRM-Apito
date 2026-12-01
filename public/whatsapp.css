@@ -30,7 +30,7 @@
 .wa-button.wa-primary:hover:enabled { background: var(--accent-hover); }
 .wa-button:disabled { opacity: .6; cursor: default; }
 .wa-button:focus-visible, .wa-conversation:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.wa-status, .wa-muted, .wa-caption, .wa-thread-empty { color: var(--muted); font-size: 13px; }
+.wa-status, .wa-muted, .wa-thread-empty { color: var(--muted); font-size: 13px; }
 .wa-status:not([data-state="unknown"])::before {
   display: inline-block;
   width: 8px;
@@ -95,6 +95,55 @@
 .wa-message.wa-outbound { align-self: end; background: #fff3f1; }
 .wa-message-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; }
 .wa-message-text { margin-top: 4px; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 14px; }
+.wa-composer, .wa-outbox, .wa-new-chat {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.wa-new-chat {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+.wa-new-chat .wa-muted { grid-column: 1 / -1; }
+.wa-composer-label {
+  display: grid;
+  gap: 5px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+.wa-composer textarea, .wa-new-chat input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+.wa-composer textarea { resize: vertical; min-height: 62px; }
+.wa-composer textarea:focus-visible, .wa-new-chat input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.wa-composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wa-composer-actions .wa-button { margin-inline-start: auto; }
+.wa-outbox h3 { font-size: 13px; }
+.wa-outgoing { max-height: 250px; }
+.wa-send-item[data-status="failed"] .wa-message-meta strong,
+.wa-send-item[data-status="unknown"] .wa-message-meta strong { color: #982938; }
+.wa-send-item[data-status="queued"] .wa-message-meta strong,
+.wa-send-item[data-status="sending"] .wa-message-meta strong { color: #7a500e; }
+.wa-composer[hidden], .wa-outbox[hidden], .wa-new-chat[hidden] { display: none; }
 .wa-profile { margin-top: 12px; }
 .wa-profile-content { margin-top: 10px; }
 .wa-profile-metrics {
@@ -110,4 +159,8 @@
   .wa-layout { grid-template-columns: minmax(0, 1fr); }
   .wa-layout:not([data-thread="open"]) .wa-thread, .wa-layout[data-thread="open"] .wa-inbox { display: none; }
   .wa-back { display: inline-flex; margin-bottom: 10px; }
+}
+@media (max-width: 440px) {
+  .wa-new-chat { grid-template-columns: 1fr; }
+  .wa-new-chat .wa-button { justify-self: start; }
 }

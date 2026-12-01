@@ -16,10 +16,10 @@ const packet = {
   messageTimestamp: sentAt
 };
 
-test('extrai conta, LID, telefone, direção e conteúdo da mensagem individual', () => {
+test('normaliza a conversa pelo telefone quando disponível nos dois sentidos', () => {
   const inbound = toMessage(packet, options);
   assert.deepEqual(inbound, {
-    accountId: '5511999990042', chatId: '123456789@lid', messageId: 'A.1',
+    accountId: '5511999990042', chatId: '5521999991234@s.whatsapp.net', messageId: 'A.1',
     phone: '5521999991234', name: 'Contato teste', direction: 'inbound',
     sentAt: new Date(sentAt * 1000).toISOString(), kind: 'text', text: 'Mensagem teste'
   });
@@ -33,6 +33,9 @@ test('extrai conta, LID, telefone, direção e conteúdo da mensagem individual'
   assert.equal(outbound.name, '');
   assert.equal(outbound.kind, 'image');
   assert.equal(outbound.text, 'Legenda');
+  const lidOnly = toMessage({...packet, key: {...packet.key, remoteJidAlt: undefined}},options);
+  assert.equal(lidOnly.chatId,'123456789@lid');
+  assert.equal(lidOnly.phone,'');
 });
 
 test('ignora histórico anterior ao vínculo, grupos, status e eventos sem conteúdo', () => {

@@ -936,7 +936,7 @@ function draw() {
     commercialTasks: 'Acompanhe retornos, reuniões e prazos da equipe.',
     commercialInbox: 'Revise novas entradas antes de criar uma oportunidade.',
     commercialConversations: 'Consulte conversas e modelos importados da Kommo.',
-    whatsapp: 'Conecte um número e acompanhe as mensagens registradas no CRM.',
+    whatsapp: 'Abra uma conversa ou responda pelo número conectado.',
     operations: 'Organize eventos, locais, materiais, parceiros e orçamentos.',
     venueList: 'Veja os locais cadastrados e filtre por cidade, estado ou endereço.',
     inventoryList: 'Consulte o saldo, as reservas e as movimentações de cada item.',

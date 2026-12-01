@@ -6,4 +6,6 @@
 !deploy/whatsapp/worker.mjs
 !deploy/whatsapp/auth.mjs
 !deploy/whatsapp/messages.mjs
+!deploy/whatsapp/outbound.mjs
 !whatsapp-store.mjs
+!whatsapp-outbox.mjs

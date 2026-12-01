@@ -1,13 +1,15 @@
 import { chmod, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import makeWASocket, { DisconnectReason } from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, generateMessageIDV2 } from '@whiskeysockets/baileys';
 import { Pool } from 'pg';
 import QRCode from 'qrcode';
 import pino from 'pino';
 import { openAuth } from './auth.mjs';
 import { accountIdOf, numberOf, toMessage } from './messages.mjs';
+import { createWhatsAppSender } from './outbound.mjs';
 import { ingestWhatsAppMessage } from '../../whatsapp-store.mjs';
+import { claimWhatsAppText, finishWhatsAppText, recoverWhatsAppOutbox } from '../../whatsapp-outbox.mjs';
 
 const stateDirectory = '/state';
 const pairingWindowMs = 120_000;
@@ -36,6 +38,7 @@ const owner = await pool.connect();
 const { rows: [lock] } = await owner.query('SELECT pg_try_advisory_lock(24277518, 1) AS acquired');
 if (!lock?.acquired) throw Error('Já existe um serviço WhatsApp ativo.');
 owner.on('error', () => process.exit(1));
+await recoverWhatsAppOutbox(owner.query.bind(owner));
 
 let socket;
 let stopping = false;
@@ -49,6 +52,24 @@ let lifecycle = Promise.resolve();
 let draining;
 let nextDrainAt = 0;
 let queueWarned = false;
+let sending;
+let nextSendAt = 0;
+
+function socketAccount(current) {
+  return accountIdOf(auth.state.creds.me?.id) || accountIdOf(current.user?.id);
+}
+
+const sendNext = createWhatsAppSender({
+  connection: () => {
+    const current = socket;
+    if (stopping || mode !== 'connected' || !current?.ws.isOpen) return null;
+    const accountId = socketAccount(current);
+    return accountId ? {socket:current, accountId} : null;
+  },
+  claim: accountId => claimWhatsAppText(pool.query.bind(pool), accountId),
+  finish: (id, status, providerId) => finishWhatsAppText(pool.query.bind(pool), id, status, providerId),
+  messageId: current => generateMessageIDV2(current.user?.id)
+});
 
 async function transaction(operation) {
   const client = await pool.connect();
@@ -65,12 +86,12 @@ async function transaction(operation) {
   }
 }
 
-async function status(state, { qr = null, expires = null, phone = '' } = {}) {
+async function status(state, { qr = null, expires = null, phone = '', accountId = null } = {}) {
   const result = await owner.query(
     `UPDATE crm.whatsapp_connection
-     SET state=$1,qr_png=$2,qr_expires_at=$3,connected_phone=$4,updated_at=clock_timestamp()
+     SET state=$1,qr_png=$2,qr_expires_at=$3,connected_phone=$4,connected_account_id=$5,updated_at=clock_timestamp()
      WHERE id=1`,
-    [state, qr, expires, phone]
+    [state, qr, expires, phone, accountId]
   );
   if (result.rowCount !== 1) throw Error('Registro de conexão WhatsApp indisponível.');
   mode = state;
@@ -107,10 +128,17 @@ function drainQueue() {
   }).finally(() => { draining = undefined; });
 }
 
+function drainOutbound() {
+  if (sending || stopping || Date.now() < nextSendAt) return;
+  sending = sendNext().catch(() => {
+    nextSendAt = Date.now() + 15_000;
+    console.error('O processamento da fila de envio será retomado em 15 segundos.');
+  }).finally(() => { sending = undefined; });
+}
+
 function receive(current, { type, messages }) {
   if (current !== socket || stopping || !['notify', 'append'].includes(type)) return;
-  const persisted = auth.state.creds.me?.id;
-  const accountId = accountIdOf(persisted) || accountIdOf(current.user?.id);
+  const accountId = socketAccount(current);
   const captureSince = auth.sessionStart();
   if (!captureSince || !accountId) return;
   const batch = messages.map(message => toMessage(message, { accountId, captureSince })).filter(Boolean);
@@ -143,7 +171,7 @@ async function onConnection(current, update) {
   if (update.connection === 'open') {
     pairingUntil = 0;
     retries = 0;
-    await status('connected', { phone: numberOf(current.user?.id) });
+    await status('connected', {phone:numberOf(current.user?.id), accountId:socketAccount(current) || null});
   }
   if (update.connection === 'close') {
     socket = undefined;
@@ -235,7 +263,7 @@ async function shutdown() {
   stopSocket();
   await lifecycle;
   await status(auth.state.creds.me?.id ? 'disconnected' : 'idle').catch(() => {});
-  await draining;
+  await Promise.all([draining, sending]);
   owner.release();
   auth.close();
   await pool.end();
@@ -249,5 +277,6 @@ console.log('Serviço WhatsApp pronto para solicitação do CRM.');
 while (!stopping) {
   await schedule(tick);
   drainQueue();
+  drainOutbound();
   if (!stopping) await delay(2000);
 }
