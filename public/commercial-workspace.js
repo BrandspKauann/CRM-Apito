@@ -7,7 +7,7 @@ window.CommercialWorkspace = (() => {
   const formatDate = new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeZone:'America/Sao_Paulo'});
   const day = value => value ? formatDate.format(new Date(String(value).length === 10 ? value + 'T12:00:00Z' : value)) : '';
   const taskKinds = {followup:'Retorno',meeting:'Reunião',task:'Tarefa'};
-  const sources = {manual:'Manual',form:'Formulário',email:'E-mail',chat:'Chat',kommo:'Kommo'};
+  const sources = {manual:'Manual',form:'Formulário',email:'E-mail',chat:'Chat',kommo:'Kommo',whatsapp:'WhatsApp'};
   const states = {new:'Pendentes',converted:'Convertidos',archived:'Arquivados'};
   const recordNames = {contacts:'Contato',companies:'Empresa',deals:'Oportunidade'};
   const button = (label, action, value='', primary=false) =>
@@ -223,7 +223,7 @@ window.CommercialWorkspace = (() => {
     function createLead() {
       setEditor('<h2>Nova entrada</h2><form class="cw-form"><div class="cw-grid">'+
         field('Assunto','<input required maxlength="200" name="title">')+
-        field('Origem','<select name="source">'+Object.entries(sources).filter(([key])=>key!=='kommo').map(([key,value])=>option(key,value,'manual')).join('')+'</select>')+
+        field('Origem','<select name="source">'+Object.entries(sources).filter(([key])=>key!=='kommo'&&key!=='whatsapp').map(([key,value])=>option(key,value,'manual')).join('')+'</select>')+
         field('Nome do contato','<input maxlength="200" name="contact_name">')+
         field('E-mail','<input type="email" maxlength="254" name="email">')+
         field('Telefone','<input type="tel" maxlength="60" name="phone">')+'</div>'+

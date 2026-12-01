@@ -1,0 +1,80 @@
+import {
+  listWhatsAppConversations, getWhatsAppConversation, getWhatsAppProfile
+} from './whatsapp-store.mjs';
+
+const prefix = '/api/whatsapp/';
+const connectionSql = `
+  SELECT state, connected_phone, updated_at, pair_requested_at, qr_expires_at,
+    updated_at >= now() - interval '90 seconds' AS available,
+    CASE WHEN qr_expires_at > now() AND pair_requested_at > now() - interval '120 seconds'
+      AND updated_at >= now() - interval '90 seconds' AND state='pairing'
+      THEN qr_png END AS qr_png
+  FROM crm.whatsapp_connection WHERE id=1`;
+
+async function connection(query) {
+  const {rows: [row]} = await query(connectionSql);
+  const qr = row?.qr_png;
+  return {
+    available: row?.available === true,
+    state: row?.state ?? 'idle',
+    connectedPhone: row?.connected_phone || null,
+    updatedAt: row?.updated_at ?? null,
+    pairRequestedAt: row?.pair_requested_at ?? null,
+    qr: typeof qr === 'string' && qr.length <= 262144 && /^[A-Za-z0-9+/=]+$/.test(qr)
+      ? 'data:image/png;base64,' + qr : null,
+    qrExpiresAt: row?.qr_expires_at ?? null
+  };
+}
+
+function identifier(value) {
+  if (typeof value !== 'string' || !/^[1-9]\d{0,9}$/.test(value) || Number(value) > 2147483647) {
+    throw new RangeError('Registro inválido.');
+  }
+  return Number(value);
+}
+
+export async function handleWhatsApp(req, res, {query, json, sameOrigin}) {
+  const [path, search] = req.url.split('?', 2);
+  if (!path.startsWith(prefix)) return false;
+  const endpoint = path.slice(prefix.length);
+  const send = (status, body) => { json(res, status, body); return true; };
+  const params = new URLSearchParams(search);
+
+  try {
+    if (endpoint === 'pair') {
+      if (req.method !== 'POST') return send(405, {error:'Método inválido.'});
+      if (!sameOrigin(req) || !req.headers['content-type']?.startsWith('application/json')) {
+        return send(403, {error:'Origem ou formato inválido.'});
+      }
+      await query(`UPDATE crm.whatsapp_connection SET pair_requested_at=now()
+        WHERE id=1 AND updated_at >= now() - interval '90 seconds'
+          AND state <> 'connected'
+          AND (pair_requested_at IS NULL OR pair_requested_at <= now() - interval '120 seconds')`);
+      const state = await connection(query);
+      if (!state.available) return send(503, {error:'Serviço de WhatsApp indisponível. Tente de novo em instantes.'});
+      return send(200, state);
+    }
+    if (req.method !== 'GET') return send(405, {error:'Método inválido.'});
+    if (endpoint === 'connection') return send(200, await connection(query));
+    if (endpoint === 'profile') {
+      const kind = params.get('kind');
+      if (kind !== 'contact' && kind !== 'company') throw new RangeError('Ficha inválida.');
+      return send(200, await getWhatsAppProfile(query, kind, identifier(params.get('id'))));
+    }
+    const pagination = {
+      limit: params.has('limit') ? Number(params.get('limit')) : undefined,
+      before: params.get('before') ?? undefined
+    };
+    if (endpoint === 'conversations') return send(200, await listWhatsAppConversations(query, pagination));
+    const thread = /^conversations\/([^/]+)$/.exec(endpoint);
+    if (thread) {
+      const result = await getWhatsAppConversation(query, identifier(thread[1]), pagination);
+      return result ? send(200, result) : send(404, {error:'Conversa não encontrada.'});
+    }
+    return send(404, {error:'Recurso não encontrado.'});
+  } catch (error) {
+    if (error instanceof RangeError) return send(400, {error:error.message});
+    if (error.code === '42P01') return send(503, {error:'O serviço de WhatsApp ainda está sendo configurado.'});
+    throw error;
+  }
+}

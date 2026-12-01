@@ -11,6 +11,7 @@ const pages = {
   commercialTasks: 'Tarefas e retornos',
   commercialInbox: 'Novos leads',
   commercialConversations: 'Conversas',
+  whatsapp: 'WhatsApp',
   operations: 'Produção e cadastros',
   venueList: 'Locais de eventos',
   inventoryList: 'Estoque',
@@ -22,7 +23,7 @@ const pages = {
 };
 const navigationGroups = [
   {title: 'CRM', pages: ['home', 'dashboard']},
-  {title: 'Comercial', pages: ['commercialInbox', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'contacts', 'companies', 'segments']},
+  {title: 'Comercial', pages: ['commercialInbox', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'whatsapp', 'contacts', 'companies', 'segments']},
   {title: 'Operação', pages: ['operations', 'venueList', 'inventoryList', 'partnerList', 'casting', 'staffing']},
   {title: 'Gestão', pages: ['finance', 'integrations', 'automations']}
 ];
@@ -33,7 +34,7 @@ const operationViews = {
 };
 const pageAnchors = {
   dashboard: '#dashboard', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
-  partnerList: '#parceiros', casting: '#casting', staffing: '#escalas'
+  partnerList: '#parceiros', casting: '#casting', staffing: '#escalas', whatsapp: '#whatsapp'
 };
 const singular = { companies: 'empresa', contacts: 'contato', deals: 'oportunidade' };
 const labels = {
@@ -75,6 +76,7 @@ const navEmblems = {
   commercialTasks: '<path d="M4 4h16v18H4z"/><path class="ink-accent" d="M8 2h8v5H8z"/><path class="ink-cut" d="m7 13 2.8 3 6.4-7 1.8 1.7-8.2 8.8-4.5-4.8z"/>',
   commercialInbox: '<path d="M4 4h16l3 10v7H1v-7z"/><path class="ink-cut" d="M6 7h12l2 6h-4l-2 3h-4l-2-3H4z"/><path class="ink-accent" d="M7 8h10v2H7z"/>',
   commercialConversations: '<path class="ink-accent" d="M8 7h14v11h-3v4l-5-4H8z"/><path d="M2 2h15v12H9l-5 4v-4H2z"/><path class="ink-cut" d="M5 6h9v2H5zm0 4h6v1H5z"/>',
+  whatsapp: '<path d="M12 2a9 9 0 0 0-7.8 13.5L2 22l6.7-1.9A9.1 9.1 0 1 0 12 2z"/><path class="ink-cut" d="m8 6-1 2c0 4 4 8 8 8l2-1v-2l-3-1-1 1c-1.5-.5-2.5-1.5-3-3l1-1-1-3z"/>',
   operations: '<path d="m2 6 4-4h12l4 4v15H2z"/><path class="ink-cut" d="M4 10h16v9H4z"/><path class="ink-accent" d="M8 12h8v3H8z"/>',
   venueList: '<path d="M12 2a7 7 0 0 1 7 7c0 4.4-7 12-7 12S5 13.4 5 9a7 7 0 0 1 7-7z"/><circle class="ink-cut" cx="12" cy="9" r="2.5"/><path class="ink-accent" d="M5 21h14v2H5z"/>',
   inventoryList: '<path d="M3 4h18v5H3zm1 7h16v11H4z"/><path class="ink-accent" d="M8 14h8v2H8z"/>',
@@ -934,6 +936,7 @@ function draw() {
     commercialTasks: 'Acompanhe retornos, reuniões e prazos da equipe.',
     commercialInbox: 'Revise novas entradas antes de criar uma oportunidade.',
     commercialConversations: 'Consulte conversas e modelos importados da Kommo.',
+    whatsapp: 'Conecte um número e acompanhe as mensagens registradas no CRM.',
     operations: 'Organize eventos, locais, materiais, parceiros e orçamentos.',
     venueList: 'Veja os locais cadastrados e filtre por cidade, estado ou endereço.',
     inventoryList: 'Consulte o saldo, as reservas e as movimentações de cada item.',
@@ -964,6 +967,15 @@ function draw() {
     FinanceDashboard.mount($('#content'), {
       apiFetch, openOperations: () => changePage('operations'),
       openEvent: eventId => changePage('operations', {eventId})
+    });
+    return;
+  }
+  if (page === 'whatsapp') {
+    WhatsAppCRM.mount($('#content'), {
+      apiFetch, initialThreadId: pageContextId,
+      openContact: id => {
+        if (directory.contacts.has(Number(id))) form('contacts', Number(id));
+      }
     });
     return;
   }
@@ -1433,6 +1445,13 @@ function form(table, id, trail = [], initial = {}) {
     const groups = $('#fields .rel-groups');
     void showRecordDates(table, row, data, groups);
     CommercialWorkspace.attachProfile(groups, {table, record: row, apiFetch});
+    WhatsAppCRM.mountProfile(groups, {
+      apiFetch, kind: table === 'contacts' ? 'contact' : 'company', id,
+      openWhatsApp: threadId => {
+        $('dialog').close();
+        changePage('whatsapp', threadId);
+      }
+    });
   }
   if (page === 'deals' && table === 'contacts' && id) {
     const editor = $('dialog form');

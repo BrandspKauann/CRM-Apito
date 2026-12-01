@@ -1,0 +1,13 @@
+FROM node:24.11.0-bookworm-slim
+
+WORKDIR /app/deploy/whatsapp
+COPY deploy/whatsapp/package*.json ./
+RUN npm ci --omit=dev --no-audit --no-fund \
+    && install -d -m 0700 -o node -g node /state \
+    && install -m 0600 -o node -g node /dev/null /state/.volume
+
+COPY deploy/whatsapp/worker.mjs deploy/whatsapp/messages.mjs deploy/whatsapp/auth.mjs ./
+COPY whatsapp-store.mjs /app/
+ENV NODE_ENV=production
+USER node
+CMD ["node", "worker.mjs"]

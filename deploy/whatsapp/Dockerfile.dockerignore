@@ -1,0 +1,9 @@
+**
+!deploy/
+!deploy/whatsapp/
+!deploy/whatsapp/package.json
+!deploy/whatsapp/package-lock.json
+!deploy/whatsapp/worker.mjs
+!deploy/whatsapp/auth.mjs
+!deploy/whatsapp/messages.mjs
+!whatsapp-store.mjs

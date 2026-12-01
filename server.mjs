@@ -17,6 +17,7 @@ import {handleCommercialWorkspace} from './commercial-workspace.mjs';
 import {handleDashboard} from './intelligent-dashboard.mjs';
 import {financeDashboardMonth, financeDashboardSql, buildFinanceDashboard} from './finance-dashboard.mjs';
 import {FinanceBalanceError, readFinanceBalance, saveFinanceBalance} from './finance-balance.mjs';
+import {handleWhatsApp} from './whatsapp-api.mjs';
 import {dashboardCommercial} from './dashboard-commercial.mjs';
 import {dashboardMarketing} from './dashboard-marketing.mjs';
 import {followUpError, writableFields} from './follow-up.mjs';
@@ -37,6 +38,8 @@ const assets = {
   '/intelligent-dashboard.css': ['intelligent-dashboard.css', 'text/css'],
   '/finance-dashboard.js': ['finance-dashboard.js', 'text/javascript'],
   '/finance-dashboard.css': ['finance-dashboard.css', 'text/css'],
+  '/whatsapp.js': ['whatsapp.js', 'text/javascript'],
+  '/whatsapp.css': ['whatsapp.css', 'text/css'],
   '/pipeline.css': ['pipeline.css', 'text/css'],
   '/relationships.css': ['relationships.css', 'text/css'],
   '/brain-segments.js': ['brain-segments.js','text/javascript'],
@@ -135,6 +138,7 @@ export async function handler(req, res) {
     }
     if (await handleStaffingInvite(req, res, {query, transaction})) return;
     if (!requireAuth(req, res)) return;
+    if (await handleWhatsApp(req, res, {query, json, sameOrigin})) return;
     const [path, search] = req.url.split('?', 2);
     if (path === '/api/finance-dashboard') {
       return await financeDashboard(req, res, new URLSearchParams(search).get('month'));

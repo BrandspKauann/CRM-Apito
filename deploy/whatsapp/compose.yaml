@@ -1,0 +1,26 @@
+services:
+  whatsapp:
+    build:
+      context: ../..
+      dockerfile: deploy/whatsapp/Dockerfile
+    environment:
+      DATABASE_URL: ${APITO_WHATSAPP_DB_URL:?Configure a URL PostgreSQL privada}
+    volumes:
+      - session:/state
+    networks:
+      - backend
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    stop_grace_period: 15s
+
+volumes:
+  session:
+
+networks:
+  backend:
+    name: apito-whatsapp-backend
+    external: true
