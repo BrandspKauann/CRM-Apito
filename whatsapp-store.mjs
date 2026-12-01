@@ -116,7 +116,8 @@ export async function listWhatsAppConversations(query, {limit=30,before=null}={}
   const {rows} = await query(`
     WITH recent AS (
       SELECT * FROM crm.whatsapp_conversations
-      WHERE ($1::timestamptz IS NULL OR (last_message_at,id)<($1::timestamptz,$2::int))
+      WHERE chat_id NOT LIKE 'group:%'
+        AND ($1::timestamptz IS NULL OR (last_message_at,id)<($1::timestamptz,$2::int))
       ORDER BY last_message_at DESC,id DESC LIMIT $3
     )
     SELECT ${threadFields},${previewFields}
@@ -130,7 +131,8 @@ export async function getWhatsAppConversation(query, id, {limit=50,before=null}=
   limit = positiveInteger(limit,100);
   const [date,cursorId] = timestampCursor(before);
   const {rows:[conversation]} = await query(`
-    SELECT ${threadFields} FROM crm.whatsapp_conversations w ${links} WHERE w.id=$1`,[id]);
+    SELECT ${threadFields} FROM crm.whatsapp_conversations w ${links}
+    WHERE w.id=$1 AND w.chat_id NOT LIKE 'group:%'`,[id]);
   if (!conversation) return null;
   const {rows} = await query(`
     SELECT id,direction,kind,text,sent_at AS "sentAt"

@@ -1,7 +1,10 @@
 import {
   listWhatsAppConversations, getWhatsAppConversation, getWhatsAppProfile
 } from './whatsapp-store.mjs';
-import {listWhatsAppOutbox, openWhatsAppConversation, queueWhatsAppText, WhatsAppOutboxError} from './whatsapp-outbox.mjs';
+import {
+  getWhatsAppSupportGroupText, listWhatsAppOutbox, openWhatsAppConversation,
+  queueWhatsAppSupportGroupText, queueWhatsAppText, WhatsAppOutboxError
+} from './whatsapp-outbox.mjs';
 
 const prefix = '/api/whatsapp/';
 const connectionSql = `
@@ -43,6 +46,20 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
   const params = new URLSearchParams(search);
 
   try {
+    if (endpoint === 'groups/central-support/messages') {
+      const author = username(req);
+      if (req.method === 'GET') {
+        const result = await getWhatsAppSupportGroupText(query, {requestId:params.get('requestId'),author});
+        return result ? send(200, result) : send(404, {error:'Envio para o grupo não encontrado.'});
+      }
+      if (req.method !== 'POST') return send(405, {error:'Método inválido.'});
+      if (!allowedWrite()) return send(403, {error:'Origem ou formato inválido.'});
+      const body = await readJson(req, res);
+      if (body === undefined) return true;
+      return send(202, await queueWhatsAppSupportGroupText(transaction, {
+        text:body?.text, requestId:body?.requestId, author
+      }));
+    }
     if (endpoint === 'conversations' && req.method === 'POST') {
       if (!allowedWrite()) return send(403, {error:'Origem ou formato inválido.'});
       const body = await readJson(req, res);

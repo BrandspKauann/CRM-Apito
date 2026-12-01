@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {getWhatsAppConversation,ingestWhatsAppMessage,listWhatsAppConversations} from '../whatsapp-store.mjs';
+import {getWhatsAppSupportGroupText,queueWhatsAppSupportGroupText,queueWhatsAppText} from '../whatsapp-outbox.mjs';
 
 const packet = {
   accountId:'5500000000001',chatId:'5511999900001@s.whatsapp.net',messageId:'TEST-1',
@@ -67,4 +68,40 @@ test('cursor preserva data e identificador em conversas e mensagens',async()=>{
   },8,{limit:1,before:first.nextCursor});
   assert.equal(olderMessage.nextCursor,null);
   await assert.rejects(listWhatsAppConversations(async()=>assert.fail(),{before:'invalid'}),RangeError);
+});
+
+test('envio ao grupo reaproveita o pedido e fica separado das conversas individuais',async()=>{
+  const request = {requestId:'c012f741-965e-4e03-a864-9baf5e7f54b8', author:'admin', text:'Teste'};
+  const item = {id:1, text:request.text, status:'queued'};
+  let previous;
+  let inserts = 0;
+  const query = async (sql, values) => {
+    if (sql.includes('SELECT connected_account_id')) return {rows:[{accountId:packet.accountId}]};
+    if (sql.includes('INSERT INTO crm.whatsapp_conversations')) {
+      assert.deepEqual(values,[packet.accountId,'group:central-support']);
+      return {rows:[]};
+    }
+    if (sql.includes('SELECT id FROM crm.whatsapp_conversations WHERE account_id=')) {
+      return {rows:[{id:23}]};
+    }
+    if (sql.includes('INSERT INTO crm.whatsapp_outbox')) {
+      assert.deepEqual(values,[request.requestId,23,request.text,request.author]);
+      inserts++;
+      previous = {...item, conversation_id:23, author:request.author, chatId:'group:central-support'};
+      return {rows:[item]};
+    }
+    if (sql.includes('AND author=$2')) {
+      assert.equal(values[2],'group:central-support');
+      return {rows:values[1] === request.author ? [item] : []};
+    }
+    return {rows:previous ? [previous] : []};
+  };
+  const transaction = operation => operation({query});
+  assert.deepEqual(await queueWhatsAppSupportGroupText(transaction,request),item);
+  assert.deepEqual(await queueWhatsAppSupportGroupText(transaction,request),item);
+  await assert.rejects(queueWhatsAppText(transaction,23,request),{status:409});
+  await assert.rejects(queueWhatsAppSupportGroupText(transaction,{...request,text:'Outro'}),{status:409});
+  assert.deepEqual(await getWhatsAppSupportGroupText(query,request),item);
+  assert.equal(await getWhatsAppSupportGroupText(query,{...request,author:'outra conta'}),null);
+  assert.equal(inserts,1);
 });

@@ -1,4 +1,25 @@
 const directJid = /^(?:[1-9]\d{6,14}@s\.whatsapp\.net|\d{1,30}@lid)$/;
+const supportGroupRoute = 'group:central-support';
+const supportGroupName = 'Central Suporte - Apito';
+const groupJid = /^[1-9]\d{6,29}(?:-[1-9]\d{6,29})?@g\.us$/;
+
+async function resolveSupportGroup(socket) {
+  let deadline;
+  try {
+    const groups = await Promise.race([
+      socket.groupFetchAllParticipating(),
+      new Promise(resolve => { deadline = setTimeout(() => resolve(null), 8_000); })
+    ]);
+    const matching = Object.values(groups ?? {}).filter(group =>
+      typeof group?.subject === 'string' && group.subject.normalize('NFC') === supportGroupName);
+    const id = matching[0]?.id;
+    return matching.length === 1 && typeof id === 'string' && groupJid.test(id) ? id : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(deadline);
+  }
+}
 
 export function createWhatsAppSender({connection, claim, finish, messageId}) {
   let pending;
@@ -13,13 +34,22 @@ export function createWhatsAppSender({connection, claim, finish, messageId}) {
       const current = connection();
       let status = 'failed';
       let providerId = null;
+      let destination;
       if (current?.socket === available.socket && current.accountId === job.accountId &&
-          directJid.test(job.chatId) && typeof job.text === 'string' && job.text.trim()) {
+          typeof job.text === 'string' && job.text.trim()) {
+        if (directJid.test(job.chatId)) destination = job.chatId;
+        if (job.chatId === supportGroupRoute) {
+          const resolved = await resolveSupportGroup(current.socket);
+          const latest = connection();
+          if (latest?.socket === current.socket && latest.accountId === job.accountId) destination = resolved;
+        }
+      }
+      if (destination) {
         providerId = messageId(current.socket);
         status = 'unknown';
         try {
           // A preview would make the worker fetch a URL supplied in the message.
-          const sent = await current.socket.sendMessage(job.chatId, {text:job.text, linkPreview:null}, {
+          const sent = await current.socket.sendMessage(destination, {text:job.text, linkPreview:null}, {
             messageId:providerId
           });
           if (sent?.key?.id === providerId) status = 'accepted';

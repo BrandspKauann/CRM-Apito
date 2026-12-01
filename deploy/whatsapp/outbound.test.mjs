@@ -33,7 +33,7 @@ test('envia para a conversa e só repete a confirmação após falha do banco', 
   assert.equal(claims,1);
 });
 
-test('impede envio para grupo, conta diferente ou sessão substituída', async () => {
+test('impede endereço direto de grupo, conta diferente ou sessão substituída', async () => {
   const socket = {sendMessage: () => assert.fail('Não deveria enviar')};
   for (const [row,replacement] of [
     [{...job, chatId:'5511999990002@g.us'},socket],
@@ -50,6 +50,48 @@ test('impede envio para grupo, conta diferente ou sessão substituída', async (
       claim: async () => row,
       finish: async (...args) => assert.deepEqual(args,[job.id,'failed',null]),
       messageId: () => providerId
+    });
+    await sendNext();
+  }
+});
+
+const groupJob = {...job, chatId:'group:central-support'};
+const supportGroup = {subject:'Central Suporte - Apito',id:'120363123456789012@g.us'};
+
+test('localiza o grupo autorizado e envia pela sessão já conectada', async () => {
+  const sent = [];
+  const socket = {
+    groupFetchAllParticipating: async () => ({other:{subject:'Outro grupo'}, supportGroup}),
+    sendMessage: async (...args) => { sent.push(args); return {key:{id:providerId}}; }
+  };
+  const sendNext = createWhatsAppSender({
+    connection: () => ({socket,accountId:job.accountId}),
+    claim: async () => groupJob,
+    finish: async (...args) => assert.deepEqual(args,[job.id,'accepted',providerId]),
+    messageId: () => providerId
+  });
+  await sendNext();
+  assert.deepEqual(sent,[[supportGroup.id,{text:job.text,linkPreview:null},{messageId:providerId}]]);
+});
+
+test('recusa ausência, duplicidade, destino inválido ou troca de sessão ao consultar o grupo', async () => {
+  for (const [groups,changeConnection] of [
+    [{},false],
+    [{one:supportGroup,two:{...supportGroup,id:'120363123456789013@g.us'}},false],
+    [{one:{...supportGroup,id:job.chatId}},false],
+    [{one:supportGroup},true]
+  ]) {
+    let switched = false;
+    const socket = {
+      groupFetchAllParticipating: async () => { switched = changeConnection; return groups; },
+      sendMessage: () => assert.fail('Não deveria enviar')
+    };
+    const replacement = {...socket};
+    const sendNext = createWhatsAppSender({
+      connection: () => ({socket:switched ? replacement : socket,accountId:job.accountId}),
+      claim: async () => groupJob,
+      finish: async (...args) => assert.deepEqual(args,[job.id,'failed',null]),
+      messageId: () => assert.fail('Não deveria preparar o envio')
     });
     await sendNext();
   }
