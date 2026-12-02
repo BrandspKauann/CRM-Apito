@@ -13,7 +13,8 @@ function apito_crm_form_token() {
 
 add_action('wp_enqueue_scripts', static function () {
     if (apito_crm_form_token() !== '') {
-        wp_enqueue_script('apito-crm-attribution', plugins_url('attribution.js', __FILE__), [], '1.0.0', true);
+        $script = is_file(__DIR__ . '/apito-crm-attribution.js') ? 'apito-crm-attribution.js' : 'attribution.js';
+        wp_enqueue_script('apito-crm-attribution', plugins_url($script, __FILE__), [], '1.0.0', true);
     }
 });
 
@@ -21,7 +22,8 @@ add_action('elementor_pro/forms/new_record', static function ($record) {
     if (apito_crm_form_token() === '' || $record->get_form_settings('form_name') !== 'Forms Whats') {
         return;
     }
-    $form_id = sanitize_key(wp_unslash($_POST['form_id'] ?? ''));
+    $submitted_id = $_POST['form_id'] ?? '';
+    $form_id = is_string($submitted_id) ? sanitize_key(wp_unslash($submitted_id)) : '';
     if ($form_id !== 'adff608') {
         return;
     }
