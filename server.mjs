@@ -16,6 +16,7 @@ import {handleOperations} from './operations.mjs';
 import {handleCommercialWorkspace} from './commercial-workspace.mjs';
 import {handleDashboard} from './intelligent-dashboard.mjs';
 import {leadOrigins} from './lead-origins.mjs';
+import {handleWebsiteLeads} from './website-leads.mjs';
 import {financeDashboardMonth, financeDashboardSql, buildFinanceDashboard} from './finance-dashboard.mjs';
 import {FinanceBalanceError, readFinanceBalance, saveFinanceBalance} from './finance-balance.mjs';
 import {handleWhatsApp} from './whatsapp-api.mjs';
@@ -139,6 +140,7 @@ export async function handler(req, res) {
       return;
     }
     if (await handleStaffingInvite(req, res, {query, transaction})) return;
+    if (await handleWebsiteLeads(req, res, {transaction, readJson, json})) return;
     if (!requireAuth(req, res)) return;
     if (await handleWhatsApp(req, res, {
       query, transaction, json, sameOrigin, readJson, username: authenticatedUsername
