@@ -1,0 +1,25 @@
+services:
+  automation-flows:
+    build:
+      context: ../..
+      dockerfile: deploy/automation-flows/Dockerfile
+    secrets:
+      - database_url
+    networks:
+      - backend
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    stop_grace_period: 40s
+
+secrets:
+  database_url:
+    file: ${CRM_AUTOMATION_DB_URL_FILE:?Configure o arquivo privado da conexão PostgreSQL}
+
+networks:
+  backend:
+    name: apito-whatsapp-backend
+    external: true

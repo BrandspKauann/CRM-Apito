@@ -4,15 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { extname, relative, resolve, isAbsolute } from 'node:path';
 import { followUpError, writableFields } from '../follow-up.mjs';
-import defaults from '../automation-defaults.mjs';
 
 const root = fileURLToPath(new URL('../public/', import.meta.url));
 const stages = ['Prospecção', 'Em contato', 'Proposta', 'Perdido', 'Ganho', 'Clientes', 'Finalizado sem desfecho', 'Orçamento aprovado'];
 const tables = { companies: [], contacts: [], deals: [] };
-const rules = defaults.map(({name, event, message}, index) => ({
-  id: index + 1, name, event, message,
-  enabled: true, action: 'followup', subject: 'Próxima ação',
-}));
+const rules = [];
 const runs = [];
 const lists = [], segmentEvents = [];
 const staffingEvents = [];

@@ -14,6 +14,10 @@ test('as regras internas acompanham o funil, respeitam edição e pausa', async 
     assert.ok(response.ok,JSON.stringify(result));
     return result;
   }
+  assert.deepEqual((await api('automations')).rules, []);
+  for (const {name, event, message} of defaults) {
+    await api('automations', 'POST', {name, event, message, action:'followup', subject:'Próxima ação'});
+  }
   const {rules} = await api('automations');
   assert.equal(rules.length,5);
   const company = await api('companies','POST',{name:'Empresa de teste',city:''});

@@ -1,6 +1,7 @@
 import {handleBrainSegments} from './brain-segments-api.mjs';
 import {segmentData, validSegment, saveSegment} from './contact-segments.mjs';
 import {rulesApi,writeDeal} from './automations.mjs';
+import {handleAutomationFlows} from './automation-flow-api.mjs';
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -66,6 +67,8 @@ const assets = {
   '/convite.css': ['convite.css','text/css'],
   '/directory.css': ['directory.css', 'text/css'],
   '/segments.css': ['segments.css', 'text/css'],
+  '/automation-flows.js': ['automation-flows.js', 'text/javascript'],
+  '/automation-flows.css': ['automation-flows.css', 'text/css'],
   '/relationships.js': ['relationships.js', 'text/javascript'],
   '/kommo-import.js': ['kommo-import.js', 'text/javascript'],
   '/stage-art.svg': ['stage-art.svg', 'image/svg+xml'],
@@ -142,6 +145,9 @@ export async function handler(req, res) {
     if (await handleStaffingInvite(req, res, {query, transaction})) return;
     if (await handleWebsiteLeads(req, res, {transaction, readJson, json})) return;
     if (!requireAuth(req, res)) return;
+    if (await handleAutomationFlows(req, res, {
+      query, transaction, json, sameOrigin, readJson, username: authenticatedUsername, stages
+    })) return;
     if (await handleWhatsApp(req, res, {
       query, transaction, json, sameOrigin, readJson, username: authenticatedUsername
     })) return;

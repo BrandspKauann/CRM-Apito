@@ -26,6 +26,11 @@ async function loadLists(execute, hasTable) {
   return lists.sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
 }
 
+export async function listContactSegments(execute = query) {
+  const {rows:[schema]} = await execute("SELECT to_regclass('crm.contact_segments') IS NOT NULL AS available");
+  return loadLists(execute, schema.available);
+}
+
 export async function segmentData(portfolio = false) {
   const {rows:[schema]} = await query("SELECT to_regclass('crm.contact_segments') IS NOT NULL AS lists, to_regclass('crm.deal_stage_history') IS NOT NULL AS history");
   const lists = portfolio ? [] : await loadLists(query,schema.lists);

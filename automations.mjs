@@ -1,20 +1,15 @@
 import {readFile} from 'node:fs/promises';
 import {query, transaction} from './db.mjs';
-import defaults from './automation-defaults.mjs';
 
 const configured = () => Boolean(process.env.SMTP_USER && process.env.SMTP_PASSWORD);
 let ready;
 function prepare() {
+  // The VPS web role uses migrations applied before deployment.
+  if (process.env.CRM_VPS_CONNECTION) return;
   ready ??= readFile(new URL('./migrations/automations.sql', import.meta.url),'utf8')
     .then(sql => transaction(async client => {
       await client.query("SELECT pg_advisory_xact_lock(hashtext('crm-apito-automation-setup'))");
-      // The VPS web role uses migrations applied before deployment.
-      if (!process.env.CRM_VPS_CONNECTION) await client.query(sql);
-      await client.query(`INSERT INTO automation_rules(template_key,name,event,message,subject,action)
-        SELECT key,name,event,message,'Próxima ação','followup'
-        FROM jsonb_to_recordset($1::jsonb) AS template(key text,name text,event text,message text)
-        WHERE NOT EXISTS (SELECT 1 FROM automation_rules existing WHERE existing.template_key=template.key)
-        ON CONFLICT (template_key) DO NOTHING`, [JSON.stringify(defaults)]);
+      await client.query(sql);
     })).catch(error => { ready = undefined; throw error; });
   return ready;
 }
