@@ -1,6 +1,10 @@
 **
 !automation-flow-engine.mjs
+!automation-smtp.mjs
+!automation-email-outbox.mjs
+!automation-whatsapp.mjs
 !commercial-history.mjs
+!whatsapp-outbox.mjs
 !deploy/
 !deploy/automation-flows/
 !deploy/automation-flows/package.json

@@ -79,6 +79,10 @@
 .automation-flows .af-locked { color: var(--muted); }
 .automation-flows .af-help { font-size: 12px; line-height: 1.45; }
 .automation-flows .af-list { display: grid; gap: 8px; }
+.automation-flows .af-run-history { padding: 13px 15px; background: var(--surface); border: 1px solid var(--af-border); border-radius: 12px; }
+.automation-flows .af-run-history > summary { cursor: pointer; }
+.automation-flows .af-run-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.automation-flows .af-run-entry { border-top: 1px solid var(--af-border); padding-block: 8px; overflow-wrap: anywhere; }
 .automation-flows .af-flow-row { padding: 13px 15px; }
 .automation-flows .af-flow-summary,
 .automation-flows .af-row-title,
@@ -167,6 +171,8 @@
 .automation-flows .af-icon-condition { background: #fbf0dc; color: #835a19; }
 .automation-flows .af-icon-task { background: #fae8ef; color: #892b4d; }
 .automation-flows .af-icon-update { background: #e8f1fc; color: #305c8c; }
+.automation-flows .af-icon-whatsapp { background: #e2f3e9; color: #286242; }
+.automation-flows .af-icon-email { background: #eaf0fa; color: #405982; }
 .automation-flows .af-icon-end { background: #efedef; color: #695e66; font-size: 14px; }
 
 .automation-flows .af-workspace { display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
@@ -234,6 +240,13 @@
 .automation-flows .af-label-name { color: var(--ink); font-size: 12px; font-weight: 650; }
 .automation-flows .af-field { min-height: 36px; padding: 7px 8px; border: 1px solid #ddd1d6; border-radius: 7px; font-size: 12px; }
 .automation-flows .af-field:disabled { background: #f8f5f7; color: #645862; }
+.automation-flows .af-message-field { min-height: 92px; width: 100%; resize: vertical; }
+.automation-flows .af-channel-settings { display: grid; gap: 6px; }
+.automation-flows .af-channel-state { color: #8a521d; font-size: 12px; font-weight: 650; }
+.automation-flows .af-channel-ready { color: #286242; }
+.automation-flows .af-channel-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.automation-flows .af-channel-actions .af-button { min-height: 32px; padding-inline: 8px; }
+.automation-flows .af-channel-actions a { color: inherit; text-decoration: none; }
 .automation-flows .af-fields-pair { display: grid; grid-template-columns: minmax(64px,.7fr) minmax(0,1fr); gap: 6px; }
 .automation-flows .af-hint { background: #faf7f8; border: 1px solid #ede4e8; padding: 8px; border-radius: 7px; color: #645862; font-size: 11px; line-height: 1.4; }
 .automation-flows .af-branch-fieldset { display: flex; align-items: center; gap: 7px; padding: 4px 0 0; margin: 0; border: 0; min-width: 0; }
@@ -246,6 +259,7 @@
 .automation-flows .af-dialog { padding: 18px; }
 .automation-flows .af-dialog-title { margin-bottom: 5px; font-size: 20px; }
 .automation-flows .af-dialog-content { display: grid; gap: 12px; margin-block: 16px 9px; }
+.automation-flows .af-smtp-fields { display: grid; gap: 10px; }
 .automation-flows .af-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 13px; border-top: 1px solid #eee6e9; }
 .automation-flows .af-simulation-results { font-size: 13px; }
 .automation-flows .af-trace { padding-inline-start: 19px; }

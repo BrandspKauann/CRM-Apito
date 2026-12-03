@@ -30,14 +30,19 @@ function phoneDigits(value) {
   return phone;
 }
 
-async function connectedAccount(query) {
+export async function findConnectedWhatsAppAccount(query) {
   const {rows:[connection]} = await query(`
     SELECT connected_account_id AS "accountId" FROM crm.whatsapp_connection
     WHERE id=1 AND state='connected' AND updated_at >= now()-interval '90 seconds'`);
-  if (!directId.test(connection?.accountId ?? '')) {
+  return directId.test(connection?.accountId ?? '') ? connection.accountId : null;
+}
+
+async function connectedAccount(query) {
+  const accountId = await findConnectedWhatsAppAccount(query);
+  if (!accountId) {
     throw new WhatsAppOutboxError(409,'Conecte o WhatsApp para enviar mensagens.');
   }
-  return connection.accountId;
+  return accountId;
 }
 
 export async function openWhatsAppConversation(transaction, {phone:value}) {
@@ -152,7 +157,7 @@ export async function listWhatsAppOutbox(query, conversationId) {
     SELECT id FROM crm.whatsapp_conversations WHERE id=$1 AND chat_id NOT LIKE 'group:%'`,[conversationId]);
   if (!rowCount) return null;
   const {rows:items} = await query(`
-    SELECT o.id,o.text, CASE WHEN status='queued' AND created_at < now()-${expiresAfter}
+    SELECT o.id,o.text, CASE WHEN status='queued' AND automation_run_id IS NULL AND created_at < now()-${expiresAfter}
       THEN 'failed' ELSE status END AS status, created_at AS "createdAt", updated_at AS "updatedAt"
     FROM crm.whatsapp_outbox o WHERE o.conversation_id=$1
       AND (o.status NOT IN ('accepted','unknown') OR NOT EXISTS (
@@ -166,26 +171,40 @@ export async function recoverWhatsAppOutbox(query) {
   await query(`
     UPDATE crm.whatsapp_outbox SET
       status=CASE WHEN status='sending' THEN 'unknown' ELSE 'failed' END,updated_at=clock_timestamp()
-    WHERE status='sending' OR (status='queued' AND created_at < now()-${expiresAfter})`);
+    WHERE status='sending' OR (status='queued' AND automation_run_id IS NULL AND created_at < now()-${expiresAfter})`);
 }
 
 export async function claimWhatsAppText(query, accountId) {
   if (typeof accountId !== 'string' || !directId.test(accountId)) return null;
   const {rows:[job]} = await query(`
     WITH expired AS (
-      UPDATE crm.whatsapp_outbox SET status='failed',updated_at=clock_timestamp()
-      WHERE status='queued' AND created_at < now()-${expiresAfter}
-    ), next AS (
-      SELECT o.id,w.account_id,w.chat_id FROM crm.whatsapp_outbox o
+      UPDATE crm.whatsapp_outbox o SET status='failed',updated_at=clock_timestamp()
+      WHERE o.status='queued' AND (
+        (o.automation_run_id IS NULL AND o.created_at < now()-${expiresAfter})
+        OR EXISTS (
+          SELECT 1 FROM crm.whatsapp_automation_outbox_status a
+          WHERE a.id=o.id AND a.state='cancelled'
+        )
+      )
+    ), next AS MATERIALIZED (
+      SELECT o.id,o.automation_run_id,w.account_id,w.chat_id FROM crm.whatsapp_outbox o
       JOIN crm.whatsapp_conversations w ON w.id=o.conversation_id
       JOIN crm.whatsapp_connection c ON c.id=1 AND c.connected_account_id=w.account_id
       WHERE o.status='queued' AND w.account_id=$1 AND c.state='connected'
-        AND c.updated_at >= now()-interval '90 seconds' AND o.created_at >= now()-${expiresAfter}
+        AND c.updated_at >= now()-interval '90 seconds'
+        AND ((o.automation_run_id IS NULL AND o.created_at >= now()-${expiresAfter})
+          OR EXISTS (
+            SELECT 1 FROM crm.whatsapp_automation_outbox_status a
+            WHERE a.id=o.id AND a.state='ready'
+          ))
       ORDER BY o.created_at,o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED
+    ), reserved AS MATERIALIZED (
+      SELECT * FROM next
+      WHERE automation_run_id IS NULL OR crm.lock_whatsapp_automation_outbox(id)
     )
     UPDATE crm.whatsapp_outbox o SET status='sending',updated_at=clock_timestamp()
-    FROM next WHERE o.id=next.id
-    RETURNING o.id,o.conversation_id AS "conversationId",next.account_id AS "accountId",next.chat_id AS "chatId",o.text`,
+    FROM reserved WHERE o.id=reserved.id
+    RETURNING o.id,o.conversation_id AS "conversationId",reserved.account_id AS "accountId",reserved.chat_id AS "chatId",o.text`,
     [accountId]);
   return job ?? null;
 }

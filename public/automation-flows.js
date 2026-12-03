@@ -8,11 +8,18 @@ window.AutomationFlows = (() => {
     condition: {title:'Verificar condição', icon:'⎇', description:'Direcione as etapas pela resposta.'},
     task: {title:'Criar tarefa', icon:'☑', description:'Registre uma tarefa no CRM.'},
     update: {title:'Atualizar negócio', icon:'✎', description:'Altere uma etapa ou a próxima ação.'},
+    whatsapp: {title:'Enviar WhatsApp', icon:'◉', description:'Envie uma mensagem pelo número conectado.'},
+    email: {title:'Enviar e-mail', icon:'✉', description:'Envie um e-mail pelo SMTP da empresa.'},
     end: {title:'Encerrar fluxo', icon:'■', description:'Finalize esta execução.'},
   };
-  const blockOrder = ['trigger','wait','condition','task','update','end'];
+  const blockOrder = ['trigger','wait','condition','task','update','whatsapp','email','end'];
+  const messageLimit = 4000;
+  const smtpHosts = [['smtp.gmail.com','Google Workspace / Gmail'],['smtp.hostinger.com','Hostinger Email']];
+  const smtpPorts = [['465','465 — TLS'],['587','587 — STARTTLS']];
   const slotNames = {next:'Próxima etapa',yes:'Sim',no:'Não'};
   const stateLabels = {draft:'Rascunho',scheduled:'Programada',active:'Ativa',paused:'Pausada'};
+  const runLabels = {queued:'Na fila',waiting:'Aguardando',retry:'Nova tentativa',
+    done:'Concluída',skipped:'Ignorada',failed:'Falhou',cancelled:'Cancelada'};
   const triggerOptions = [['created','Negócio criado'],['stage','Negócio entrou em uma etapa'],['segment','Negócio de um segmento']];
   const waitOptions = [['minutes','Minutos'],['hours','Horas'],['days','Dias corridos']];
   const waitLimits = {minutes:525600,hours:8760,days:365};
@@ -88,6 +95,16 @@ window.AutomationFlows = (() => {
     if (max !== undefined) output.max = max;
     output.addEventListener('input',() => onInput(output.value));
     return output;
+  }
+
+  function messageField(value, onInput) {
+    const field = el('textarea','af-field af-message-field');
+    field.value = value ?? '';
+    field.rows = 4;
+    field.maxLength = messageLimit;
+    field.placeholder = 'Olá, {{contato}}!';
+    field.addEventListener('input',() => onInput(field.value));
+    return field;
   }
 
   function decoration(type) {
@@ -304,6 +321,8 @@ window.AutomationFlows = (() => {
         }
         case 'task': return settings.title || 'Defina a tarefa';
         case 'update': return settings.nextAction || (settings.stage ? 'Mover para '+stageName(settings.stage) : 'Defina a alteração');
+        case 'whatsapp': return settings.message?.trim().replace(/\s+/g,' ') || 'Escreva a mensagem';
+        case 'email': return settings.subject || 'Escreva o assunto e a mensagem';
         default: return '';
       }
     }
@@ -312,10 +331,31 @@ window.AutomationFlows = (() => {
       return el('span','af-badge af-status-'+value,status(value));
     }
 
+    function runHistory() {
+      const runs = rows(meta.runs);
+      if (!runs.length) return;
+      const details = el('details','af-run-history');
+      details.append(el('summary','af-label-name','Histórico de execuções'));
+      const entries = el('ul','af-run-list');
+      for (const run of runs) {
+        const entry = el('li','af-run-entry');
+        const deal = initialDeals.find(item => String(item.id) === String(run.dealId));
+        const line = [runLabels[run.status],deal?.name || (run.dealId ? 'Negócio #'+run.dealId : ''),formatDate(run.updatedAt)];
+        entry.append(el('strong','af-label-name',run.flowName || 'Automação'),el('p','af-help',line.filter(Boolean).join(' · ')));
+        if (run.error) entry.append(el('p','af-inline-error',run.error));
+        entries.append(entry);
+      }
+      details.append(entries);
+      panel.append(details);
+    }
+
     function listView() {
       const header = el('div','af-list-top');
       const actions = el('div','af-row-actions');
-      if (meta.flows.length && !loadFailed) actions.append(mutationControl(button('Atualizar',() => {showNotice();void reload();}),loading));
+      if ((meta.flows.length || rows(meta.runs).length) && !loadFailed) {
+        actions.append(mutationControl(button('Atualizar',() => {showNotice();void reload();}),loading));
+      }
+      actions.append(mutationControl(button('SMTP da empresa',() => void smtpDialog()),loading || loadFailed));
       actions.append(mutationControl(button('＋ Criar automação',() => open(),'af-button af-primary'),loading || loadFailed));
       header.append(el('h2','af-list-title','Fluxos de automação'),actions);
       panel.append(header);
@@ -334,6 +374,7 @@ window.AutomationFlows = (() => {
         empty.append(decoration('trigger'),el('h2','','Nenhuma automação criada'),
           el('p','','Crie um fluxo para definir quem entra, quando e o que acontece depois.'));
         panel.append(empty);
+        runHistory();
         return;
       }
       const group = el('section','af-list');
@@ -355,6 +396,7 @@ window.AutomationFlows = (() => {
         group.append(row);
       }
       panel.append(group);
+      runHistory();
     }
 
     function editableState(value) { return value === 'draft' || value === 'paused'; }
@@ -693,6 +735,47 @@ window.AutomationFlows = (() => {
       return mutationControl(control,disabled || !editable());
     }
 
+    function channelSettings(type) {
+      const whatsapp = type === 'whatsapp';
+      const channel = el('section','af-channel-settings');
+      const state = el('p','af-channel-state');
+      state.setAttribute('role','status');
+      function paint() {
+        const ready = whatsapp ? meta.channels?.whatsapp?.connected : meta.channels?.email?.configured;
+        const name = whatsapp ? 'WhatsApp' : 'SMTP';
+        state.textContent = ready === true ? name+(whatsapp ? ' conectado' : ' configurado') :
+          ready === false ? name+(whatsapp ? ' desconectado' : ' pendente') : 'Status indisponível';
+        state.classList.toggle('af-channel-ready',ready === true);
+      }
+      paint();
+      const controls = el('div','af-channel-actions');
+      if (whatsapp) {
+        const open = el('a','af-button','Abrir WhatsApp');
+        open.href = '/#whatsapp';
+        open.target = '_blank';
+        open.rel = 'noopener noreferrer';
+        const refresh = button('Atualizar status',async () => {
+          refresh.disabled = true;
+          try {
+            meta.channels = (await api()).channels;
+            paint();
+          } catch (error) {
+            state.textContent = error.message;
+            state.classList.remove('af-channel-ready');
+          } finally {
+            refresh.disabled = false;
+          }
+        });
+        controls.append(open,refresh);
+      } else {
+        const smtp = button(meta.channels?.email?.canConfigure === false ? 'Ver SMTP' : 'Configurar SMTP',
+          () => void smtpDialog(paint));
+        controls.append(smtp);
+      }
+      channel.append(state,controls);
+      return channel;
+    }
+
     function drawInspector() {
       inspector.replaceChildren();
       const item = stepAt(selection);
@@ -776,6 +859,17 @@ window.AutomationFlows = (() => {
         if (type === 'update') {
           form.append(label('Nova etapa',protect(select([['','Manter a etapa atual'],...stageOptions()],cfg.stage,value=>put('stage',value)))),
             label('Próxima ação',protect(input(cfg.nextAction,value=>put('nextAction',value),{maxLength:200,placeholder:'Agendar retorno'}))));
+        }
+        if (type === 'whatsapp' || type === 'email') {
+          form.append(channelSettings(type));
+          if (type === 'email') {
+            form.append(label('Assunto',protect(input(cfg.subject,value => put('subject',value),{maxLength:200}))));
+          }
+          form.append(label('Mensagem',protect(messageField(cfg.message,value => put('message',value)))),
+            el('p','af-help','Personalize com {{contato}}, {{negocio}} e {{empresa}}.'),
+            el('p','af-hint',type === 'whatsapp'
+              ? 'Usa o telefone do contato vinculado ao negócio. Sem conexão, o envio aguarda o WhatsApp.'
+              : 'Usa o e-mail do contato vinculado ao negócio. O remetente é a conta configurada no SMTP.'));
         }
         if (type === 'end') form.append(el('p','af-hint','Os outros ramos e as próximas execuções continuam disponíveis.'));
         if (editable()) form.append(mutationControl(button('Remover etapa',() => removeBlock(item),'af-button af-danger af-remove-node')));
@@ -926,6 +1020,81 @@ window.AutomationFlows = (() => {
       return {dialog,content,actions,feedback,show};
     }
 
+    async function smtpDialog(onSaved=() => {}) {
+      const box = modal('SMTP da empresa','Conecte a conta de e-mail que será usada como remetente das automações.');
+      const progress = el('p','af-help','Consultando a configuração…');
+      progress.setAttribute('role','status');
+      box.content.append(progress);
+      box.show();
+      try {
+        const settings = await api('/smtp');
+        if (!box.dialog.open) return;
+        progress.textContent = settings.configured
+          ? 'SMTP configurado'+(settings.username ? ' para '+settings.username : '')+'.'
+          : 'Aguardando configuração do SMTP.';
+        if (!settings.canConfigure) {
+          box.content.append(el('p','af-help','A conta administradora pode alterar o SMTP.'));
+          return;
+        }
+        const form = el('form','af-smtp-fields');
+        form.id = 'af-smtp-form';
+        const host = select(smtpHosts,settings.host || 'smtp.gmail.com',() => updatePasswordHint());
+        const port = select(smtpPorts,String(settings.port ?? 465),() => {});
+        const username = input(settings.username,() => updatePasswordHint(),{
+          type:'email',maxLength:254,placeholder:'contato@apitodemestre.com.br'
+        });
+        const password = input('',() => {},{type:'password',maxLength:1024});
+        username.required = true;
+        username.autocomplete = 'username';
+        password.autocomplete = 'new-password';
+        password.name = 'smtp-password';
+        const hint = el('p','af-help');
+        function updatePasswordHint() {
+          const canReuse = settings.configured && host.value === settings.host &&
+            username.value.trim().toLowerCase() === settings.username;
+          password.required = !canReuse;
+          const guide = host.value === 'smtp.gmail.com'
+            ? 'Use uma senha de app do Google se a conta permitir.'
+            : 'Use a senha da caixa de e-mail da Hostinger.';
+          hint.textContent = canReuse ? 'Deixe em branco para manter a senha atual.' : guide;
+        }
+        updatePasswordHint();
+        form.append(label('Servidor SMTP',host),label('Porta',port),label('E-mail do remetente',username),
+          label('Senha SMTP',password),hint);
+        const save = el('button','af-button af-primary','Verificar e salvar');
+        save.type = 'submit';
+        save.setAttribute('form',form.id);
+        box.content.append(form);
+        box.actions.append(save);
+        box.dialog.addEventListener('close',() => {password.value = '';},{once:true});
+        form.addEventListener('submit',async event => {
+          event.preventDefault();
+          save.disabled = true;
+          box.feedback.textContent = '';
+          try {
+            const result = await api('/smtp','PUT',{
+              host:host.value,port:Number(port.value),username:username.value.trim(),password:password.value
+            });
+            meta.channels ??= {};
+            meta.channels.email = {...meta.channels.email,configured:result.configured,canConfigure:true};
+            if (box.dialog.open) {
+              onSaved();
+              box.dialog.close();
+              showNotice('SMTP verificado e salvo.');
+            }
+          } catch (error) {
+            if (box.dialog.open) box.feedback.textContent = error.message;
+          } finally {
+            save.disabled = false;
+          }
+        });
+      } catch (error) {
+        if (!box.dialog.open) return;
+        progress.remove();
+        box.feedback.textContent = error.message;
+      }
+    }
+
     function scheduleDialog() {
       const box = modal('Programar automação','No horário escolhido, o fluxo roda para os negócios que atenderem ao gatilho. Depois, continua ativo para os próximos gatilhos até ser pausado ou excluído.');
       const field = input(localTimeText(new Date(Date.now()+3600000)),() => {},{type:'datetime-local'});
@@ -967,7 +1136,7 @@ window.AutomationFlows = (() => {
     }
 
     function simulateDialog() {
-      const box = modal('Simular fluxo','Valide as etapas ou escolha um negócio para conferir o caminho que ele seguiria.');
+      const box = modal('Simular fluxo','Valide o caminho que um negócio seguiria. O envio acontece apenas durante a execução.');
       const validDeals = rows(initialDeals).filter(item => /^[1-9]\d*$/.test(String(item.id)) && Number(item.id) <= 2147483647);
       const deals = validDeals.length ? select([['','Apenas validar etapas'],...validDeals.map(row => [String(row.id),row.name || row.title || 'Negócio '+row.id])],'',() => {}) : null;
       const output = el('section','af-simulation-results');

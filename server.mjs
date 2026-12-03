@@ -87,13 +87,13 @@ function isDatabaseInputError(error) {
   return typeof error?.code === 'string' && (/^23/.test(error.code) || /^22/.test(error.code));
 }
 
-async function readJson(req, res) {
+async function readJson(req, res, maximumBytes = 32000) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     const part = Buffer.from(chunk);
     size += part.length;
-    if (size > 32000) { json(res, 413, {error:'Texto muito longo'}); return; }
+    if (size > maximumBytes) { json(res, 413, {error:'Texto muito longo'}); return; }
     chunks.push(part);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }

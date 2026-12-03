@@ -1,7 +1,9 @@
 import {AutomationFlowError, changeAutomationFlow, listAutomationFlowRuns, listAutomationFlows, saveAutomationFlow, simulateAutomationFlow} from './automation-flow-engine.mjs';
 import {listContactSegments} from './contact-segments.mjs';
+import {AutomationSmtpError, getAutomationSmtp, saveAutomationSmtp} from './automation-smtp.mjs';
+import {getAutomationWhatsApp} from './automation-whatsapp.mjs';
 
-const route = /^\/api\/automation-flows(?:\/(simulate|[1-9]\d*)(\/action)?)?$/;
+const route = /^\/api\/automation-flows(?:\/(simulate|smtp|[1-9]\d*)(\/action)?)?$/;
 const stageLabels = {'Prospecção':'Entrada', 'Em contato':'Em negociação', 'Proposta':'Orçamento enviado', 'Perdido':'Perda'};
 const saveActions = ['draft', 'schedule', 'activate', 'run'];
 const flowActions = ['schedule', 'activate', 'run', 'pause', 'resume'];
@@ -20,17 +22,33 @@ export async function handleAutomationFlows(req, res, {
 
   const [, selection, actionPath] = match;
   const simulate = selection === 'simulate' && !actionPath;
-  const id = selection && !simulate ? Number(selection) : undefined;
+  const smtp = selection === 'smtp' && !actionPath;
+  const id = selection && !simulate && !smtp ? Number(selection) : undefined;
   const db = {query, transaction};
   const actor = username(req);
+  const canConfigure = Boolean(actor && actor === process.env.CRM_ADMIN_USER);
   try {
-    if (id !== undefined && (!Number.isSafeInteger(id) || id > 2147483647)) {
+    if (smtp) {
+      if (req.method === 'GET') {
+        const settings = await getAutomationSmtp(query, {canConfigure});
+        json(res, 200, settings);
+      } else if (req.method !== 'PUT') {
+        json(res, 405, {error:'Método inválido.'});
+      } else if (!canConfigure || !sameOrigin(req) || !req.headers['content-type']?.startsWith('application/json')) {
+        json(res, 403, {error:'Somente a conta administradora pode configurar o SMTP.'});
+      } else {
+        const body = await readJson(req, res, 4000);
+        if (body !== undefined) json(res, 200, await saveAutomationSmtp(query, body, {actor}));
+      }
+    } else if (id !== undefined && (!Number.isSafeInteger(id) || id > 2147483647)) {
       json(res, 404, {error:'Automação não encontrada.'});
     } else if (req.method === 'GET' && !selection) {
-      const [flows, runs, segments] = await Promise.all([
+      const [flows, runs, segments, whatsapp, email] = await Promise.all([
         listAutomationFlows(db), listAutomationFlowRuns(db), listContactSegments(query),
+        getAutomationWhatsApp(query), getAutomationSmtp(query, {canConfigure:false}),
       ]);
       json(res, 200, {flows, runs, segments: segments.map(({id, name}) => ({id, name})),
+        channels: {whatsapp, email:{configured:email.configured, canConfigure}},
         stages: stages.map(value => ({value, label: stageLabels[value] ?? value}))});
     } else if (req.method === 'DELETE' && id && !actionPath) {
       if (!sameOrigin(req)) json(res, 403, {error:'Origem inválida.'});
@@ -44,7 +62,7 @@ export async function handleAutomationFlows(req, res, {
         json(res, 403, {error:'Origem ou formato inválido.'});
         return true;
       }
-      const body = await readJson(req, res);
+      const body = await readJson(req, res, 600000);
       if (body === undefined) return true;
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
         json(res, 400, {error:'Confira os dados da automação.'});
@@ -64,7 +82,7 @@ export async function handleAutomationFlows(req, res, {
       json(res, 405, {error:'Método inválido.'});
     }
   } catch (error) {
-    if (!(error instanceof AutomationFlowError)) throw error;
+    if (!(error instanceof AutomationFlowError) && !(error instanceof AutomationSmtpError)) throw error;
     json(res, error.status, {error:error.message, ...(error.conflict ? {conflict:error.conflict} : {})});
   }
   return true;

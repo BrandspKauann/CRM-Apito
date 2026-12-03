@@ -5,6 +5,7 @@ services:
       dockerfile: deploy/automation-flows/Dockerfile
     secrets:
       - database_url
+      - smtp_key
     networks:
       - backend
     init: true
@@ -18,6 +19,8 @@ services:
 secrets:
   database_url:
     file: ${CRM_AUTOMATION_DB_URL_FILE:?Configure o arquivo privado da conexão PostgreSQL}
+  smtp_key:
+    file: ${CRM_AUTOMATION_SMTP_KEY_FILE:?Configure o arquivo privado da chave SMTP}
 
 networks:
   backend:

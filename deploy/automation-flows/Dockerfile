@@ -4,7 +4,7 @@ WORKDIR /app
 COPY deploy/automation-flows/package*.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
-COPY automation-flow-engine.mjs commercial-history.mjs ./
+COPY automation-flow-engine.mjs automation-smtp.mjs automation-email-outbox.mjs automation-whatsapp.mjs commercial-history.mjs whatsapp-outbox.mjs ./
 COPY deploy/automation-flows/worker.mjs deploy/automation-flows/
 ENV NODE_ENV=production
 USER node

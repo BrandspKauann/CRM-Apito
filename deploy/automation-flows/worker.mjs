@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Pool, types } from 'pg';
 import { runAutomationWork } from '../../automation-flow-engine.mjs';
+import { runAutomationEmailWork } from '../../automation-email-outbox.mjs';
 
 const pollIntervalMs = 5_000;
 const maximumRetryMs = 60_000;
@@ -15,6 +16,9 @@ const connectionString = (await readFile('/run/secrets/database_url', 'utf8')).t
 if (!/^postgres(?:ql)?:\/\//.test(connectionString)) {
   throw new Error('Configure a conexão PostgreSQL no arquivo privado do serviço.');
 }
+const smtpKey = (await readFile('/run/secrets/smtp_key', 'utf8')).trim();
+if (!/^[a-f0-9]{64}$/.test(smtpKey)) throw new Error('Configure o arquivo privado da chave SMTP.');
+process.env.CRM_AUTOMATION_SMTP_KEY = smtpKey;
 const pool = new Pool({
   connectionString,
   application_name: 'crm-apito-automation-flows',
@@ -61,6 +65,7 @@ try {
   while (!shutdown.signal.aborted) {
     try {
       await runAutomationWork({ transaction });
+      await runAutomationEmailWork({transaction, query: pool.query.bind(pool)});
       if (!ready) console.log('Processamento de automações disponível.');
       ready = true;
       nextDelayMs = pollIntervalMs;

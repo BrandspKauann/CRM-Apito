@@ -1,7 +1,10 @@
 import {segmentHistorySql} from './commercial-history.mjs';
+import {getAutomationEmailStatus, queueAutomationEmail} from './automation-email-outbox.mjs';
+import {isAutomationEmail} from './automation-smtp.mjs';
+import {getAutomationWhatsAppStatus, queueAutomationWhatsApp} from './automation-whatsapp.mjs';
 
 const statuses = ['queued', 'waiting', 'retry'];
-const stepTypes = ['wait', 'condition', 'task', 'update', 'end'];
+const stepTypes = ['wait', 'condition', 'task', 'update', 'whatsapp', 'email', 'end'];
 const actions = ['draft', 'schedule', 'activate', 'run', 'pause', 'resume', 'delete'];
 const units = {minutes: 60, hours: 3600, days: 86400};
 const flowColumns = `id,name,status,trigger,steps,start_at AS "startAt",last_error AS "lastError",
@@ -91,7 +94,7 @@ function normalizeFlow(body, strict) {
   }
   if (strict) {
     requireValue(actionKeys(steps).length,
-      'Conecte uma ação de negócio ou tarefa ao caminho do gatilho.');
+      'Conecte uma ação ao caminho do gatilho.');
   }
   return {name, trigger, steps};
 }
@@ -125,6 +128,14 @@ function normalizeStep(type, input, strict) {
     requireValue(!strict || nextAction || stage, 'Defina uma próxima ação ou etapa de destino.');
     return {nextAction, stage};
   }
+  if (type === 'whatsapp' || type === 'email') {
+    const message = text(input.message, 4000, 'a mensagem');
+    requireValue(!message.includes('\u0000') && (!strict || message), 'Preencha a mensagem.');
+    if (type === 'whatsapp') return {message};
+    const subject = text(input.subject, 200, 'o assunto');
+    requireValue(!/[\r\n\u0000]/.test(subject) && (!strict || subject), 'Preencha o assunto do e-mail em uma linha.');
+    return {subject, message};
+  }
   return {};
 }
 
@@ -135,6 +146,7 @@ function actionKeys(steps) {
   for (const [index, step] of steps.entries()) {
     if (!reachable.has(index) || step.type === 'end') continue;
     if (step.type === 'task') keys.add('task');
+    if (step.type === 'whatsapp' || step.type === 'email') keys.add(step.type);
     if (step.type === 'update' && step.config.nextAction) keys.add('next_action');
     if (step.type === 'update' && step.config.stage) keys.add('stage');
     if (step.type === 'condition') {
@@ -162,13 +174,14 @@ async function acquireClaims(client, flow) {
     WHERE c.trigger_key=$1 AND c.action_key=ANY($2::text[]) AND f.status='active' AND f.id<>$3
     ORDER BY f.id LIMIT 1`, [key, keys, flow.id]);
   let conflict = existing;
-  if (!conflict && keys.includes('next_action') && flow.trigger.event !== 'segment') {
+  const legacyActions = [keys.includes('next_action') && 'followup', keys.includes('email') && 'email'].filter(Boolean);
+  if (!conflict && legacyActions.length && flow.trigger.event !== 'segment') {
     const {rows: [legacy]} = await client.query("SELECT to_regclass('crm.automation_rules') AS rules");
     if (legacy.rules) {
       const {rows: [rule]} = await client.query(`
         SELECT name FROM crm.automation_rules
-        WHERE enabled AND template_key IS NULL AND action='followup' AND event=$1 ORDER BY id LIMIT 1`,
-      [flow.trigger.stage || 'created']);
+        WHERE enabled AND template_key IS NULL AND action=ANY($2::text[]) AND event=$1 ORDER BY id LIMIT 1`,
+      [flow.trigger.stage || 'created', legacyActions]);
       if (rule) conflict = {id: null, name: rule.name};
     }
   }
@@ -447,13 +460,67 @@ async function advanceRun(client, run, next, seconds = 0) {
     WHERE id=$1`, [run.id, next < 0 ? run.steps.length : next, seconds ? 'waiting' : 'queued', seconds]);
 }
 
+function formatMessage(template, fields) {
+  return template.replace(/\{\{\s*(contato|negocio|empresa)\s*\}\}/gi,
+    (_, name) => fields[name.toLowerCase()] ?? '').trim();
+}
+
+async function messageDelivery(client, run, deal, type, config) {
+  const execute = client.query.bind(client);
+  const key = {runId:run.id, stepIndex:run.step_index};
+  const prior = type === 'email' ? await getAutomationEmailStatus(execute, key) :
+    await getAutomationWhatsAppStatus(execute, key);
+  if (prior) return prior;
+  if (!deal.contact) return {status:'skipped', error:'O negócio está sem um contato vinculado.'};
+  const {rows:[contact]} = await execute(`
+    SELECT p.name AS contato,p.email,p.phone,d.name AS negocio,c.name AS empresa
+    FROM brain.contacts p CROSS JOIN crm.deals d LEFT JOIN brain.companies c ON c.id=COALESCE(d.company,p.company)
+    WHERE p.id=$1 AND d.id=$2`, [deal.contact,deal.id]);
+  if (!contact) return {status:'skipped', error:'O contato vinculado está indisponível.'};
+  const message = formatMessage(config.message, contact);
+  if (!message || message.length > 4000) {
+    return {status:'skipped', error:'A mensagem com os dados do contato precisa ter até 4.000 caracteres.'};
+  }
+  if (type === 'whatsapp') return queueAutomationWhatsApp(client, {
+    ...key, contactId:deal.contact, phone:contact.phone, message, actor:run.created_by,
+  });
+  const recipient = contact.email?.trim();
+  if (!isAutomationEmail(recipient)) return {status:'skipped', error:'O contato está sem um endereço de e-mail válido.'};
+  const subject = formatMessage(config.subject, contact).replace(/[\r\n]+/g,' ');
+  if (!subject || subject.length > 200) {
+    return {status:'skipped', error:'O assunto com os dados do contato precisa ter até 200 caracteres.'};
+  }
+  return queueAutomationEmail(execute, {...key, contactId:deal.contact, recipient, subject, message});
+}
+
+async function runMessageStep(client, run, deal, type, config, next) {
+  const result = await messageDelivery(client, run, deal, type, config);
+  const channel = type === 'email' ? 'e-mail' : 'WhatsApp';
+  if (result.status === 'sent' || result.status === 'accepted') return advanceRun(client, run, next);
+  const pending = {
+    queued:`Aguardando envio por ${channel}.`,
+    sending:`Envio por ${channel} em andamento.`,
+    retry:`Nova tentativa de envio por ${channel} programada.`,
+    disconnected:'Aguardando a conexão do WhatsApp no CRM.',
+  };
+  if (Object.hasOwn(pending, result.status)) {
+    await client.query(`UPDATE crm.automation_flow_runs SET status='waiting',error=$2,
+      due_at=NOW()+INTERVAL '20 seconds',updated_at=NOW() WHERE id=$1`,
+    [run.id, result.error || pending[result.status]]);
+    return;
+  }
+  const fallback = result.status === 'unknown' ? `O ${channel} não confirmou o envio. Confira o histórico do canal.` :
+    `Não foi possível enviar por ${channel}.`;
+  return finishRun(client, run, 'skipped', result.error || fallback);
+}
+
 async function processStep(client, run) {
   if (run.step_index >= run.steps.length) return finishRun(client, run, 'done');
   const execute = client.query.bind(client);
   const {rows: [deal]} = await execute('SELECT id,stage,contact,company FROM crm.deals WHERE id=$1 FOR NO KEY UPDATE',
     [run.deal_id]);
   if (!deal) return finishRun(client, run, 'skipped', 'A oportunidade foi excluída.');
-  if (run.step_index === 0 && run.trigger.segmentId &&
+  if (run.step_index === 0 && run.status !== 'waiting' && run.trigger.segmentId &&
       !await segmentMatches(execute, deal.contact, run.trigger.segmentCriteria)) {
     return finishRun(client, run, 'skipped', 'O contato não atende à segmentação.');
   }
@@ -464,6 +531,7 @@ async function processStep(client, run) {
   }
   const next = stepAfter(run.steps, run.step_index);
   if (type === 'wait') return advanceRun(client, run, next, config.amount * units[config.unit]);
+  if (type === 'whatsapp' || type === 'email') return runMessageStep(client, run, deal, type, config, next);
   if (type === 'task') {
     await execute(`INSERT INTO crm.commercial_tasks(title,kind,responsible,due_on,deal_id,contact_id,company_id,created_by)
       VALUES ($1,'task',$2,(CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')::date+$3::integer,$4,$5,$6,$7)`,
