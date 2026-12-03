@@ -3,14 +3,30 @@ window.AutomationFlows = (() => {
   const endpoint = '/api/automation-flows';
   const timeZone = 'America/Sao_Paulo';
   const blockTypes = {
-    trigger: {title:'Quando acontecer', icon:'▷', description:'Escolha o gatilho do fluxo.'},
-    wait: {title:'Esperar', icon:'◷', description:'Adie a próxima etapa.'},
-    condition: {title:'Verificar condição', icon:'⎇', description:'Direcione as etapas pela resposta.'},
-    task: {title:'Criar tarefa', icon:'☑', description:'Registre uma tarefa no CRM.'},
-    update: {title:'Atualizar negócio', icon:'✎', description:'Altere uma etapa ou a próxima ação.'},
-    whatsapp: {title:'Enviar WhatsApp', icon:'◉', description:'Envie uma mensagem pelo número conectado.'},
-    email: {title:'Enviar e-mail', icon:'✉', description:'Envie um e-mail pelo SMTP da empresa.'},
-    end: {title:'Encerrar fluxo', icon:'■', description:'Finalize esta execução.'},
+    trigger: {title:'Quando acontecer', description:'Define o gatilho do fluxo'},
+    wait: {title:'Esperar', description:'Pausa o fluxo por um período', inspector:'Defina quando o fluxo continua.'},
+    condition: {title:'Verificar condição', description:'Direciona o fluxo conforme uma regra'},
+    task: {title:'Criar tarefa', description:'Gera uma tarefa interna no CRM'},
+    update: {title:'Atualizar negócio', description:'Altera informações do negócio'},
+    whatsapp: {title:'Enviar WhatsApp', description:'Envia uma mensagem pelo número conectado'},
+    email: {title:'Enviar e-mail', description:'Envia um e-mail pelo SMTP da empresa'},
+    end: {title:'Encerrar fluxo', description:'Finaliza esta execução'},
+  };
+  const icons = {
+    trigger:'<path d="M7 4.8v14.4L19 12 7 4.8Z"/>',
+    wait:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    condition:'<circle cx="12" cy="5" r="2.1"/><circle cx="5" cy="18" r="2.1"/><circle cx="19" cy="18" r="2.1"/><path d="M12 7v4m0 0H7a2 2 0 0 0-2 2v3m7-5h5a2 2 0 0 1 2 2v3"/>',
+    task:'<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12 2.5 2.5 5.5-5.5"/>',
+    update:'<path d="m5 15-1 5 5-1L20 8l-4-4L5 15Zm9-9 4 4"/>',
+    whatsapp:'<path d="M20.5 11.8a8.5 8.5 0 0 1-12.4 7.5L4 20l.8-4a8.5 8.5 0 1 1 15.7-4.2Z"/><path d="M9 8.2c-.9.6-.7 2.5 1.4 4.6s4 2.3 4.6 1.4l.7-1-2.2-1.2-.7.7a6.7 6.7 0 0 1-2.2-2.2l.7-.7L10 7.5z"/>',
+    email:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/>',
+    end:'<rect x="5" y="5" width="14" height="14" rx="2"/>',
+    back:'<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>',
+    search:'<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4 4"/>',
+    layers:'<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>',
+    chevron:'<path d="m6 9 6 6 6-6"/>',
+    fit:'<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
+    flow:'<circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 12h3m0 0c4 0 3-6 7-6m-7 6c4 0 3 6 7 6"/>',
   };
   const blockOrder = ['trigger','wait','condition','task','update','whatsapp','email','end'];
   const messageLimit = 4000;
@@ -28,7 +44,13 @@ window.AutomationFlows = (() => {
   const dateParts = new Intl.DateTimeFormat('sv-SE',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',
     hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const rootNode = 'trigger';
-  const box = {width:178,height:92,column:224,row:128,pad:25};
+  const cardSizes = {
+    trigger:[172,86], wait:[134,86], condition:[176,86], task:[174,78],
+    update:[174,78], whatsapp:[174,78], email:[174,78], end:[174,56], ghost:[174,56],
+  };
+  const canvasPadding = 14;
+  const positionLimit = 10000;
+  const paletteTransfer = 'application/x-apito-flow-block';
   function localTimeText(date) {
     const parts = Object.fromEntries(dateParts.formatToParts(date).map(part => [part.type,part.value]));
     return parts.year+'-'+parts.month+'-'+parts.day+'T'+parts.hour+':'+parts.minute;
@@ -64,6 +86,37 @@ window.AutomationFlows = (() => {
     output.type = 'button';
     output.addEventListener('click',callback);
     return output;
+  }
+
+  function svg(tag, attributes = {}) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for (const [key,value] of Object.entries(attributes)) node.setAttribute(key,String(value));
+    return node;
+  }
+
+  function icon(name) {
+    const graphic = svg('svg',{class:'af-control-icon',viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',
+      'stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});
+    graphic.innerHTML = icons[name];
+    return graphic;
+  }
+
+  function toolbarIcon(control, name) {
+    control.prepend(icon(name));
+    return control;
+  }
+
+  function toolbarMenu(title, classes, iconName) {
+    const details = el('details',classes);
+    const toggle = el('summary','af-button af-menu-toggle');
+    const caption = el('span','',title);
+    if (iconName) toggle.append(icon(iconName));
+    toggle.append(caption,icon('chevron'));
+    const items = el('div','af-action-menu');
+    details.append(toggle,items);
+    return {details,toggle,caption,items,add(text, action) {
+      items.append(button(text,() => {details.open=false;action();},'af-button af-menu-item'));
+    }};
   }
 
   function label(text, control, help) {
@@ -108,9 +161,10 @@ window.AutomationFlows = (() => {
   }
 
   function decoration(type) {
-    const icon = el('span','af-icon af-icon-'+type,blockTypes[type].icon);
-    icon.setAttribute('aria-hidden','true');
-    return icon;
+    const background = el('span','af-icon af-icon-'+type);
+    background.setAttribute('aria-hidden','true');
+    background.append(icon(type));
+    return background;
   }
 
   function normalizeStages(stages) {
@@ -149,9 +203,9 @@ window.AutomationFlows = (() => {
   }
 
   // A branch with no explicit continuation is rendered as a target the user can extend.
-  function layout(flow, vertical) {
+  function layout(flow, vertical, viewportHeight) {
     const index = new Map(flow.steps.map(step => [step.id,step]));
-    index.set(rootNode,{id:rootNode,type:'trigger',next:flow.entryId});
+    index.set(rootNode,{...flow.trigger,id:rootNode,type:'trigger',next:flow.entryId});
     const records = new Map();
     const connectors = [];
     let lane = 0;
@@ -179,54 +233,79 @@ window.AutomationFlows = (() => {
     }
     place(rootNode,0,new Set());
     const nodes = [...records.values()];
-    const maxDepth = nodes.reduce((depth,step) => Math.max(depth,step.depth),0);
-    const width = box.pad*2 + (vertical ? (lane-1)*box.column+box.width : maxDepth*box.column+box.width);
-    const height = box.pad*2 + (vertical ? maxDepth*box.row+box.height : (lane-1)*box.row+box.height);
+    const columnWidths = [];
     for (const node of nodes) {
-      node.x = box.pad + (vertical ? node.lane : node.depth)*box.column;
-      node.y = box.pad + (vertical ? node.depth : node.lane)*box.row;
+      [node.width,node.height] = cardSizes[node.ghost ? 'ghost' : node.type];
+      columnWidths[node.depth] = Math.max(columnWidths[node.depth] || 0,node.width);
     }
-    return {nodes,connectors,width,height};
+    const columns = [canvasPadding];
+    for (const width of columnWidths) columns.push(columns.at(-1)+width+24);
+    const laneHeight = 160;
+    const centerY = Math.max(canvasPadding+43,Math.round(viewportHeight*.42-(lane-1)*laneHeight/2));
+    for (const node of nodes) {
+      node.positioned = Number.isFinite(node.x) && Number.isFinite(node.y);
+      if (node.positioned) continue;
+      node.x = vertical ? canvasPadding+node.lane*200 : columns[node.depth];
+      node.y = vertical ? canvasPadding+node.depth*128 : centerY+node.lane*laneHeight-node.height/2;
+    }
+    const placed = nodes.filter(node => node.positioned);
+    const overlaps = (a,b) => a.x < b.x+b.width+8 && a.x+a.width+8 > b.x &&
+      a.y < b.y+b.height+8 && a.y+a.height+8 > b.y;
+    for (const node of nodes.filter(node => !node.positioned).sort((a,b) => a.depth-b.depth)) {
+      const parent = node.ghost ? records.get(node.parent) : null;
+      if (parent?.positioned) {
+        node.x = vertical ? Math.max(canvasPadding,parent.x+(node.slot === 'yes' ? -96 : 96)) : parent.x+parent.width+48;
+        node.y = vertical ? parent.y+parent.height+54 : Math.max(canvasPadding,parent.y+(node.slot === 'yes' ? -72 : 96));
+      }
+      while (placed.some(other => overlaps(node,other))) node.y += node.height+18;
+      placed.push(node);
+    }
+    return {nodes,connectors};
   }
 
-  function transitionColor(slot) {
-    return slot === 'yes' ? 'af-link-yes' : slot === 'no' ? 'af-link-no' : '';
+  function bounds(nodes) {
+    return {
+      left:Math.min(...nodes.map(node => node.x)),
+      top:Math.min(...nodes.map(node => node.y)),
+      right:Math.max(...nodes.map(node => node.x+node.width)),
+      bottom:Math.max(...nodes.map(node => node.y+node.height)),
+    };
   }
 
-  function connector(record, vertical) {
-    const link = el('div','af-connector '+transitionColor(record.slot));
-    link.setAttribute('aria-hidden','true');
-    const {from,to}=record;
-    const start = vertical ? [from.x+box.width/2,from.y+box.height] : [from.x+box.width,from.y+box.height/2];
-    const finish = vertical ? [to.x+box.width/2,to.y] : [to.x,to.y+box.height/2];
-    const halfAxis = vertical ? 1 : 0;
-    const middle = (start[halfAxis]+finish[halfAxis])/2;
-    const first = vertical ? [start[0],middle] : [middle,start[1]];
-    const second = vertical ? [finish[0],middle] : [middle,finish[1]];
-    function straight(a,b) {
-      const line = el('span','af-line');
-      line.style.left = Math.min(a[0],b[0])+'px';
-      line.style.top = Math.min(a[1],b[1])+'px';
-      line.style.width = Math.max(1,Math.abs(a[0]-b[0]))+'px';
-      line.style.height = Math.max(1,Math.abs(a[1]-b[1]))+'px';
-      link.append(line);
-    }
-    straight(start,first);
-    straight(first,second);
-    straight(second,finish);
-    for (const [point,dotClass] of [[start,'af-start-dot'],[finish,'af-end-dot']]) {
-      const dot = el('span',dotClass);
-      dot.style.left = point[0]+'px';
-      dot.style.top = point[1]+'px';
-      link.append(dot);
+  function wireGeometry({from,to}) {
+    const dx = to.x+to.width/2-from.x-from.width/2;
+    const dy = to.y+to.height/2-from.y-from.height/2;
+    const horizontal = Math.abs(dx) >= Math.abs(dy);
+    const forward = (horizontal ? dx : dy) >= 0 ? 1 : -1;
+    const start = horizontal ? [from.x+(forward>0 ? from.width : 0),from.y+from.height/2] :
+      [from.x+from.width/2,from.y+(forward>0 ? from.height : 0)];
+    const end = horizontal ? [to.x+(forward>0 ? 0 : to.width),to.y+to.height/2] :
+      [to.x+to.width/2,to.y+(forward>0 ? 0 : to.height)];
+    const axis = horizontal ? 0 : 1;
+    const bend = Math.max(24,Math.min(120,Math.abs(end[axis]-start[axis])*.7))*forward;
+    const p1 = start.slice(), p2 = end.slice();
+    p1[axis] += bend;
+    p2[axis] -= bend;
+    return {start,end,horizontal,forward,path:`M ${start.join(' ')} C ${p1.join(' ')} ${p2.join(' ')} ${end.join(' ')}`};
+  }
+
+  function connector(record) {
+    const geometry = wireGeometry(record);
+    const {start,end,horizontal,forward,path} = geometry;
+    const group = svg('g',{class:record.slot === 'next' ? 'af-link' : 'af-link-'+record.slot});
+    group.append(svg('path',{class:'af-wire',d:path,'data-af-from':record.from.id,'data-af-to':record.to.id}));
+    for (const [point,endpoint] of [[start,'start'],[end,'end']]) {
+      group.append(svg('circle',{class:'af-wire-port af-wire-'+(endpoint === 'end' ? 'target' : 'start'),
+        cx:point[0],cy:point[1],r:4}));
     }
     if (record.slot !== 'next') {
-      const caption = el('span','af-link-label',slotNames[record.slot]);
-      caption.style.left = (vertical ? finish[0]+9 : finish[0]-39)+'px';
-      caption.style.top = (vertical ? finish[1]-24 : finish[1]-27)+'px';
-      link.append(caption);
+      const x = horizontal ? end[0]-(forward>0 ? 60 : -20) : end[0]+8;
+      const y = end[1]-(horizontal ? 13 : 28);
+      const label = svg('text',{class:'af-branch-text',x:x+19,y:y+11,'text-anchor':'middle','dominant-baseline':'central'});
+      label.textContent = slotNames[record.slot];
+      group.append(svg('rect',{class:'af-branch-bg',x,y,width:38,height:22,rx:11}),label);
     }
-    return link;
+    return group;
   }
 
   function mount(root,{apiFetch,stages:initialStages=[],deals:initialDeals=[]}) {
@@ -238,6 +317,9 @@ window.AutomationFlows = (() => {
     let paletteQuery = '', severity = 'info', notice = '';
     let zoom = 1, vertical = false, canvasScroll = [0,0];
     let canvas, scene, inspector, paletteCards, banner, editorTitle, nameResponse, actionToolbar;
+    let art, wireLayer, model, miniMap, miniMapSvg, resizeObserver;
+    let canvasSize = {width:0,height:0};
+    let justMoved = null;
     const alive = () => panel.isConnected && root.contains(panel);
     const editable = () => editableState(flow?.status);
     const stepAt = id => flow?.steps.find(step => step.id === id);
@@ -434,29 +516,33 @@ window.AutomationFlows = (() => {
 
     function rowActions() {
       actionToolbar.replaceChildren();
-      actionToolbar.append(mutationControl(button('Simular',() => simulateDialog())));
       const scheduled = flow.status === 'scheduled';
-      if (editable()) {
-        actionToolbar.append(mutationControl(button(flow.status === 'paused' ? 'Salvar alterações' : 'Salvar rascunho',() => void saveDraft())));
-      }
       if (editable() || scheduled) {
-        actionToolbar.append(mutationControl(button(scheduled ? 'Reprogramar' : 'Programar',() => scheduleDialog())));
-        actionToolbar.append(mutationControl(button('Executar agora',() => runDialog(),'af-button af-primary')));
-        if (!scheduled) actionToolbar.append(mutationControl(button('Publicar',() => void stateAction(flow,'activate'))));
-      }
-      addStateActions(actionToolbar,flow);
-      if (flow.id != null && (flow.status === 'active' || flow.status === 'scheduled')) {
-        actionToolbar.append(mutationControl(button('Excluir',() => void stateAction(flow,'delete'),'af-button af-danger')));
+        const menu = toolbarMenu('Mais ações','af-editor-menu');
+        menu.add(scheduled ? 'Reprogramar' : 'Programar',scheduleDialog);
+        menu.add('Executar agora',runDialog);
+        if (scheduled) menu.add('Pausar',() => void stateAction(flow,'pause'));
+        if (flow.status === 'paused') menu.add('Retomar',() => void stateAction(flow,'resume'));
+        if (flow.id != null) menu.add('Excluir',() => void stateAction(flow,'delete'));
+        actionToolbar.append(menu.details);
+        if (editable()) {
+          actionToolbar.append(
+            mutationControl(button(flow.status === 'paused' ? 'Salvar alterações' : 'Salvar rascunho',() => void saveDraft())),
+            mutationControl(button('Publicar',() => void stateAction(flow,'activate'),'af-button af-primary'))
+          );
+        }
+      } else {
+        addStateActions(actionToolbar,flow);
       }
     }
 
     function editorView() {
       const header = el('div','af-editor-header');
       const top = el('div','af-editor-heading');
-      const back = mutationControl(button('‹',leave,'af-button af-back'));
+      const back = mutationControl(toolbarIcon(button('',leave,'af-button af-back'),'back'));
       back.setAttribute('aria-label','Voltar às automações');
       const heading = el('div','af-editor-names');
-      heading.append(el('span','af-breadcrumb','Automações'));
+      heading.append(el('span','af-breadcrumb','Automações'),el('span','af-breadcrumb-divider','/'));
       editorTitle = el('h2','af-flow-name',flow.name || 'Nova automação');
       heading.append(editorTitle);
       top.append(back,heading,badge(flow.status));
@@ -472,7 +558,9 @@ window.AutomationFlows = (() => {
       if (editable()) {
         const search = input(paletteQuery,value => {paletteQuery=value;paintPalette();},{type:'search',placeholder:'Buscar bloco'});
         search.setAttribute('aria-label','Buscar bloco');
-        palette.append(search);
+        const searchBox = el('div','af-palette-search');
+        searchBox.append(icon('search'),search);
+        palette.append(searchBox);
       }
       paletteCards = el('div','af-palette-list');
       palette.append(paletteCards);
@@ -480,29 +568,39 @@ window.AutomationFlows = (() => {
       const workspace = el('section','af-workspace');
       workspace.setAttribute('aria-label','Editor visual do fluxo');
       const tools = el('div','af-canvas-toolbar');
-      const organize = button('Organizar',() => {
-        vertical = !vertical;
-        drawScene(false);
-        fit();
-      });
-      organize.title = 'Alternar disposição horizontal e vertical';
+      const organize = toolbarMenu('Organizar','af-organize','layers');
+      organize.toggle.classList.add('af-organize-toggle');
+      organize.items.classList.add('af-organize-menu');
+      organize.add('Na horizontal',() => organizeCanvas(false));
+      organize.add('Na vertical',() => organizeCanvas(true));
       const zoomBar = el('div','af-zoom');
       const minus = button('−',() => setZoom(zoom-.1),'af-button af-icon-button');
       minus.setAttribute('aria-label','Reduzir zoom');
-      const zoomText = el('output','af-zoom-level',Math.round(zoom*100)+'%');
-      zoomText.setAttribute('aria-label','Zoom atual');
+      const magnification = toolbarMenu(Math.round(zoom*100)+'%','af-magnification');
+      magnification.caption.classList.add('af-zoom-level');
+      magnification.toggle.setAttribute('aria-label','Alterar zoom');
+      for (const value of [50,75,100,125,150]) magnification.add(value+'%',() => setZoom(value/100));
       const plus = button('+',() => setZoom(zoom+.1),'af-button af-icon-button');
       plus.setAttribute('aria-label','Aumentar zoom');
-      zoomBar.append(minus,zoomText,plus);
+      zoomBar.append(minus,magnification.details,plus);
       const toolsEnd = el('div','af-toolbar-right');
-      toolsEnd.append(zoomBar,button('Ajustar à tela',fit));
-      tools.append(organize,toolsEnd);
+      toolsEnd.append(zoomBar,toolbarIcon(button('Ajustar à tela',fit),'fit'));
+      tools.append(organize.details,toolsEnd);
       canvas = el('div','af-canvas');
       canvas.tabIndex = 0;
       canvas.setAttribute('aria-label','Fluxo. Use as setas para percorrer a área do editor.');
       scene = el('div','af-scene');
       canvas.append(scene);
-      workspace.append(tools,canvas);
+      miniMap = button('',event => {
+        if (event.detail === 0) fit();
+        else moveFromMinimap(event);
+      },'af-minimap');
+      miniMap.setAttribute('aria-label','Minimapa do fluxo');
+      miniMap.title = 'Aponte no minimapa para navegar pelo fluxo';
+      miniMapSvg = svg('svg',{class:'af-minimap-art','aria-hidden':'true'});
+      miniMap.append(miniMapSvg);
+      installCanvasControls();
+      workspace.append(tools,canvas,miniMap);
       inspector = el('aside','af-side af-inspector');
       inspector.setAttribute('aria-label','Configurar etapa');
       grid.append(palette,workspace,inspector);
@@ -510,6 +608,11 @@ window.AutomationFlows = (() => {
       drawScene(false);
       drawInspector();
       canvas.scrollTo(...canvasScroll);
+      resizeObserver = new ResizeObserver(() => {
+        if (!alive()) {resizeObserver.disconnect();return;}
+        if (model) updateCanvasSize();
+      });
+      resizeObserver.observe(canvas);
     }
 
     function paintPalette() {
@@ -525,7 +628,7 @@ window.AutomationFlows = (() => {
         if (editable() && key !== 'trigger') {
           control.draggable = true;
           control.addEventListener('dragstart',event => {
-            event.dataTransfer.setData('application/x-apito-flow-block',key);
+            event.dataTransfer.setData(paletteTransfer,key);
             event.dataTransfer.effectAllowed = 'copy';
           });
           const grip = el('span','af-grip','⠿');
@@ -543,6 +646,7 @@ window.AutomationFlows = (() => {
       selectedSlot = slot || (item?.type === 'condition' ? (item.yes && !item.no ? 'no' : 'yes') : 'next');
       markSelected();
       drawInspector();
+      drawMinimap();
     }
 
     function markSelected() {
@@ -558,7 +662,7 @@ window.AutomationFlows = (() => {
     function addDrop(control,parent,slot) {
       if (!editable()) return;
       control.addEventListener('dragover',event => {
-        if (!event.dataTransfer.types.includes('application/x-apito-flow-block')) return;
+        if (!event.dataTransfer.types.includes(paletteTransfer)) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = 'copy';
         control.classList.add('af-drop-target');
@@ -566,31 +670,188 @@ window.AutomationFlows = (() => {
       control.addEventListener('dragleave',() => control.classList.remove('af-drop-target'));
       control.addEventListener('drop',event => {
         event.preventDefault();
+        event.stopPropagation();
         control.classList.remove('af-drop-target');
-        const key=event.dataTransfer.getData('application/x-apito-flow-block');
+        const key=event.dataTransfer.getData(paletteTransfer);
         if (!blockTypes[key] || key === 'trigger') return;
         selected(parent,slot);
         addBlock(key);
       });
     }
 
+    function boardPoint(event) {
+      const viewport = canvas.getBoundingClientRect();
+      return {x:(event.clientX-viewport.left+canvas.scrollLeft)/zoom,
+        y:(event.clientY-viewport.top+canvas.scrollTop)/zoom};
+    }
+
+    function installCanvasControls() {
+      canvas.addEventListener('dragover',event => {
+        if (editable() && event.dataTransfer.types.includes(paletteTransfer)) event.preventDefault();
+      });
+      canvas.addEventListener('drop',event => {
+        const type = event.dataTransfer.getData(paletteTransfer);
+        if (!Object.hasOwn(cardSizes,type) || type === 'trigger' || type === 'ghost') return;
+        event.preventDefault();
+        const point = boardPoint(event);
+        const [width,height] = cardSizes[type];
+        addBlock(type,{x:coordinate(point.x-width/2),y:coordinate(point.y-height/2)});
+      });
+      canvas.addEventListener('scroll',drawMinimap,{passive:true});
+      let pan;
+      canvas.addEventListener('pointerdown',event => {
+        if (event.button !== 0 || event.pointerType === 'touch' || event.target.closest('button')) return;
+        pan = {pointer:event.pointerId,x:event.clientX+canvas.scrollLeft,y:event.clientY+canvas.scrollTop};
+        canvas.setPointerCapture(event.pointerId);
+      });
+      canvas.addEventListener('pointermove',event => {
+        if (pan?.pointer !== event.pointerId) return;
+        canvas.scrollTo(pan.x-event.clientX,pan.y-event.clientY);
+      });
+      for (const name of ['pointerup','pointercancel']) canvas.addEventListener(name,() => {pan=undefined;});
+    }
+
+    function coordinate(value) {
+      return Math.min(positionLimit,Math.max(canvasPadding,Math.round(value)));
+    }
+
+    function positionRecord(node) {
+      return node.id === rootNode ? flow.trigger : stepAt(node.id);
+    }
+
+    function moveNode(control,node,x,y) {
+      node.x=coordinate(x);
+      node.y=coordinate(y);
+      control.style.left=node.x+'px';
+      control.style.top=node.y+'px';
+      updateCanvasSize();
+      drawConnectors();
+    }
+
+    function makeMovable(control,node) {
+      if (!editable()) return;
+      control.dataset.afMovable = '';
+      control.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown ArrowLeft ArrowRight');
+      control.title='Arraste para posicionar a etapa';
+      let drag;
+      control.addEventListener('pointerdown',event => {
+        if (event.button !== 0 || busy || !editable()) return;
+        const point=boardPoint(event);
+        drag={pointer:event.pointerId,clientX:event.clientX,clientY:event.clientY,
+          offsetX:point.x-node.x,offsetY:point.y-node.y,x:node.x,y:node.y,started:false,frame:0};
+        control.setPointerCapture(event.pointerId);
+      });
+      function move() {
+        if (!drag?.started) return;
+        const view = canvas.getBoundingClientRect();
+        const {clientX,clientY}=drag;
+        const scrollBy = (point,near,far) => point < near+34 ? -12 : point > far-34 ? 12 : 0;
+        const horizontal = scrollBy(clientX,view.left,view.right);
+        const verticalScroll = scrollBy(clientY,view.top,view.bottom);
+        if (horizontal || verticalScroll) canvas.scrollBy(horizontal,verticalScroll);
+        const point=boardPoint(drag);
+        moveNode(control,node,point.x-drag.offsetX,point.y-drag.offsetY);
+        drag.frame = horizontal || verticalScroll ? requestAnimationFrame(move) : 0;
+      }
+      control.addEventListener('pointermove',event => {
+        if (drag?.pointer !== event.pointerId) return;
+        if (!drag.started) {
+          if (Math.hypot(event.clientX-drag.clientX,event.clientY-drag.clientY)<4) return;
+          drag.started=true;
+          control.classList.add('af-moving');
+          selected(node.id);
+        }
+        drag.clientX=event.clientX;
+        drag.clientY=event.clientY;
+        if (!drag.frame) drag.frame=requestAnimationFrame(move);
+      });
+      function stop(event) {
+        if (drag?.pointer !== event.pointerId) return;
+        cancelAnimationFrame(drag.frame);
+        if (drag.started) {
+          if (event.type === 'pointercancel') moveNode(control,node,drag.x,drag.y);
+          else {
+            const at=boardPoint(event);
+            moveNode(control,node,at.x-drag.offsetX,at.y-drag.offsetY);
+            Object.assign(positionRecord(node),{x:node.x,y:node.y});
+            justMoved=node.id;
+            setTimeout(() => {if(justMoved===node.id) justMoved=null;},300);
+            change();
+          }
+          control.classList.remove('af-moving');
+        }
+        drag=undefined;
+      }
+      control.addEventListener('pointerup',stop);
+      control.addEventListener('pointercancel',stop);
+      control.addEventListener('keydown',event => {
+        const offsets = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+        if (!Object.hasOwn(offsets,event.key) || busy || !editable()) return;
+        event.preventDefault();
+        selected(node.id);
+        const [x,y]=offsets[event.key], distance=event.shiftKey ? 32 : 8;
+        moveNode(control,node,node.x+x*distance,node.y+y*distance);
+        Object.assign(positionRecord(node),{x:node.x,y:node.y});
+        change();
+      });
+    }
+
+    function drawConnectors() {
+      wireLayer.replaceChildren(...model.connectors.map(connector));
+    }
+
+    function drawMinimap() {
+      if (!model || !miniMapSvg) return;
+      const {width,height}=canvasSize;
+      miniMapSvg.setAttribute('viewBox',`0 0 ${width} ${height}`);
+      const links=model.connectors.map(link => svg('path',{class:'af-minimap-wire',d:wireGeometry(link).path}));
+      const nodes=model.nodes.filter(node => !node.ghost).map(node =>
+        svg('rect',{class:'af-minimap-node',x:node.x,y:node.y,width:node.width,height:node.height,rx:12,
+          'data-af-kind':node.type,'data-af-selected':node.id===selection}));
+      const viewport=svg('rect',{class:'af-minimap-viewport',x:canvas.scrollLeft/zoom,y:canvas.scrollTop/zoom,
+        width:Math.min(width,canvas.clientWidth/zoom),height:Math.min(height,canvas.clientHeight/zoom),rx:8});
+      miniMapSvg.replaceChildren(...links,...nodes,viewport);
+    }
+
+    function moveFromMinimap(event) {
+      const screen=miniMapSvg.getScreenCTM();
+      if (!screen) return;
+      const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(screen.inverse());
+      canvas.scrollTo(point.x*zoom-canvas.clientWidth/2,point.y*zoom-canvas.clientHeight/2);
+    }
+
+    function updateCanvasSize() {
+      const area=bounds(model.nodes);
+      canvasSize={
+        width:Math.max(Math.floor(canvas.clientWidth/zoom),Math.ceil(area.right+canvasPadding)),
+        height:Math.max(Math.floor(canvas.clientHeight/zoom),Math.ceil(area.bottom+canvasPadding)),
+      };
+      const {width,height}=canvasSize;
+      scene.style.width=Math.ceil(width*zoom)+'px';
+      scene.style.height=Math.ceil(height*zoom)+'px';
+      art.style.width=width+'px';
+      art.style.height=height+'px';
+      wireLayer.setAttribute('width',String(width));
+      wireLayer.setAttribute('height',String(height));
+      drawMinimap();
+    }
+
     function drawScene(keepScroll=true) {
       const scroll = keepScroll ? [canvas.scrollLeft,canvas.scrollTop] : canvasScroll;
-      const model = layout(flow,vertical);
+      model = layout(flow,vertical,canvas.clientHeight);
       scene.replaceChildren();
-      scene.style.width = Math.ceil(model.width*zoom)+'px';
-      scene.style.height = Math.ceil(model.height*zoom)+'px';
       canvas.style.setProperty('--scene-zoom',String(zoom));
-      const art = el('div','af-art');
-      art.style.width = model.width+'px';
-      art.style.height = model.height+'px';
-      for (const link of model.connectors) art.append(connector(link,vertical));
+      art = el('div','af-art');
+      wireLayer = svg('svg',{class:'af-connector-layer','aria-hidden':'true'});
+      art.append(wireLayer);
       for (const node of model.nodes) {
         const control = node.ghost
           ? button('＋ Adicionar etapa',() => selected(node.parent,node.slot),'af-ghost af-ghost-'+node.slot)
-          : button('',() => selected(node.id),'af-node');
+          : button('',() => {if (justMoved!==node.id) selected(node.id);},'af-node');
         control.style.left = node.x+'px';
         control.style.top = node.y+'px';
+        control.style.width = node.width+'px';
+        control.style.height = node.height+'px';
         if (node.ghost) {
           control.dataset.afParent=node.parent;
           control.dataset.afSlot=node.slot;
@@ -598,34 +859,57 @@ window.AutomationFlows = (() => {
           addDrop(control,node.parent,node.slot);
         } else {
           control.dataset.afNode=node.id;
+          control.dataset.afKind=node.type;
           const info=el('span','af-node-label');
           info.append(el('strong','',blockTypes[node.type].title));
           const description = summary(node);
           if (description) info.append(el('span','af-node-description',description));
           control.append(decoration(node.type),info);
           addDrop(control,node.id);
+          makeMovable(control,node);
         }
         art.append(control);
       }
       scene.append(art);
       markSelected();
+      updateCanvasSize();
+      drawConnectors();
       canvas.scrollTo(...scroll);
     }
 
     function setZoom(next) {
-      const ratio = Math.min(1.65,Math.max(.30, Math.round(next*100)/100))/zoom;
-      const before = [canvas.scrollLeft,canvas.scrollTop];
+      const ratio = Math.min(1.65,Math.max(.20, Math.round(next*100)/100))/zoom;
+      const center = [canvas.clientWidth/2,canvas.clientHeight/2];
+      const before = [canvas.scrollLeft+center[0],canvas.scrollTop+center[1]];
       zoom *= ratio;
       panel.querySelector('.af-zoom-level').textContent = Math.round(zoom*100)+'%';
-      drawScene();
-      canvas.scrollTo(before[0]*ratio,before[1]*ratio);
+      canvas.style.setProperty('--scene-zoom',String(zoom));
+      updateCanvasSize();
+      canvas.scrollTo(before[0]*ratio-center[0],before[1]*ratio-center[1]);
     }
 
     function fit() {
-      const model = layout(flow,vertical);
-      const factor = Math.min(1,(canvas.clientWidth-20)/model.width,(canvas.clientHeight-20)/model.height);
+      const area=bounds(model.nodes);
+      const factor = Math.min(1,(canvas.clientWidth-28)/(area.right-area.left),(canvas.clientHeight-28)/(area.bottom-area.top));
       setZoom(factor);
-      canvas.scrollTo(0,0);
+      canvas.scrollTo(area.left*zoom-14,area.top*zoom-14);
+    }
+
+    function organizeCanvas(orientation) {
+      if (!editable() || busy) return;
+      for (const node of [flow.trigger,...flow.steps]) {
+        delete node.x;
+        delete node.y;
+      }
+      vertical=orientation;
+      drawScene(false);
+      if (orientation) {
+        for (const node of model.nodes) {
+          if (!node.ghost) Object.assign(positionRecord(node),{x:coordinate(node.x),y:coordinate(node.y)});
+        }
+      }
+      fit();
+      change();
     }
 
     function updateBlockSummary() {
@@ -674,7 +958,7 @@ window.AutomationFlows = (() => {
       flow.steps = flow.steps.filter(step => reachable.has(step.id));
     }
 
-    function addBlock(type) {
+    function addBlock(type,position) {
       if (busy || !editable()) return;
       if (type === 'trigger') {selected(rootNode);return;}
       if (flow.steps.length >= 40) {showNotice('O fluxo atingiu o limite de 40 etapas.','error');return;}
@@ -689,7 +973,7 @@ window.AutomationFlows = (() => {
         destination = step.id;
       }
       const id = globalThis.crypto.randomUUID();
-      const newStep = {id,type,config:configFor(type)};
+      const newStep = {id,type,config:configFor(type),...position};
       if (type === 'condition') {
         newStep.yes = destination || null;
         newStep.no = null;
@@ -782,7 +1066,7 @@ window.AutomationFlows = (() => {
       const type = item?.type || 'trigger';
       const lead = el('div','af-inspector-title');
       lead.append(decoration(type),el('h3','af-panel-title',blockTypes[type].title));
-      inspector.append(lead,el('p','af-help af-description',blockTypes[type].description));
+      inspector.append(lead,el('p','af-help af-description',blockTypes[type].inspector || blockTypes[type].description));
       const form = el('div','af-inspector-fields');
       if (type === 'trigger') {
         nameResponse = input(flow.name,value => {
@@ -792,7 +1076,9 @@ window.AutomationFlows = (() => {
         },{placeholder:'Acompanhar proposta',maxLength:120});
         form.append(label('Nome da automação',protect(nameResponse)));
         form.append(label('Gatilho',protect(select(triggerOptions,flow.trigger.event,value => {
-          flow.trigger={event:value};
+          flow.trigger.event=value;
+          delete flow.trigger.stage;
+          delete flow.trigger.segmentId;
           change();
           drawInspector();
         }))));
@@ -818,12 +1104,14 @@ window.AutomationFlows = (() => {
           const group = el('div','af-fields-pair');
           const amount = protect(input(cfg.amount,value => put('amount',value ? Number(value) : undefined),
             {type:'number',min:1,max:waitLimits[cfg.unit] ?? waitLimits.days}));
-          group.append(label('Tempo de espera',amount),label('Unidade',protect(select(waitOptions,cfg.unit,value => {
+          const unit=label('Unidade',protect(select(waitOptions,cfg.unit,value => {
             amount.max = waitLimits[value];
             put('unit',value);
-          }))));
+          })));
+          unit.querySelector('.af-label-name').classList.add('sr-only');
+          group.append(label('Tempo de espera',amount),unit);
           form.append(group);
-          form.append(el('p','af-hint','Depois da espera, o fluxo continua a partir da etapa seguinte.'));
+          form.append(el('p','af-hint','Após a espera, o fluxo passa à próxima etapa.'));
         }
         if (type === 'condition') {
           const matching = cfg.segmentId ? 'segment' : 'stage';
@@ -872,7 +1160,11 @@ window.AutomationFlows = (() => {
               : 'Usa o e-mail do contato vinculado ao negócio. O remetente é a conta configurada no SMTP.'));
         }
         if (type === 'end') form.append(el('p','af-hint','Os outros ramos e as próximas execuções continuam disponíveis.'));
-        if (editable()) form.append(mutationControl(button('Remover etapa',() => removeBlock(item),'af-button af-danger af-remove-node')));
+      }
+      if (editable()) {
+        const save=mutationControl(button('Salvar etapa',() => void saveDraft('Etapa salva.'),'af-button af-primary af-save-step'));
+        form.insertBefore(save,form.querySelector(':scope > .af-hint'));
+        if (item) form.append(mutationControl(button('Remover etapa',() => removeBlock(item),'af-button af-danger af-remove-node')));
       }
       inspector.append(form);
     }
@@ -884,6 +1176,7 @@ window.AutomationFlows = (() => {
         const step = stepAt(id);
         if (!step) return;
         const record={id:step.id,type:step.type,config:{...step.config}};
+        if (Number.isFinite(step.x) && Number.isFinite(step.y)) Object.assign(record,{x:step.x,y:step.y});
         reachable.set(id,record);
         for (const [slot,next] of edges(step)) {
           record[slot] = next || null;
@@ -933,7 +1226,7 @@ window.AutomationFlows = (() => {
       return current;
     }
 
-    async function saveDraft() {
+    async function saveDraft(message) {
       if (busy || !editable()) return;
       preserveView();
       busy=true;
@@ -941,7 +1234,7 @@ window.AutomationFlows = (() => {
       try {
         await ensureSaved();
         if (!alive()) return;
-        showNotice(flow.status === 'paused' ? 'Alterações salvas.' : 'Rascunho salvo.');
+        showNotice(message || (flow.status === 'paused' ? 'Alterações salvas.' : 'Rascunho salvo.'));
         render();
       } catch (error) {
         if (alive()) showNotice(error.message,'error');
@@ -1118,52 +1411,9 @@ window.AutomationFlows = (() => {
       box.show();
     }
 
-    function writeSimulation(result, host) {
-      host.replaceChildren();
-      const execution = rows(result.steps);
-      if (result.dealId != null) host.append(el('p','',result.matched
-        ? 'O negócio atende ao gatilho.' : 'O negócio não atende ao gatilho.'));
-      if (execution.length) {
-        const trace = el('ol','af-trace');
-        for (const node of execution) {
-          const title = blockTypes[node.type]?.title || '';
-          const detail = slotNames[node.outcome] || '';
-          if (title || detail) trace.append(el('li','',[title,detail].filter(Boolean).join(' · ')));
-        }
-        host.append(trace);
-      }
-      if (!host.childNodes.length) host.append(el('p','','A definição do fluxo passou na simulação.'));
-    }
-
-    function simulateDialog() {
-      const box = modal('Simular fluxo','Valide o caminho que um negócio seguiria. O envio acontece apenas durante a execução.');
-      const validDeals = rows(initialDeals).filter(item => /^[1-9]\d*$/.test(String(item.id)) && Number(item.id) <= 2147483647);
-      const deals = validDeals.length ? select([['','Apenas validar etapas'],...validDeals.map(row => [String(row.id),row.name || row.title || 'Negócio '+row.id])],'',() => {}) : null;
-      const output = el('section','af-simulation-results');
-      output.setAttribute('aria-live','polite');
-      if (deals) box.content.append(label('Negócio para simular',deals));
-      box.content.append(output);
-      const run = button('Simular',async () => {
-        run.disabled=true;
-        box.feedback.textContent='';
-        output.textContent='Simulando…';
-        try {
-          const result = await api('/simulate','POST',{...payload(),...(deals?.value ? {dealId:Number(deals.value)} : {})});
-          if (box.dialog.isConnected) writeSimulation(result,output);
-        } catch (error) {
-          if (!box.dialog.isConnected) return;
-          output.replaceChildren();
-          box.feedback.textContent=error.message;
-        } finally {
-          run.disabled=false;
-        }
-      },'af-button af-primary');
-      box.actions.append(run);
-      box.show();
-    }
-
     function render() {
       if (!alive()) return;
+      resizeObserver?.disconnect();
       panel.replaceChildren();
       banner = el('p','af-feedback');
       banner.setAttribute('role','status');
