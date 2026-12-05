@@ -4,7 +4,6 @@ window.LeadOrigins = (() => {
   const number = new Intl.NumberFormat('pt-BR');
   const date = new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
   const status = {new:'Novo',converted:'Convertido',archived:'Arquivado'};
-  const confidence = {identified:'Identificada',probable:'Provável',unknown:'Desconhecida'};
   const show = (value, fallback = '—') => esc(value || fallback);
   const table = (columns, rows, empty) => rows.length
     ? '<div class="lead-origin-table"><table><thead><tr>' + columns.map(v => '<th scope="col">'+esc(v)+'</th>').join('') +
@@ -35,10 +34,10 @@ window.LeadOrigins = (() => {
             ['Origem provável',data.summary.probable],['Origem desconhecida',data.summary.unknown]]
           .map(([label,count]) => '<article class="dashboard-card"><span>'+label+'</span><strong>'+number.format(count)+'</strong></article>').join('') +
           '</div><article class="dashboard-card"><h2>Leads por origem</h2>' +
-          table(['Origem','Meio','Certeza','Campanha','Leads'],data.origins.map(row =>
-            [show(row.source),show(row.medium),show(confidence[row.confidence]),show(row.campaign),number.format(row.total)]),'Nenhum lead de formulário neste período.') +
+          table(['Origem','Meio','Campanha','Leads'],data.origins.map(row =>
+            [show(row.source),show(row.medium),show(row.campaign),number.format(row.total)]),'Nenhum lead de formulário neste período.') +
           '</article><article class="dashboard-card"><h2>Leads recentes do site</h2>' +
-          table(['Data','Lead','Origem','Certeza','Campanha','Situação'],data.recent.map(row => [
+          table(['Data','Lead','Origem','Campanha','Situação'],data.recent.map(row => [
             date.format(new Date(row.createdAt)),show(row.contactName || row.title),show(row.origin.source),
             show(confidence[row.origin.confidence]),show(row.origin.campaign),show(status[row.status])]),'Nenhum cadastro no período.') +
           '</article><article class="dashboard-card"><h2>Tráfego no Google Analytics</h2>' +
