@@ -31,7 +31,13 @@ Para gerar os dois segredos independentemente: `node -e "console.log(require('no
 
 ## Segurança e operação
 
-O login usa cookie de sessão assinado, `HttpOnly` e `SameSite=Strict`, com validade de um dia. As rotas de dados e integrações exigem sessão válida. Os tokens Kommo/MeEventos ficam criptografados no PostgreSQL; mantenha `CRM_ENCRYPTION_KEY` estável para poder lê-los após novas implantações. Altere a senha e o segredo de sessão para invalidar acessos anteriores.
+Aplique a [migração de autenticação](migrations/019_crm_accounts.sql) com o papel administrador do PostgreSQL antes de publicar esta versão. As contas cadastradas e as sessões ficam em tabelas privadas no PostgreSQL da VPS. Os cookies usam `HttpOnly` e `SameSite=Strict`. A opção **Lembrar do login** mantém a sessão por até 30 dias neste dispositivo. **Sair** revoga a sessão atual.
+
+Para abrir o cadastro, configure `CRM_REGISTRATION_CODE` como variável privada de produção e forneça o código apenas às pessoas autorizadas a acessar esta instância do CRM. O cadastro só conclui após a confirmação do e-mail. A verificação em duas etapas, quando escolhida no cadastro, exige um novo código de e-mail a cada login.
+
+Para enviar códigos, configure `CRM_AUTH_SMTP_USERNAME` e `CRM_AUTH_SMTP_PASSWORD` nas variáveis privadas. Os padrões são `smtp.hostinger.com` e porta `465` (TLS). Também é possível usar `smtp.gmail.com` e as portas `465` ou `587` com `CRM_AUTH_SMTP_HOST` e `CRM_AUTH_SMTP_PORT`. Quando não há configuração dedicada, o CRM usa o SMTP configurado em Automações.
+
+As rotas de dados e integrações exigem sessão válida. Os tokens Kommo e MeEventos ficam criptografados no PostgreSQL. Mantenha `CRM_ENCRYPTION_KEY` estável para poder lê-los após novas implantações.
 
 O papel `brain_crm` é a identidade própria do CRM no destino. Os grupos sem login `brain_readonly` e `brain_editor` permitem conceder acesso ao cadastro central e às fontes autorizadas a outros consumidores, sem expor as tabelas operacionais ou as configurações privadas do CRM. Não compartilhe a credencial do CRM com esses sistemas. A origem `anselmo`, o papel legado `crm_web_vps` e sua configuração ficam preservados para um retorno controlado, sem manter duas fontes graváveis em paralelo.
 

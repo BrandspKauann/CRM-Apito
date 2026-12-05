@@ -46,10 +46,41 @@
       <p class="kicker">CRM comercial</p>
       <h1 id="login-title">Acesse sua conta</h1>
       <form id="login-form">
-        <label>Usuário<input name="username" autocomplete="username" required></label>
+        <label>Usuário ou e-mail<input name="username" autocomplete="username" required></label>
         <label>Senha<input name="password" type="password" autocomplete="current-password" required></label>
-        <p id="login-error" role="alert"></p>
+        <label class="auth-option">
+          <input name="remember" type="checkbox">
+          <span>Lembrar do login <small>Neste dispositivo</small></span>
+        </label>
+        <p id="login-error" class="auth-error" role="alert"></p>
         <button type="submit">Entrar no CRM</button>
+        <button id="show-register" class="auth-secondary" type="button">Criar conta</button>
+      </form>
+      <form id="register-form" hidden>
+        <label>Nome<input name="name" autocomplete="name" maxlength="120" required></label>
+        <label>E-mail<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+        <label>Senha<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" aria-describedby="register-password-help" required>
+          <small id="register-password-help">Use pelo menos 12 caracteres.</small>
+        </label>
+        <label>Código de proteção<input name="inviteCode" autocomplete="off" maxlength="256" required></label>
+        <label class="auth-option">
+          <input name="twoFactor" type="checkbox">
+          <span>Ativar autenticação em duas etapas <small>Receba um código por e-mail a cada novo login.</small></span>
+        </label>
+        <label class="auth-option">
+          <input name="remember" type="checkbox">
+          <span>Lembrar do login <small>Neste dispositivo</small></span>
+        </label>
+        <p id="register-error" class="auth-error" role="alert"></p>
+        <button type="submit">Enviar código por e-mail</button>
+        <button id="show-login" class="auth-secondary" type="button">Voltar para entrar</button>
+      </form>
+      <form id="verify-form" hidden>
+        <p id="auth-code-help">Enviamos um código de 6 dígitos para o seu e-mail. Confira também o spam e o lixo eletrônico.</p>
+        <label>Código de confirmação<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" aria-describedby="auth-code-help" required></label>
+        <p id="verify-error" class="auth-error" role="alert"></p>
+        <button type="submit">Confirmar código</button>
+        <button id="back-auth" class="auth-secondary" type="button">Voltar para solicitar outro código</button>
       </form>
     </section>
   </main>

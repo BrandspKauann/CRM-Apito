@@ -144,7 +144,7 @@ export async function handler(req, res) {
     }
     if (await handleStaffingInvite(req, res, {query, transaction})) return;
     if (await handleWebsiteLeads(req, res, {transaction, readJson, json})) return;
-    if (!requireAuth(req, res)) return;
+    if (!await requireAuth(req, res)) return;
     if (await handleAutomationFlows(req, res, {
       query, transaction, json, sameOrigin, readJson, username: authenticatedUsername, stages
     })) return;

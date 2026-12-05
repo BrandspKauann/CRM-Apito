@@ -68,7 +68,7 @@ async function readAutomationSmtp(query) {
   return row;
 }
 
-function createSmtpTransport({host, port, username, password}, createTransport) {
+export function createSmtpTransport({host, port, username, password}, createTransport = nodemailer.createTransport) {
   if (!smtpHosts.has(host) || ![465, 587].includes(port) || !isAutomationEmail(username)) {
     throw new AutomationSmtpError('A configuração do SMTP é inválida.', 503);
   }

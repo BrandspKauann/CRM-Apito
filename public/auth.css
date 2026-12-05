@@ -37,6 +37,46 @@
 .login-card form { display: grid; gap: 15px; }
 .login-card form > p:empty { display: none; }
 .login-card button { min-height: 44px; margin-top: 2px; }
+.login-card small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.login-card .auth-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+}
+.auth-option input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.login-card .auth-secondary {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--accent);
+  font-weight: 650;
+}
+.auth-secondary:hover { background: var(--accent-soft); }
+.login-card form > .auth-error:not(:empty) {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: #912638;
+  background: #fff1f2;
+  font-size: 13px;
+}
+#auth-code-help { color: var(--muted); font-size: 14px; }
+#verify-form input[name=code] { letter-spacing: .16em; }
 @media (max-width: 680px) {
   .login-screen { display: flex; flex-direction: column; justify-content: flex-start; }
   .login-cover { min-height: 90px; padding: 20px; border-right: 0; }

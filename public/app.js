@@ -397,6 +397,34 @@ function mountOpportunityPicker(key, id) {
   choose(directory[table].get(id));
 }
 
+const authForms = {login: $('#login-form'), register: $('#register-form'), verify: $('#verify-form')};
+const rememberedLoginKey = 'crm-apito:last-login';
+const authTitles = {login: 'Acesse sua conta', register: 'Criar conta', verify: 'Confirme o código'};
+let pendingAuth;
+
+function fillRememberedLogin() {
+  let username = '';
+  try { username = localStorage.getItem(rememberedLoginKey) || ''; } catch { /* Storage can be disabled. */ }
+  authForms.login.elements.username.value = username;
+  authForms.login.elements.remember.checked = Boolean(username);
+}
+
+function storeRememberedLogin(username, remember) {
+  try {
+    if (remember) localStorage.setItem(rememberedLoginKey, username);
+    else localStorage.removeItem(rememberedLoginKey);
+  } catch { /* The session can still work without local storage. */ }
+}
+
+function showAuthForm(step) {
+  for (const [key, form] of Object.entries(authForms)) {
+    form.hidden = key !== step;
+    form.querySelector('[role=alert]').textContent = '';
+  }
+  $('#login-title').textContent = authTitles[step];
+  authForms[step].querySelector('input').focus();
+}
+
 function showLogin(message = '') {
   KommoImport.endSession();
   data = undefined;
@@ -408,58 +436,137 @@ function showLogin(message = '') {
   if ($('dialog').open) $('dialog').close();
   $('.frame').hidden = true;
   $('#login-screen').hidden = false;
+  pendingAuth = undefined;
+  Object.values(authForms).forEach(form => form.reset());
+  fillRememberedLogin();
+  showAuthForm('login');
   $('#login-error').textContent = message;
-  $('#login-form').elements.username.focus();
 }
 async function apiFetch(url, options) {
   const response = await fetch(url, options);
   if (response.status === 401) {
-    showLogin('Sua sessão expirou. Entre novamente.');
+    if ($('#login-screen').hidden) showLogin('Sua sessão expirou. Entre novamente.');
     throw Error('Sessão expirada');
   }
   return response;
 }
+async function enterCrm(username, name) {
+  setAccountDisplay(username, name);
+  $('#login-screen').hidden = true;
+  $('.frame').hidden = false;
+  await refresh();
+}
 async function start() {
   try {
-    const response = await fetch('/api/session', { cache: 'no-store' });
+    const response = await fetch('/api/session', {cache: 'no-store'});
     if (!response.ok) throw Error('Não foi possível verificar sua sessão.');
     const session = await response.json();
     if (!session.authenticated) { showLogin(); return; }
-    setAccountDisplay(session.user);
-    $('#login-screen').hidden = true;
-    $('.frame').hidden = false;
-    await refresh();
+    await enterCrm(session.user, session.name);
   } catch (error) {
     if (!$('#login-screen').hidden) return;
     showLogin(error.message || 'Não foi possível conectar ao CRM.');
   }
 }
-$('#login-form').onsubmit = async event => {
-  event.preventDefault();
-  const formElement = event.currentTarget, button = event.submitter;
-  button.disabled = true;
-  $('#login-error').textContent = '';
+
+async function postAuth(url, values) {
+  const response = await fetch(url, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(values)
+  }).catch(() => null);
+  if (!response) throw Error('Não foi possível conectar ao CRM. Tente novamente.');
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw Error(result?.error || 'Não foi possível concluir. Tente novamente.');
+  return result;
+}
+
+function onAuthSubmit(form, submit) {
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (form.getAttribute('aria-busy') === 'true') return;
+    const values = Object.fromEntries(new FormData(form));
+    const feedback = form.querySelector('[role=alert]');
+    const buttons = Array.from(form.querySelectorAll('button'));
+    const submitButton = form.querySelector('[type=submit]');
+    const label = submitButton.textContent;
+    form.setAttribute('aria-busy', 'true');
+    buttons.forEach(button => { button.disabled = true; });
+    submitButton.textContent = 'Aguarde…';
+    feedback.textContent = '';
+    try {
+      await submit(values);
+    } catch (error) {
+      if (!form.hidden && !$('#login-screen').hidden) feedback.textContent = error.message;
+    } finally {
+      form.removeAttribute('aria-busy');
+      buttons.forEach(button => { button.disabled = false; });
+      submitButton.textContent = label;
+    }
+  };
+}
+
+async function completeAuth(result, {username, name, remember}) {
+  if (!result.ok) throw Error('Não foi possível confirmar o acesso. Tente novamente.');
+  const user = result.user || username;
+  storeRememberedLogin(user, remember);
+  pendingAuth = undefined;
+  Object.values(authForms).forEach(form => form.reset());
   try {
-    const response = await fetch('/api/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        username: formElement.elements.username.value,
-        password: formElement.elements.password.value
-      })
-    });
-    const result = await response.json();
-    if (!response.ok) throw Error(result.error || 'Usuário ou senha incorretos.');
-    setAccountDisplay(formElement.elements.username.value);
-    formElement.elements.password.value = '';
-    $('#login-screen').hidden = true;
-    $('.frame').hidden = false;
-    await refresh();
+    await enterCrm(user, result.name || name);
   } catch (error) {
-    showLogin(error.message || 'Não foi possível entrar.');
-  } finally {
-    button.disabled = false;
+    showLogin(error.message || 'Não foi possível carregar o CRM.');
   }
+}
+
+function requestAuthCode(result, details) {
+  if (typeof result.challengeId !== 'string' || !result.challengeId) {
+    throw Error('Não foi possível confirmar o envio do código. Tente novamente.');
+  }
+  pendingAuth = {...details, challengeId: result.challengeId};
+  const form = authForms[details.kind];
+  form.elements.password.value = '';
+  if (details.kind === 'register') form.elements.inviteCode.value = '';
+  authForms.verify.reset();
+  showAuthForm('verify');
+}
+
+$('#show-register').onclick = () => {
+  authForms.login.elements.password.value = '';
+  showAuthForm('register');
 };
+$('#show-login').onclick = () => {
+  authForms.register.reset();
+  showAuthForm('login');
+};
+$('#back-auth').onclick = () => {
+  const previous = pendingAuth?.kind ?? 'login';
+  pendingAuth = undefined;
+  authForms.verify.reset();
+  showAuthForm(previous);
+};
+
+onAuthSubmit(authForms.login, async ({username, password, remember}) => {
+  username = username.trim();
+  remember = Boolean(remember);
+  const result = await postAuth('/api/login', {username, password, remember});
+  if (result.requiresCode) requestAuthCode(result, {kind: 'login', username, remember});
+  else await completeAuth(result, {username, remember});
+});
+onAuthSubmit(authForms.register, async ({name, email, password, inviteCode, twoFactor, remember}) => {
+  name = name.trim();
+  email = email.trim();
+  remember = Boolean(remember);
+  const result = await postAuth('/api/register', {
+    name, email, password, inviteCode: inviteCode.trim(), twoFactor: Boolean(twoFactor), remember
+  });
+  requestAuthCode(result, {kind: 'register', username: email, name, remember});
+});
+onAuthSubmit(authForms.verify, async ({code}) => {
+  if (!pendingAuth) throw Error('Volte à etapa anterior para solicitar um código.');
+  const {challengeId, kind} = pendingAuth;
+  const result = await postAuth('/api/auth/verify', {challengeId, kind, code});
+  await completeAuth(result, pendingAuth);
+});
 $('#logout').onclick = async () => {
   try {
     const response = await fetch('/api/logout', { method: 'POST' });
@@ -470,9 +577,9 @@ $('#logout').onclick = async () => {
   }
 };
 
-function setAccountDisplay(username) {
+function setAccountDisplay(username, displayName) {
   const login = String(username || '');
-  const words = login.split('@')[0].split(/[._\s-]+/).filter(Boolean);
+  const words = (displayName || login.split('@')[0]).split(/[._\s-]+/).filter(Boolean);
   const name = words.map(word => word[0].toLocaleUpperCase('pt-BR') + word.slice(1)).join(' ');
   const initials = words.slice(0, 2).map(word => word[0].toLocaleUpperCase('pt-BR')).join('');
   document.querySelectorAll('[data-account-name]').forEach(node => { node.textContent = name; });
