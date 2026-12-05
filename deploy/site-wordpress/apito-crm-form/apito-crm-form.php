@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Apito de Mestre — formulário no CRM
  * Description: Encaminha o formulário de contato ao funil comercial da Apito.
- * Version: 1.0.0
+ * Version: 1.1.0
  */
 
 defined('ABSPATH') || exit;
@@ -13,8 +13,8 @@ function apito_crm_form_token() {
 
 add_action('wp_enqueue_scripts', static function () {
     if (apito_crm_form_token() !== '') {
-        $script = is_file(__DIR__ . '/apito-crm-attribution.js') ? 'apito-crm-attribution.js' : 'attribution.js';
-        wp_enqueue_script('apito-crm-attribution', plugins_url($script, __FILE__), [], '1.0.0', true);
+        $script = is_file(__DIR__ . '/attribution.js') ? 'attribution.js' : 'apito-crm-attribution.js';
+        wp_enqueue_script('apito-crm-attribution', plugins_url($script, __FILE__), [], '1.1.0', true);
     }
 });
 
@@ -38,6 +38,18 @@ add_action('elementor_pro/forms/new_record', static function ($record) {
     foreach (['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'] as $key) {
         if (isset($provided[$key]) && is_string($provided[$key])) {
             $attribution[$key] = sanitize_text_field($provided[$key]);
+        }
+    }
+    $host = $provided['referrer_host'] ?? '';
+    if (is_string($host) && strlen($host) <= 253
+        && preg_match('/\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/', $host)
+        && !preg_match('/(?:\A|\.)apitodemestre\.com\.br\z/', $host)) {
+        $attribution['referrer_host'] = $host;
+    }
+    $markers = isset($provided['click_signals']) && is_array($provided['click_signals']) ? $provided['click_signals'] : [];
+    foreach (['gclid', 'gbraid', 'wbraid', 'msclkid', 'fbclid'] as $key) {
+        if (($markers[$key] ?? '') === '1') {
+            $attribution['click_signals'][] = $key;
         }
     }
 

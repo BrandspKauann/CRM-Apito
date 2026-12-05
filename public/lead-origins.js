@@ -4,6 +4,7 @@ window.LeadOrigins = (() => {
   const number = new Intl.NumberFormat('pt-BR');
   const date = new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
   const status = {new:'Novo',converted:'Convertido',archived:'Arquivado'};
+  const confidence = {identified:'Identificada',probable:'Provável',unknown:'Desconhecida'};
   const show = (value, fallback = '—') => esc(value || fallback);
   const table = (columns, rows, empty) => rows.length
     ? '<div class="lead-origin-table"><table><thead><tr>' + columns.map(v => '<th scope="col">'+esc(v)+'</th>').join('') +
@@ -30,15 +31,16 @@ window.LeadOrigins = (() => {
         if (!root.isConnected || request !== version) return;
         feedback.textContent = '';
         target.innerHTML = '<div class="lead-origin-cards">' +
-          [['Leads do formulário',data.total],['Com origem UTM',data.attributed],['Sem origem UTM',data.total-data.attributed]]
+          [['Leads do formulário',data.total],['Origem identificada',data.summary.identified],
+            ['Origem provável',data.summary.probable],['Origem desconhecida',data.summary.unknown]]
           .map(([label,count]) => '<article class="dashboard-card"><span>'+label+'</span><strong>'+number.format(count)+'</strong></article>').join('') +
-          '</div><article class="dashboard-card"><h2>Leads por campanha</h2>' +
-          table(['Origem','Meio','Campanha','Leads'],data.origins.map(row =>
-            [show(row.source,'Sem UTM'),show(row.medium),show(row.campaign),number.format(row.total)]),'Nenhum lead de formulário neste período.') +
+          '</div><article class="dashboard-card"><h2>Leads por origem</h2>' +
+          table(['Origem','Meio','Certeza','Campanha','Leads'],data.origins.map(row =>
+            [show(row.source),show(row.medium),show(confidence[row.confidence]),show(row.campaign),number.format(row.total)]),'Nenhum lead de formulário neste período.') +
           '</article><article class="dashboard-card"><h2>Leads recentes do site</h2>' +
-          table(['Data','Lead','Origem','Campanha','Situação'],data.recent.map(row => [
-            date.format(new Date(row.createdAt)),show(row.contactName || row.title),show(row.attribution.utm_source,'Sem UTM'),
-            show(row.attribution.utm_campaign),show(status[row.status])]),'Nenhum cadastro no período.') +
+          table(['Data','Lead','Origem','Certeza','Campanha','Situação'],data.recent.map(row => [
+            date.format(new Date(row.createdAt)),show(row.contactName || row.title),show(row.origin.source),
+            show(confidence[row.origin.confidence]),show(row.origin.campaign),show(status[row.status])]),'Nenhum cadastro no período.') +
           '</article><article class="dashboard-card"><h2>Tráfego no Google Analytics</h2>' +
           (data.analytics.available
             ? '<p><strong>'+number.format(data.analytics.leadEvents)+'</strong> eventos de geração de lead medidos pelo GA4.</p>'
