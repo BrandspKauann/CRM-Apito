@@ -35,7 +35,8 @@ const operationViews = {
 };
 const pageAnchors = {
   dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
-  partnerList: '#parceiros', casting: '#casting', staffing: '#escalas', whatsapp: '#whatsapp', automations: '#automacoes'
+  partnerList: '#parceiros', casting: '#casting', staffing: '#escalas', whatsapp: '#whatsapp', automations: '#automacoes',
+  segments: '#segmentacao-de-contatos'
 };
 const singular = { companies: 'empresa', contacts: 'contato', deals: 'oportunidade' };
 const labels = {
@@ -1005,7 +1006,7 @@ function draw() {
     return;
   }
   if (page === 'staffing') { EventStaffing.mount($('#content'), data, directory, apiFetch, pageContextId); return; }
-  if (page === 'segments') { ContactSegments.mount($('#content'), data, directory, apiFetch, form); return; }
+  if (page === 'segments') { ContactSegments.mount($('#content'), data, directory, apiFetch, form, changePage); return; }
   if (page === 'automations') {
     AutomationFlows.mount($('#content'), {apiFetch, stages:data.stages, deals:data.deals});
     return;

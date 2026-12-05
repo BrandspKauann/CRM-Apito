@@ -23,12 +23,15 @@ const ContactSegments = (() => {
     return '"'+text.replaceAll('"','""')+'"';
   }
   const symbols = {
-    rules:'<path d="M4 6h7m4 0h5M4 12h2m4 0h10M4 18h10m4 0h2"/><circle cx="13" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>',
+    rules:'<path d="M3 4h18l-7 8v6l-4 2v-8z"/>',
     people:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5"/>',
     download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
     save:'<path d="M5 4h12l3 3v13H4V4zM8 4v5h8V4M8 20v-6h8v6"/>',
     plus:'<path d="M12 5v14M5 12h14"/>', close:'<path d="m6 6 12 12M18 6 6 18"/>',
-    right:'<path d="m9 5 7 7-7 7"/>',left:'<path d="m15 5-7 7 7 7"/>'
+    right:'<path d="m9 5 7 7-7 7"/>',left:'<path d="m15 5-7 7 7 7"/>',
+    calendar:'<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M4 10h16M8 3v4m8-4v4"/>',
+    location:'<path d="M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2"/>',
+    refresh:'<path d="M20 7v5h-5m5 0a8 8 0 1 0-2 5"/>'
   };
   const icon = name => '<svg class="seg-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+symbols[name]+'</svg>';
   const origins = {'':'Todas as origens',Kommo:'Kommo',MeEventos:'MeEventos','CRM Apito':'CRM Apito'};
@@ -48,6 +51,14 @@ const ContactSegments = (() => {
     return '<label>'+label+'<select name="'+name+'">'+options(choices)+'</select></label>';
   }
 
+  function filterField(label, name, choices, symbol) {
+    return '<div class="seg-filter seg-filter-card"><div class="seg-filter-title">'+icon(symbol)+
+      '<label for="seg-'+name+'-FIELD">'+label+'</label><button type="button" class="seg-clear" data-clear="'+name+
+      '" aria-label="Limpar '+label.toLocaleLowerCase('pt-BR')+'">'+icon('close')+'</button></div>'+
+      '<div class="seg-filter-control"><span class="seg-operator" aria-hidden="true">'+(name==='kind'?'Registrado como':'É igual a')+
+      '</span><select id="seg-'+name+'-FIELD" name="'+name+'">'+options(choices)+'</select></div></div>';
+  }
+
   function periodFor({from,to}) {
     if (!from) return to ? 'until' : 'all';
     if (!to) return 'since';
@@ -62,7 +73,7 @@ const ContactSegments = (() => {
     return value+'-'+new Date(Date.UTC(y,m,0)).getUTCDate();
   }
 
-  async function mount(root, data, directory, apiFetch, openRecord) {
+  async function mount(root, data, directory, apiFetch, openRecord, navigate) {
     const body = element('section','seg-workspace');
     body.setAttribute('aria-label','Segmentação de contatos');
     root.replaceChildren(body);
@@ -74,32 +85,50 @@ const ContactSegments = (() => {
       if (body.isConnected) render(payload);
     } catch {
       body.innerHTML = '<div class="seg-state" role="alert"><span>Não foi possível carregar o histórico.</span><button type="button" class="seg-secondary">Tentar novamente</button></div>';
-      body.querySelector('button').onclick = () => mount(root,data,directory,apiFetch,openRecord);
+      body.querySelector('button').onclick = () => mount(root,data,directory,apiFetch,openRecord,navigate);
     }
 
-    function render({lists,events}) {
+    function render({lists,events,titles=[]}) {
       const byContact = new Map();
-      for (const event of events) {
-        if (!byContact.has(event.contact_id)) byContact.set(event.contact_id,[]);
-        byContact.get(event.contact_id).push(event);
+      let jobs = new Map(titles.map(row=>[row.contact_id,row.job_title]));
+      function indexHistory(records) {
+        byContact.clear();
+        for (const event of records) {
+          if (!byContact.has(event.contact_id)) byContact.set(event.contact_id,[]);
+          byContact.get(event.contact_id).push(event);
+        }
       }
+      indexHistory(events);
       body.innerHTML = `
+        <header class="seg-intro"><span class="seg-heading-icon">${icon('people')}</span>
+          <div><h1>Segmentação de contatos</h1><p>Crie listas segmentadas combinando critérios como eventos, origem, perfil e histórico de relacionamento.</p></div>
+          <button type="button" class="seg-back seg-home-link" title="Voltar à visão geral" aria-label="Voltar à visão geral">${icon('left')}</button>
+        </header>
+        <nav class="seg-steps" aria-label="Etapas da segmentação">
+          <button type="button" class="seg-step" data-step="criteria" aria-current="step"><b>1</b><span><strong>Defina os critérios</strong><small>Escolha os filtros da sua lista</small></span></button>
+          <button type="button" class="seg-step" data-step="review"><b>2</b><span><strong>Revise os contatos</strong><small>Veja o resultado da segmentação</small></span></button>
+          <button type="button" class="seg-step" data-step="save"><b>3</b><span><strong>Salve sua lista</strong><small>Nomeie e utilize depois</small></span></button>
+        </nav>
         <div class="seg-layout">
           <section class="seg-builder" aria-labelledby="seg-builder-title">
-            <div class="seg-panel-head"><span class="seg-heading-icon">${icon('rules')}</span><h2 id="seg-builder-title">Regras da lista</h2><span class="seg-counter"></span></div>
-            <div class="seg-library"><label>Listas salvas<select name="saved"><option value="">Nova segmentação</option></select></label><small class="seg-draft" hidden>Regras alteradas. Dê um nome para salvar esta versão como nova lista.</small></div>
-            <div class="seg-mode"><span id="seg-mode-label">Combinar grupos</span><div class="seg-toggle" role="group" aria-labelledby="seg-mode-label"><button type="button" data-mode="any" aria-pressed="true">Qualquer grupo (OU)</button><button type="button" data-mode="all" aria-pressed="false">Todos os grupos (E)</button></div></div>
+            <div class="seg-panel-head"><span class="seg-heading-icon">${icon('rules')}</span><div class="seg-panel-copy"><h2 id="seg-builder-title">1. Defina os critérios da segmentação</h2><p>Combine filtros para encontrar os contatos que deseja.</p></div><span class="seg-counter" hidden></span></div>
+            <div class="seg-mode"><span id="seg-mode-label" title="Cada grupo exige todos os critérios preenchidos. Escolha se o contato deve corresponder a todos os grupos ou a qualquer um deles.">Como combinar os filtros? ⓘ</span><div class="seg-toggle" role="group" aria-labelledby="seg-mode-label"><button type="button" data-mode="all" aria-pressed="false">Todos (E)</button><button type="button" data-mode="any" aria-pressed="true">Qualquer um (OU)</button></div></div>
             <div class="seg-groups"></div>
-            <button type="button" class="seg-add" data-add>${icon('plus')}Adicionar grupo</button>
-            <div class="seg-save"><label for="seg-name">Nome da lista</label><div class="seg-save-row"><input id="seg-name" name="listName" maxlength="100" placeholder="Ex.: Clientes convertidos em 2026"><button type="button" class="seg-primary" data-save>${icon('save')}Salvar nova lista</button></div></div>
+            <button type="button" class="seg-add" data-add>${icon('plus')}Adicionar filtro</button>
+            <div class="seg-save"><label for="seg-name">Nome da lista</label><div class="seg-save-row"><input id="seg-name" name="listName" maxlength="100" placeholder="Ex.: Clientes convertidos em 2026"><button type="button" class="seg-primary" data-save>${icon('save')}Criar lista ${icon('right')}</button></div></div>
+            <details class="seg-library"><summary>Listas salvas</summary><label>Escolher lista<select name="saved"><option value="">Nova segmentação</option></select></label></details>
+            <small class="seg-draft" hidden>Regras alteradas. Dê um nome para salvar esta versão como nova lista.</small>
             <p class="seg-notice" role="status"></p>
           </section>
           <section class="seg-preview" aria-labelledby="seg-preview-title">
-            <div class="seg-panel-head"><span class="seg-heading-icon">${icon('people')}</span><h2 id="seg-preview-title">Público da lista</h2></div>
-            <div class="seg-summary"><strong class="seg-total">—</strong><span>contatos encontrados</span><div class="seg-meter" aria-hidden="true"><i></i></div><small class="seg-share"></small></div>
-            <label class="seg-library">Filtrar por dados de contato<select data-channel><option value="">Todos os contatos da lista</option><option value="email">Com e-mail</option><option value="phone">Com telefone</option><option value="both">Com e-mail e telefone</option></select></label>
-            <div class="seg-results-head"><h3>Contatos correspondentes</h3><button class="seg-export seg-secondary" type="button" data-export>${icon('download')}Exportar CSV</button></div>
-            <div class="seg-save" data-transfer hidden><label>Etapa de oportunidades<select data-stage></select></label><button type="button" class="seg-primary" data-send>Enviar lista para oportunidades</button><p role="status" data-progress></p></div><div class="seg-results"></div><div class="seg-pagination"></div>
+            <div class="seg-panel-head"><span class="seg-heading-icon">${icon('people')}</span><div class="seg-panel-copy"><h2 id="seg-preview-title" tabindex="-1">Resultado da segmentação</h2><p>Contatos que atendem aos critérios definidos.</p></div><button type="button" class="seg-secondary seg-refresh">${icon('refresh')}Atualizar resultado</button></div>
+            <div class="seg-summary"><div class="seg-summary-count"><strong class="seg-total">—</strong><span>contatos encontrados</span></div><div class="seg-summary-share"><span class="seg-ring" aria-hidden="true"></span><div><strong class="seg-percentage">—</strong><small class="seg-share"></small></div></div></div>
+            <div class="seg-results-head"><h3>Pré-visualização dos contatos</h3><button class="seg-export seg-secondary" type="button" data-export>${icon('download')}<span class="seg-export-label">Exportar CSV</span></button></div>
+            <div class="seg-results"></div><div class="seg-pagination"></div>
+            <details class="seg-preview-tools"><summary>Opções da lista</summary>
+            <label>Filtrar por dados de contato<select data-channel><option value="">Todos os contatos da lista</option><option value="email">Com e-mail</option><option value="phone">Com telefone</option><option value="both">Com e-mail e telefone</option></select></label>
+            <div class="seg-transfer" data-transfer hidden><label>Etapa de oportunidades<select data-stage></select></label><button type="button" class="seg-primary" data-send>Enviar lista para oportunidades</button><p role="status" data-progress></p></div>
+            </details>
           </section>
         </div>`;
       const find = selector => body.querySelector(selector);
@@ -107,8 +136,28 @@ const ContactSegments = (() => {
       const preview = find('.seg-results'), notice = find('.seg-notice'), pagination = find('.seg-pagination');
       const save = find('[data-save]'), download = find('[data-export]');
       const editors = new Map();
-      const pageSize = 25;
+      const pageSize = 5;
+      const selected = new Set();
+      let groupOrdinal = 0;
+      const collator = new Intl.Collator('pt-BR',{sensitivity:'base',numeric:true});
+      let sortKey = '', sortDirection = 1;
       let mode = 'any', results = [], offset = 0, saving = false, savedRules = '';
+
+      find('.seg-back').onclick = () => navigate('home');
+      const stepButtons = [...body.querySelectorAll('[data-step]')];
+      function activateStep(step) {
+        for (const button of stepButtons) {
+          if (button.dataset.step===step) button.setAttribute('aria-current','step');
+          else button.removeAttribute('aria-current');
+        }
+      }
+      for (const button of stepButtons) button.onclick = () => {
+        const step = button.dataset.step;
+        activateStep(step);
+        ({criteria:find('[data-mode]'),review:find('#seg-preview-title'),save:listName})[step].focus();
+      };
+      listName.onfocus = () => activateStep('save');
+      groups.onfocusin = () => activateStep('criteria');
 
       const transfer=find('[data-transfer]'), stage=find('[data-stage]'), send=find('[data-send]'), progress=find('[data-progress]');
       stage.add(new Option('Selecione a etapa',''));
@@ -121,7 +170,7 @@ const ContactSegments = (() => {
       stage.onchange=updateTransfer;
       send.onclick=async () => {
         if (sending || !saved.value || !stage.value || !results.length) return;
-        const destination=stage.value, people=results.map(row=>row.person);
+        const destination=stage.value, people=exportRows().map(row=>row.person);
         if (!window.confirm('Enviar '+fmt(people.length)+' contatos para '+stageLabel(destination)+'? Cada oportunidade incluirá a empresa vinculada. Contatos que já têm oportunidade nessa etapa serão ignorados.')) return;
         sending=true;
         const controls=[...body.querySelectorAll('button,input,select')].filter(node=>!node.disabled);
@@ -149,12 +198,15 @@ const ContactSegments = (() => {
         finally {sending=false;controls.forEach(node=>node.disabled=false);updateTransfer();}
       };
       function updateGroups() {
-        find('.seg-counter').textContent = editors.size+(editors.size===1?' grupo':' grupos');
+        const counter = find('.seg-counter');
+        counter.textContent = editors.size+' grupos';
+        counter.hidden = editors.size < 2;
         find('[data-add]').disabled = editors.size >= 30;
         for (const [index,group] of [...editors.keys()].entries()) {
           const title = 'Grupo '+(index+1);
           group.querySelector('legend').textContent = title;
           group.querySelector('.seg-group-title').textContent = title;
+          group.querySelector('.seg-group-head').hidden = editors.size < 2;
           const remove = group.querySelector('.seg-remove');
           remove.disabled = editors.size===1;
           remove.setAttribute('aria-label','Remover '+title.toLowerCase());
@@ -167,13 +219,17 @@ const ContactSegments = (() => {
 
       function addGroup(initial = {}) {
         const group = element('fieldset','seg-group');
+        const filters = filterField('Evento comercial','kind',kinds,'calendar')+
+          filterField('Origem do evento','origin',origins,'location')+
+          filterField('Perfil do contato','profile',profiles,'people');
         group.innerHTML = '<legend class="sr-only"></legend><div class="seg-group-head"><strong class="seg-group-title"></strong><button type="button" class="seg-remove" title="Remover grupo">'+icon('close')+'</button></div><div class="seg-fields">'+
-          selectField('Evento comercial','kind',kinds)+selectField('Origem do evento','origin',origins)+
-          selectField('Dados do contato','profile',profiles)+selectField('Período do evento','period',periods)+'</div><div class="seg-dates"></div>';
+          filters.replaceAll('FIELD',String(++groupOrdinal))+'</div><details class="seg-period"><summary>Período do evento</summary>'+
+          selectField('Intervalo','period',periods)+'<div class="seg-dates"></div></details>';
         groups.append(group);
         const input = key => group.querySelector('[name="'+key+'"]');
         for (const key of ['kind','origin','profile']) input(key).value = initial[key] || '';
         input('period').value = periodFor(initial);
+        group.querySelector('.seg-period').open = input('period').value !== 'all';
         const dateFields = group.querySelector('.seg-dates');
         function drawDates() {
           const unit = input('period').value;
@@ -207,6 +263,12 @@ const ContactSegments = (() => {
           if (event.target === input('period')) drawDates();
           editRules();
         };
+        for (const button of group.querySelectorAll('[data-clear]')) button.onclick = () => {
+          const field = input(button.dataset.clear);
+          field.value = '';
+          field.focus();
+          editRules();
+        };
         group.querySelector('.seg-remove').onclick = () => {
           const adjacent = group.nextElementSibling?.nextElementSibling || group.previousElementSibling?.previousElementSibling;
           const connector = group.previousElementSibling || group.nextElementSibling;
@@ -231,74 +293,219 @@ const ContactSegments = (() => {
         return {mode,groups:rules};
       }
 
-      function addContactRow({person,evidence}) {
-        const row = element('button','seg-person');
-        row.type = 'button';
-        row.onclick = () => openRecord('contacts',person.id);
+      function latestHistory(records, requireDate = false) {
+        return records.reduce((latest, record) => {
+          if (requireDate && (!record.day || record.kind==='event')) return latest;
+          return !latest || (record.day || '') > (latest.day || '') ? record : latest;
+        }, null);
+      }
+
+      function exportRows() {
+        return selected.size ? results.filter(({person})=>selected.has(String(person.id))) : results;
+      }
+
+      function addContactRow({person,job,company,origin,day}) {
+        const row = element('tr','seg-person');
+        const id = String(person.id);
         const name = person.name || 'Contato sem nome';
         const words = name.trim().split(/\s+/);
         const avatar = element('span','seg-avatar',((words[0]?.[0]||'')+(words.length>1?words.at(-1)[0]:'')).toLocaleUpperCase('pt-BR'));
         avatar.setAttribute('aria-hidden','true');
         const identity = element('span','seg-person-main');
-        identity.append(element('strong','',name),element('small','',directory.companies.get(person.company)?.name || person.email || person.phone || ''));
-        const info = element('span','seg-detail');
-        const event = evidence.reduce((latest,next)=>!latest || (next.day||'')>(latest.day||'') ? next : latest,null);
-        if (event) {
-          info.append(element('span','',kinds[event.kind] || event.kind),element('small','',[event.origin,event.day?.split('-').reverse().join('/')].filter(Boolean).join(' · ')));
+        identity.append(element('strong','',name),element('small','',person.email || person.phone || ''));
+        const open = () => openRecord('contacts',person.id);
+        const contact = element('button','seg-contact');
+        contact.type = 'button';
+        contact.onclick = open;
+        contact.append(avatar,identity);
+        const action = element('button','seg-row-action','⋯');
+        action.type = 'button';
+        action.setAttribute('aria-label','Abrir ficha de '+name);
+        action.title = 'Abrir ficha';
+        action.onclick = open;
+        const check = element('input','seg-checkbox');
+        check.type = 'checkbox';
+        check.dataset.contact = id;
+        check.checked = selected.has(id);
+        check.setAttribute('aria-label','Selecionar '+name);
+        check.onchange = () => {
+          if (check.checked) selected.add(id);
+          else selected.delete(id);
+          drawSelection();
+        };
+        for (const content of [check,contact,job || '—',company || '—',
+          origin ? element('span','seg-origin',origin) : '—',day?.split('-').reverse().join('/') || '—',action]) {
+          const cell = row.insertCell();
+          cell.append(content);
         }
-        const arrow = element('span','seg-chevron');
-        arrow.innerHTML = icon('right');
-        row.append(avatar,identity,info,arrow);
         return row;
       }
+
+      function drawSelection() {
+        const checks = [...preview.querySelectorAll('[data-contact]')];
+        for (const check of checks) check.checked = selected.has(check.dataset.contact);
+        const header = preview.querySelector('[data-select-page]');
+        if (header) {
+          const count = checks.filter(check=>check.checked).length;
+          header.checked = count===checks.length;
+          header.indeterminate = count>0 && count<checks.length;
+        }
+        download.title = selected.size ? 'Exportar '+fmt(selected.size)+' contatos selecionados' : 'Exportar todos os resultados';
+        find('.seg-export-label').textContent = selected.size ? 'Exportar '+fmt(selected.size) : 'Exportar CSV';
+        send.textContent = selected.size ? 'Enviar contatos selecionados' : 'Enviar lista para oportunidades';
+      }
+
+      function updateSave() {
+        const original = lists.find(list=>String(list.id)===saved.value);
+        const criteria = readCriteria();
+        const unchanged = original && original.name===listName.value.trim() && savedRules===JSON.stringify(criteria);
+        save.disabled = saving || !!criteria.error || Boolean(unchanged);
+        save.title = unchanged ? 'Digite outro nome para criar uma cópia' : '';
+      }
+      listName.oninput = updateSave;
 
       function drawResults(error) {
         const n=results.length, total=data.contacts.length;
         find('.seg-total').textContent = error ? '—' : fmt(n);
         const share = total ? 100*n/total : 0;
-        find('.seg-share').textContent = error ? 'Aguardando regras completas' : share.toLocaleString('pt-BR',{maximumFractionDigits:1})+'% da base de '+fmt(total)+' contatos';
-        find('.seg-meter i').style.width = (error?0:share)+'%';
+        find('.seg-percentage').textContent = error ? '—' : share.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+        find('.seg-share').textContent = 'da base total ('+fmt(total)+' contatos)';
+        find('.seg-ring').style.setProperty('--share',(error?0:share)+'%');
+        find('.seg-results-head h3').textContent = 'Pré-visualização dos contatos'+(error ? '' : ' ('+fmt(n)+')');
         updateTransfer();
         download.disabled = !!error || n===0;
-        save.disabled = saving || !!error;
+        updateSave();
         preview.replaceChildren();
         pagination.replaceChildren();
         if (error || !n) {
           preview.append(element('p','seg-state',error ? 'Complete as regras para visualizar os contatos.' : 'Nenhum contato atende a essas regras. Ajuste os filtros para ampliar o público.'));
+          drawSelection();
           return;
         }
-        preview.append(...results.slice(offset,offset+pageSize).map(addContactRow));
-        pagination.append(element('span','',fmt(offset+1)+'–'+fmt(Math.min(n,offset+pageSize))+' de '+fmt(n)));
+        const table = element('table','seg-table');
+        const selectPage = element('input','seg-checkbox');
+        selectPage.type='checkbox';
+        selectPage.dataset.selectPage='';
+        selectPage.setAttribute('aria-label','Selecionar contatos desta página');
+        const pageRows = results.slice(offset,offset+pageSize);
+        selectPage.onchange = () => {
+          for (const {person} of pageRows) {
+            const id=String(person.id);
+            if (selectPage.checked) selected.add(id);
+            else selected.delete(id);
+          }
+          drawSelection();
+        };
+        const heading = table.createTHead().insertRow();
+        for (const [key,label] of [['',selectPage],['name','Contato'],['job','Cargo'],['company','Empresa'],['origin','Origem'],['day','Último registro'],['','']]) {
+          const th = element('th','');
+          th.scope='col';
+          if (key) {
+            const sort = element('button','',label);
+            sort.type='button';
+            sort.dataset.sort=key;
+            const active=sortKey===key;
+            if (active) th.setAttribute('aria-sort',sortDirection===1?'ascending':'descending');
+            const arrow=element('span','',active?(sortDirection===1?'↑':'↓'):'↕');
+            arrow.setAttribute('aria-hidden','true');
+            sort.append(arrow);
+            sort.onclick=()=>{
+              sortDirection=active?-sortDirection:1;
+              sortKey=key;
+              sortResults();
+              offset=0;
+              drawResults();
+              preview.querySelector('[data-sort="'+key+'"]').focus();
+            };
+            th.append(sort);
+          } else th.append(label);
+          heading.append(th);
+        }
+        table.createTBody().append(...pageRows.map(addContactRow));
+        preview.append(table);
+        drawSelection();
+        pagination.append(element('span','', 'Mostrando '+fmt(offset+1)+'–'+fmt(Math.min(n,offset+pageSize))+' de '+fmt(n)+' contatos'));
         if (n<=pageSize) return;
-        for (const [label,step,symbol] of [['Página anterior',-pageSize,'left'],['Próxima página',pageSize,'right']]) {
+        const buttons=element('div','seg-page-buttons');
+        const current=Math.floor(offset/pageSize)+1, last=Math.ceil(n/pageSize);
+        function pageButton(label, page, symbol) {
           const button=element('button','seg-secondary');
           button.type='button';
           button.setAttribute('aria-label',label);
           button.title=label;
-          button.innerHTML=icon(symbol);
-          button.disabled = offset+step<0 || offset+step>=n;
+          if (symbol) button.innerHTML=icon(symbol);
+          else button.textContent=fmt(page);
+          button.disabled = page<1 || page>last;
+          if (!symbol && page===current) button.setAttribute('aria-current','page');
           button.onclick=()=>{
-            offset+=step;drawResults();
+            offset=(page-1)*pageSize;drawResults();
             const next=pagination.querySelector('[aria-label="'+label+'"]:not(:disabled)') || pagination.querySelector('button:not(:disabled)');
             next?.focus();
           };
-          pagination.append(button);
+          buttons.append(button);
         }
+        pageButton('Página anterior',current-1,'left');
+        const start = Math.max(1,Math.min(current-2,last-4));
+        const visible = [...new Set([1,...Array.from({length:Math.min(5,last)},(_,index)=>start+index),last])];
+        for (const [index,page] of visible.entries()) {
+          if (index && page-visible[index-1]>1) buttons.append(element('span','','…'));
+          pageButton('Página '+page,page);
+        }
+        pageButton('Próxima página',current+1,'right');
+        pagination.append(buttons);
       }
 
       const channel = find('[data-channel]');
       channel.onchange = refresh;
+      const refreshButton = find('.seg-refresh');
+      refreshButton.onclick = async () => {
+        refreshButton.disabled=true;
+        try {
+          const response=await apiFetch('/api/contact-segments');
+          if (!response.ok) throw Error();
+          const updated=await response.json();
+          if (!body.isConnected) return;
+          indexHistory(updated.events);
+          jobs = new Map((updated.titles || []).map(row=>[row.contact_id,row.job_title]));
+          for (const list of updated.lists) {
+            if (lists.some(saved=>String(saved.id)===String(list.id))) continue;
+            lists.push(list);
+            addList(list);
+          }
+          activateStep('review');
+          const criteria=refresh();
+          if (!criteria.error) feedback('Resultados atualizados.');
+        } catch {
+          if (body.isConnected) feedback('Não foi possível atualizar o resultado. Tente novamente.');
+        } finally {refreshButton.disabled=false;}
+      };
+      function sortResults() {
+        if (!sortKey) return;
+        results.sort((a,b)=>{
+          const first=a[sortKey], second=b[sortKey];
+          if (!first || !second) return Number(!first)-Number(!second);
+          return sortDirection*collator.compare(first,second);
+        });
+      }
       function refresh() {
         const c=readCriteria();
         offset=0;
+        selected.clear();
         results=[];
         if (!c.error) {
           for (const person of data.contacts) {
             if (channel.value && !match(person,[],{profile:channel.value})) continue;
-            const evidence=match(person,byContact.get(person.id)||[],c);
-            if (evidence) results.push({person,evidence});
+            const history=byContact.get(person.id) || [];
+            const evidence=match(person,history,c);
+            if (evidence) results.push({
+              person,evidence,name:person.name,job:jobs.get(person.id) || person.job_title,
+              company:directory.companies.get(person.company)?.name,
+              origin:latestHistory(evidence.length ? evidence : history)?.origin,
+              day:latestHistory(history,true)?.day,
+            });
           }
         }
+        sortResults();
         drawResults(c.error);
         notice.textContent = c.error || fmt(results.length)+' contatos encontrados.';
         notice.classList.toggle('sr-only',!c.error);
@@ -358,16 +565,18 @@ const ContactSegments = (() => {
           updateTransfer();
           feedback('Lista salva: '+list.name+'.');
         } catch(error) {feedback(error.message);}
-        finally {saving=false;save.disabled=Boolean(readCriteria().error);}
+        finally {saving=false;updateSave();}
       };
       download.onclick = () => {
         const lines=[['ID','Nome','Empresa','E-mail','Telefone','Histórico correspondente (origem, referência e data)']];
-        for (const {person,evidence} of results) lines.push([person.id,person.name,directory.companies.get(person.company)?.name,person.email,person.phone,
+        for (const {person,evidence} of exportRows()) lines.push([person.id,person.name,directory.companies.get(person.company)?.name,person.email,person.phone,
           evidence.map(e=>[kinds[e.kind],e.origin,'#'+e.reference,e.day||'Data desconhecida'].join(' · ')).join(' | ')]);
         const url=URL.createObjectURL(new Blob(['\ufeff'+lines.map(cols=>cols.map(csvCell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
         const link=document.createElement('a');link.href=url;link.download='segmentacao-contatos.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
       };
-      addGroup();updateGroups();refresh();
+      const initialList = lists.find(list=>list.name.trim().toLocaleLowerCase('pt-BR')==='teste');
+      if (initialList) saved.value=String(initialList.id);
+      saved.onchange();
     }
   }
   return {mount,match};

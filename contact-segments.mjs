@@ -32,7 +32,11 @@ export async function listContactSegments(execute = query) {
 }
 
 export async function segmentData(portfolio = false) {
-  const {rows:[schema]} = await query("SELECT to_regclass('crm.contact_segments') IS NOT NULL AS lists, to_regclass('crm.deal_stage_history') IS NOT NULL AS history");
+  const {rows:[schema]} = await query(`SELECT to_regclass('crm.contact_segments') IS NOT NULL AS lists,
+    to_regclass('crm.deal_stage_history') IS NOT NULL AS history,
+    to_regclass('address_book.fields') IS NOT NULL AND EXISTS (
+      SELECT FROM information_schema.columns WHERE table_schema='brain' AND table_name='contacts'
+        AND column_name='address_book_id') AS titles`);
   const lists = portfolio ? [] : await loadLists(query,schema.lists);
   const historySource = schema.history ? localEvents : localEvents.replace(
     'LEFT JOIN deal_stage_history h ON h.deal_id=d.id',
@@ -51,7 +55,13 @@ export async function segmentData(portfolio = false) {
     await client.query('SET LOCAL jit=off');
     return (await client.query(portfolio ? portfolioHistorySql : segmentHistorySql)).rows;
   });
-  return {lists,events:[...local.rows,...imported]};
+  const titles = !portfolio && schema.titles ? (await query(`
+    SELECT c.id AS contact_id, min(t.title) AS job_title
+    FROM address_book.fields f JOIN brain.contacts c ON c.address_book_id=f.contact_id
+    CROSS JOIN LATERAL (VALUES (nullif(btrim(coalesce(nullif(btrim(f.value),''),f.raw_value)),''))) t(title)
+    WHERE upper(f.name)='TITLE' AND t.title IS NOT NULL
+    GROUP BY c.id HAVING count(DISTINCT lower(t.title))=1`)).rows : [];
+  return {lists,events:[...local.rows,...imported],...(!portfolio && {titles})};
 }
 
 export function validSegment(body) {
