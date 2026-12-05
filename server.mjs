@@ -1,5 +1,5 @@
 import {handleBrainSegments} from './brain-segments-api.mjs';
-import {segmentData, validSegment, saveSegment} from './contact-segments.mjs';
+import {deleteContactSegment, listContactSegments, segmentData, validContactSegmentId, validSegment, saveSegment} from './contact-segments.mjs';
 import {rulesApi,writeDeal} from './automations.mjs';
 import {handleAutomationFlows} from './automation-flow-api.mjs';
 import http from 'node:http';
@@ -206,6 +206,21 @@ export async function handler(req, res) {
       return;
     }
     if (req.method === 'GET' && req.url === '/api/portfolio-history') return json(res,200,await segmentData(true));
+    if (path === '/api/contact-segments/lists') {
+      if (req.method !== 'GET') return json(res,405,{error:'Método inválido.'});
+      return json(res,200,{lists:await listContactSegments()});
+    }
+    const segmentList = /^\/api\/contact-segments\/lists\/([^/]+)$/.exec(path);
+    if (segmentList) {
+      if (req.method !== 'DELETE') return json(res,405,{error:'Método inválido.'});
+      if (!sameOrigin(req)) return json(res,403,{error:'Origem inválida.'});
+      const id = segmentList[1];
+      if (!validContactSegmentId(id)) return json(res,400,{error:'Identificador de lista inválido.'});
+      const {deleted,dependency} = await deleteContactSegment(id);
+      if (dependency !== undefined) return json(res,409,{error:`A lista está em uso na automação “${dependency}”. Remova o vínculo antes de excluir.`});
+      if (!deleted) return json(res,404,{error:'Lista segmentada não encontrada.'});
+      return json(res,200,{deleted:true});
+    }
     const segments = req.url === '/api/contact-segments';
     if (segments && req.method === 'GET') return json(res,200,await segmentData());
     const match = /^\/api\/(companies|contacts|deals)(?:\/(\d+))?$/.exec(req.url);

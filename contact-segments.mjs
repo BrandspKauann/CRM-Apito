@@ -13,15 +13,23 @@ const localEvents = `
 
 // Keep saved lists available on installations where the application role cannot create tables.
 const listMarker = 'crm-apito/contact-segment/v1';
-const storedLists = `SELECT 'lo-' || m.oid AS id,
-  convert_from(lo_get(m.oid),'UTF8')::jsonb AS data
-  FROM pg_largeobject_metadata m JOIN pg_description d ON d.objoid=m.oid
+const legacyListObjects = `FROM pg_largeobject_metadata m JOIN pg_description d ON d.objoid=m.oid
   AND d.classoid='pg_largeobject'::regclass AND d.objsubid=0
   WHERE m.lomowner=current_user::regrole AND d.description=$1`;
+const storedLists = `SELECT 'lo-' || m.oid AS id,
+  convert_from(lo_get(m.oid),'UTF8')::jsonb AS data ${legacyListObjects}`;
+const segmentLock = execute => execute("SELECT pg_advisory_xact_lock(hashtext('crm-apito/contact-segments'))");
+const legacyList = ({id,data}) => ({id,name:data.name,criteria:data.criteria});
+
+export function validContactSegmentId(value) {
+  if (typeof value !== 'string' && !Number.isInteger(value)) return false;
+  const match = /^(lo-)?([1-9]\d{0,9})$/.exec(String(value));
+  return Boolean(match && Number(match[2]) <= (match[1] ? 4294967295 : 2147483647));
+}
 
 async function loadLists(execute, hasTable) {
   const objects = await execute(storedLists,[listMarker]);
-  const lists = objects.rows.map(({id,data})=>({id,name:data.name,criteria:data.criteria}));
+  const lists = objects.rows.map(legacyList);
   if (hasTable) lists.push(...(await execute('SELECT id,name,criteria FROM crm.contact_segments')).rows);
   return lists.sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
 }
@@ -29,6 +37,47 @@ async function loadLists(execute, hasTable) {
 export async function listContactSegments(execute = query) {
   const {rows:[schema]} = await execute("SELECT to_regclass('crm.contact_segments') IS NOT NULL AS available");
   return loadLists(execute, schema.available);
+}
+
+// Resolve a saved audience definition by ID without loading its contacts or history.
+export async function getContactSegment(id, execute = query) {
+  if (!validContactSegmentId(id)) return null;
+  const key = String(id);
+  if (key.startsWith('lo-')) {
+    const {rows:[row]} = await execute(storedLists+' AND m.oid=$2::oid',[listMarker,key.slice(3)]);
+    return row ? legacyList(row) : null;
+  }
+  const {rows:[schema]} = await execute("SELECT to_regclass('crm.contact_segments') IS NOT NULL AS available");
+  if (!schema.available) return null;
+  const {rows:[row]} = await execute('SELECT id,name,criteria FROM crm.contact_segments WHERE id=$1',[key]);
+  return row || null;
+}
+
+export async function deleteContactSegment(id) {
+  if (!validContactSegmentId(id)) return {deleted:false};
+  return transaction(async client => {
+    const execute = client.query.bind(client);
+    // Serialize deletion with changes to automations that can reference the list.
+    await execute("SELECT pg_advisory_xact_lock(hashtext('crm-apito/automation-flow-transition'))");
+    await segmentLock(execute);
+    const key = String(id);
+    if (!await getContactSegment(key,execute)) return {deleted:false};
+    const {rows:[schema]} = await execute("SELECT to_regclass('crm.automation_flows') IS NOT NULL AS available");
+    if (schema.available) {
+      const {rows:[flow]} = await execute(`
+        SELECT name FROM crm.automation_flows
+        WHERE status <> 'deleted'
+          AND (trigger->>'segmentId'=$1 OR EXISTS (
+            SELECT FROM jsonb_array_elements(steps) AS step WHERE step->'config'->>'segmentId'=$1
+          ))
+        ORDER BY id LIMIT 1`,[key]);
+      if (flow) return {deleted:false, dependency:flow.name};
+    }
+    const removed = key.startsWith('lo-')
+      ? await execute('SELECT lo_unlink(m.oid) '+legacyListObjects+' AND m.oid=$2::oid',[listMarker,key.slice(3)])
+      : await execute('DELETE FROM crm.contact_segments WHERE id=$1 RETURNING id',[key]);
+    return {deleted:removed.rowCount>0};
+  });
 }
 
 export async function segmentData(portfolio = false) {
@@ -84,7 +133,7 @@ export function validSegment(body) {
 export async function saveSegment(body) {
   return transaction(async client => {
     const execute = client.query.bind(client);
-    await execute("SELECT pg_advisory_xact_lock(hashtext('crm-apito/contact-segments'))");
+    await segmentLock(execute);
     const name=body.name.trim();
     const {rows:[schema]}=await execute("SELECT to_regclass('crm.contact_segments') IS NOT NULL AS available");
     const lists=await loadLists(execute,schema.available);

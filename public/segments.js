@@ -31,7 +31,9 @@ const ContactSegments = (() => {
     right:'<path d="m9 5 7 7-7 7"/>',left:'<path d="m15 5-7 7 7 7"/>',
     calendar:'<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M4 10h16M8 3v4m8-4v4"/>',
     location:'<path d="M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2"/>',
-    refresh:'<path d="M20 7v5h-5m5 0a8 8 0 1 0-2 5"/>'
+    refresh:'<path d="M20 7v5h-5m5 0a8 8 0 1 0-2 5"/>',
+    lists:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h.1m3 0h5m-8 6h.1m3 0h5"/>',
+    trash:'<path d="M3 6h18M9 6V4h6v2M6 6l1 14h10l1-14M10 10v6m4-6v6"/>'
   };
   const icon = name => '<svg class="seg-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+symbols[name]+'</svg>';
   const origins = {'':'Todas as origens',Kommo:'Kommo',MeEventos:'MeEventos','CRM Apito':'CRM Apito'};
@@ -45,6 +47,18 @@ const ContactSegments = (() => {
     node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
+  }
+
+  function listCriteriaSummary(criteria) {
+    const groups = criteria?.groups || [criteria || {}];
+    const fields = new Set();
+    for (const group of groups) {
+      if (group.kind) fields.add(kinds[group.kind] || 'Evento comercial');
+      if (group.origin) fields.add(group.origin);
+      if (group.profile) fields.add(profiles[group.profile] || 'Perfil do contato');
+      if (group.from || group.to) fields.add('Período definido');
+    }
+    return {fields:[...fields],groups:groups.length};
   }
 
   function selectField(label, name, choices) {
@@ -77,18 +91,164 @@ const ContactSegments = (() => {
     const body = element('section','seg-workspace');
     body.setAttribute('aria-label','Segmentação de contatos');
     root.replaceChildren(body);
-    body.innerHTML = '<div class="seg-state" role="status">'+icon('rules')+'<span>Carregando histórico…</span></div>';
-    try {
-      const response = await apiFetch('/api/contact-segments');
-      if (!response.ok) throw Error();
-      const payload = await response.json();
-      if (body.isConnected) render(payload);
-    } catch {
-      body.innerHTML = '<div class="seg-state" role="alert"><span>Não foi possível carregar o histórico.</span><button type="button" class="seg-secondary">Tentar novamente</button></div>';
-      body.querySelector('button').onclick = () => mount(root,data,directory,apiFetch,openRecord,navigate);
+    let view = 0;
+    const current = version => body.isConnected && version===view;
+
+    function action(className, label, symbol, onClick) {
+      const button = element('button',className);
+      button.type='button';
+      if (symbol) button.innerHTML=icon(symbol);
+      button.append(document.createTextNode(label));
+      button.onclick=onClick;
+      return button;
     }
 
-    function render({lists,events,titles=[]}) {
+    async function showLibrary(message = '') {
+      const version=++view;
+      body.innerHTML=`
+        <div class="seg-library-view">
+          <header class="seg-intro"><span class="seg-heading-icon">${icon('people')}</span>
+            <div><h1>Segmentação de contatos</h1><p>Consulte e organize suas listas de contatos.</p></div>
+            <button type="button" class="seg-back seg-home-link" aria-label="Voltar à visão geral" title="Voltar à visão geral">${icon('left')}</button>
+            <button type="button" class="seg-primary seg-library-create">${icon('plus')}Criar lista segmentada</button>
+          </header>
+          <section class="seg-list-shell" aria-labelledby="seg-lists-title">
+            <div class="seg-list-head"><div class="seg-panel-copy"><h2 id="seg-lists-title">Listas segmentadas <span class="seg-list-count" hidden></span></h2></div>
+              <input class="seg-list-search" type="search" placeholder="Buscar lista" aria-label="Buscar lista" disabled>
+            </div>
+            <p class="seg-list-status" role="status">Carregando listas…</p>
+            <div class="seg-list-grid"></div>
+          </section>
+        </div>`;
+      const create=body.querySelector('.seg-library-create');
+      create.onclick=()=>openEditor();
+      body.querySelector('.seg-home-link').onclick=()=>navigate('home');
+      const grid=body.querySelector('.seg-list-grid'), status=body.querySelector('.seg-list-status');
+      const search=body.querySelector('.seg-list-search'), count=body.querySelector('.seg-list-count');
+      let lists=[];
+
+      function draw() {
+        const term=search.value.trim().toLocaleLowerCase('pt-BR');
+        const visible=lists.filter(list=>list.name.toLocaleLowerCase('pt-BR').includes(term));
+        count.textContent=fmt(lists.length);
+        count.hidden=false;
+        grid.replaceChildren(...visible.map(card));
+        if (!visible.length) {
+          const empty=element('div','seg-library-empty');
+          const illustration=element('span','seg-heading-icon');
+          illustration.innerHTML=icon('lists');
+          empty.append(illustration,element('h3','',term?'Nenhuma lista encontrada':'Nenhuma lista segmentada'),
+            element('p','',term?'Tente outro nome.':'Crie uma lista para guardar os critérios de um público.'));
+          if (!term) empty.append(action('seg-primary','Criar lista segmentada','plus',()=>openEditor()));
+          grid.append(empty);
+        }
+      }
+
+      function card(list) {
+        const item=element('article','seg-list-card');
+        const head=element('div','seg-list-card-head');
+        const mark=element('span','seg-heading-icon');
+        mark.innerHTML=icon('lists');
+        const summary=listCriteriaSummary(list.criteria);
+        const copy=element('div','');
+        copy.append(element('h3','',list.name),element('p','',summary.fields.length
+          ? fmt(summary.groups)+(summary.groups===1?' grupo de critérios':' grupos de critérios')
+          : 'Todos os contatos'));
+        head.append(mark,copy);
+        item.append(head);
+        if (summary.fields.length) {
+          const tags=element('ul','seg-list-tags');
+          for (const field of summary.fields) tags.append(element('li','',field));
+          item.append(tags);
+        }
+        const actions=element('div','seg-list-actions');
+        const remove=action('seg-secondary seg-list-delete seg-danger','Excluir','trash',()=>confirmDelete(list,remove));
+        remove.setAttribute('aria-label','Excluir lista '+list.name);
+        const open=action('seg-secondary','Abrir lista','right',()=>openEditor(list.id));
+        open.setAttribute('aria-label','Abrir lista '+list.name);
+        actions.append(open,remove);
+        item.append(actions);
+        return item;
+      }
+
+      function confirmDelete(list, trigger) {
+        const dialog=element('dialog','seg-list-dialog');
+        const title=element('h2','','Excluir lista segmentada?');
+        title.id='seg-delete-heading';
+        dialog.setAttribute('aria-labelledby',title.id);
+        const error=element('p','seg-notice');
+        error.setAttribute('role','status');
+        const controls=element('div','seg-list-dialog-actions');
+        const cancel=action('seg-secondary','Cancelar',null,()=>dialog.close());
+        const confirm=action('seg-primary seg-danger','Excluir lista',null,async ()=>{
+          confirm.disabled=cancel.disabled=true;
+          error.textContent='';
+          try {
+            const response=await apiFetch('/api/contact-segments/lists/'+encodeURIComponent(list.id),{method:'DELETE'});
+            const result=await response.json();
+            if (!response.ok || !result.deleted) throw Error(result.error || 'Não foi possível excluir a lista.');
+            if (!current(version)) return;
+            lists=lists.filter(item=>String(item.id)!==String(list.id));
+            if (!lists.length) search.value='';
+            dialog.close();
+            status.textContent='Lista excluída: '+list.name+'.';
+            draw();
+            create.focus();
+          } catch (failure) {
+            if (current(version)) error.textContent=failure.message;
+          } finally {confirm.disabled=cancel.disabled=false;}
+        });
+        controls.append(cancel,confirm);
+        dialog.append(title,element('p','','A lista “'+list.name+'” será excluída. Os contatos continuarão no CRM.'),error,controls);
+        dialog.addEventListener('cancel',event=>{if(confirm.disabled)event.preventDefault();});
+        dialog.addEventListener('close',()=>{dialog.remove();if(trigger.isConnected)trigger.focus();},{once:true});
+        body.querySelector('.seg-library-view').append(dialog);
+        dialog.showModal();
+        cancel.focus();
+      }
+
+      try {
+        const response=await apiFetch('/api/contact-segments/lists');
+        if (!response.ok) throw Error();
+        const payload=await response.json();
+        if (!current(version)) return;
+        lists=payload.lists;
+        search.disabled=false;
+        search.oninput=draw;
+        status.textContent=message;
+        draw();
+      } catch {
+        if (!current(version)) return;
+        status.textContent='Não foi possível carregar as listas.';
+        grid.append(action('seg-secondary','Tentar novamente','refresh',()=>showLibrary()));
+      }
+    }
+
+    async function openEditor(id) {
+      const version=++view;
+      body.innerHTML='<div class="seg-state" role="status">'+icon('rules')+'<span>Carregando histórico…</span></div>';
+      body.firstElementChild.append(action('seg-secondary','Voltar às listas','left',()=>showLibrary()));
+      try {
+        const response=await apiFetch('/api/contact-segments');
+        if (!response.ok) throw Error();
+        const payload=await response.json();
+        if (!current(version)) return;
+        if (id!=null && !payload.lists.some(list=>String(list.id)===String(id))) {
+          return showLibrary('Essa lista já foi excluída.');
+        }
+        renderEditor(payload,id);
+      } catch {
+        if (!current(version)) return;
+        const state=element('div','seg-state');
+        state.setAttribute('role','alert');
+        state.append(element('span','','Não foi possível carregar o histórico.'),
+          action('seg-secondary','Tentar novamente','refresh',()=>openEditor(id)),
+          action('seg-secondary','Voltar às listas','left',()=>showLibrary()));
+        body.replaceChildren(state);
+      }
+    }
+
+    function renderEditor({lists,events,titles=[]}, initialId) {
       const byContact = new Map();
       let jobs = new Map(titles.map(row=>[row.contact_id,row.job_title]));
       function indexHistory(records) {
@@ -102,7 +262,7 @@ const ContactSegments = (() => {
       body.innerHTML = `
         <header class="seg-intro"><span class="seg-heading-icon">${icon('people')}</span>
           <div><h1>Segmentação de contatos</h1><p>Crie listas segmentadas combinando critérios como eventos, origem, perfil e histórico de relacionamento.</p></div>
-          <button type="button" class="seg-back seg-home-link" title="Voltar à visão geral" aria-label="Voltar à visão geral">${icon('left')}</button>
+          <button type="button" class="seg-back seg-home-link" title="Voltar às listas" aria-label="Voltar às listas">${icon('left')}</button>
         </header>
         <nav class="seg-steps" aria-label="Etapas da segmentação">
           <button type="button" class="seg-step" data-step="criteria" aria-current="step"><b>1</b><span><strong>Defina os critérios</strong><small>Escolha os filtros da sua lista</small></span></button>
@@ -143,7 +303,12 @@ const ContactSegments = (() => {
       let sortKey = '', sortDirection = 1;
       let mode = 'any', results = [], offset = 0, saving = false, savedRules = '';
 
-      find('.seg-back').onclick = () => navigate('home');
+      let savedName = '';
+      find('.seg-back').onclick = () => {
+        if (saving || sending) return;
+        const changed=JSON.stringify(readCriteria())!==savedRules || listName.value.trim()!==savedName;
+        if (!changed || window.confirm('Voltar às listas e descartar as alterações deste rascunho?')) void showLibrary();
+      };
       const stepButtons = [...body.querySelectorAll('[data-step]')];
       function activateStep(step) {
         for (const button of stepButtons) {
@@ -540,6 +705,7 @@ const ContactSegments = (() => {
         const list=lists.find(item=>String(item.id)===saved.value);
         find('.seg-draft').hidden=true;
         editors.clear();groups.replaceChildren();listName.value=list?.name || '';
+        savedName=listName.value.trim();
         const c=list?.criteria;
         mode=c?.mode || 'any';
         for (const group of c?.groups || [c]) addGroup(group);
@@ -548,6 +714,7 @@ const ContactSegments = (() => {
       };
 
       save.onclick = async () => {
+        if (saving) return;
         const c=readCriteria(), name=listName.value.trim();
         if (c.error) {feedback(c.error);return;}
         if (!name) {listName.focus();feedback('Informe um nome para salvar a lista.');return;}
@@ -556,14 +723,7 @@ const ContactSegments = (() => {
           const response=await apiFetch('/api/contact-segments',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,criteria:c})});
           const list=await response.json();
           if (!response.ok) throw Error(list.error || 'Não foi possível salvar a lista.');
-          lists.push(list);addList(list);
-          if (listName.value.trim()===name && JSON.stringify(readCriteria())===JSON.stringify(c)) {
-            saved.value=String(list.id);
-            savedRules=JSON.stringify(c);
-            find('.seg-draft').hidden=true;
-          }
-          updateTransfer();
-          feedback('Lista salva: '+list.name+'.');
+          if (body.isConnected) void showLibrary('Lista criada: '+list.name+'.');
         } catch(error) {feedback(error.message);}
         finally {saving=false;updateSave();}
       };
@@ -574,10 +734,10 @@ const ContactSegments = (() => {
         const url=URL.createObjectURL(new Blob(['\ufeff'+lines.map(cols=>cols.map(csvCell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
         const link=document.createElement('a');link.href=url;link.download='segmentacao-contatos.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
       };
-      const initialList = lists.find(list=>list.name.trim().toLocaleLowerCase('pt-BR')==='teste');
-      if (initialList) saved.value=String(initialList.id);
+      if (initialId!=null) saved.value=String(initialId);
       saved.onchange();
     }
+    await showLibrary();
   }
   return {mount,match};
 })();

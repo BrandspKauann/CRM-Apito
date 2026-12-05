@@ -11,6 +11,7 @@ const tables = { companies: [], contacts: [], deals: [] };
 const rules = [];
 const runs = [];
 const lists = [], segmentEvents = [];
+let nextSegmentId = 1;
 const staffingEvents = [];
 let staffingId = 1;
 
@@ -230,6 +231,21 @@ export const server = http.createServer(async (req, res) => {
       if (path === '/api/staffing-invite') return await previewInvite(req,res);
       if (!authenticated) return json(res, 401, { error: 'Entre na prévia.' });
       if (path === '/api/staffing' || path.startsWith('/api/staffing/')) return await previewStaffing(req,res,path);
+      if(path==='/api/contact-segments/lists') {
+        if(req.method!=='GET') return json(res,405,{error:'Método inválido.'});
+        return json(res,200,{lists:[...lists].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'))});
+      }
+      const segmentList=/^\/api\/contact-segments\/lists\/([^/]+)$/.exec(path);
+      if(segmentList) {
+        if(req.method!=='DELETE') return json(res,405,{error:'Método inválido.'});
+        if(req.headers.origin && new URL(req.headers.origin).host!==req.headers.host) {
+          return json(res,403,{error:'Origem inválida.'});
+        }
+        const index=lists.findIndex(list=>String(list.id)===segmentList[1]);
+        if(index<0) return json(res,404,{error:'Lista segmentada não encontrada.'});
+        lists.splice(index,1);
+        return json(res,200,{deleted:true});
+      }
       if(path==='/api/contact-segments') {
         if(req.method==='GET') return json(res,200,{lists,events:segmentEvents.filter(e=>tables.deals.includes(e.deal) && e.deal.contact)
           .map(({deal,...event})=>({...event,contact_id:deal.contact}))});
@@ -239,7 +255,7 @@ export const server = http.createServer(async (req, res) => {
         const body=JSON.parse(raw);
         if(!body.name?.trim() || !body.criteria) return json(res,400,{error:'Lista inválida.'});
         if(lists.some(l=>l.name===body.name.trim()))return json(res,409,{error:'Já existe uma lista com esse nome.'});
-        const list={id:lists.length+1,name:body.name.trim(),criteria:body.criteria};lists.push(list);
+        const list={id:nextSegmentId++,name:body.name.trim(),criteria:body.criteria};lists.push(list);
         return json(res,201,list);
       }
       if(path==='/api/automations'){
