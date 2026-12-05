@@ -1445,18 +1445,21 @@ async function refresh(render = true) {
   }
 }
 const sidebarToggle = $('#sidebar-toggle');
+const sidebarClose = $('#sidebar-close');
 const sidebar = $('#crm-sidebar');
 const desktopSidebar = matchMedia('(width > 960px)');
 function syncSidebarFocus() {
   sidebar.inert = desktopSidebar.matches && sidebarToggle.getAttribute('aria-expanded') === 'false';
 }
-sidebarToggle.onclick = () => {
-  const expanded = sidebarToggle.getAttribute('aria-expanded') === 'false';
-  const label = expanded ? 'Recolher menu lateral' : 'Abrir menu lateral';
-  sidebarToggle.setAttribute('aria-expanded', String(expanded));
-  sidebarToggle.setAttribute('aria-label', label);
-  sidebarToggle.title = label;
+sidebarClose.onclick = () => {
+  sidebarToggle.setAttribute('aria-expanded', 'false');
+  sidebarToggle.focus({preventScroll:true});
   syncSidebarFocus();
+};
+sidebarToggle.onclick = () => {
+  sidebarToggle.setAttribute('aria-expanded', 'true');
+  syncSidebarFocus();
+  sidebarClose.focus({preventScroll:true});
 };
 desktopSidebar.addEventListener('change', syncSidebarFocus);
 
