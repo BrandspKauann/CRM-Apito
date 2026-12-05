@@ -39,7 +39,7 @@ window.LeadOrigins = (() => {
           '</article><article class="dashboard-card"><h2>Leads recentes do site</h2>' +
           table(['Data','Lead','Origem','Campanha','Situação'],data.recent.map(row => [
             date.format(new Date(row.createdAt)),show(row.contactName || row.title),show(row.origin.source),
-            show(confidence[row.origin.confidence]),show(row.origin.campaign),show(status[row.status])]),'Nenhum cadastro no período.') +
+            show(row.origin.campaign),show(status[row.status])]),'Nenhum cadastro no período.') +
           '</article><article class="dashboard-card"><h2>Tráfego no Google Analytics</h2>' +
           (data.analytics.available
             ? '<p><strong>'+number.format(data.analytics.leadEvents)+'</strong> eventos de geração de lead medidos pelo GA4.</p>'
