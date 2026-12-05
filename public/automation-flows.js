@@ -5,7 +5,7 @@ window.AutomationFlows = (() => {
   const blockTypes = {
     trigger: {title:'Quando acontecer', description:'Define o gatilho do fluxo'},
     wait: {title:'Esperar', description:'Pausa o fluxo por um período', inspector:'Defina quando o fluxo continua.'},
-    condition: {title:'Verificar condição', description:'Direciona o fluxo conforme uma regra'},
+    condition: {title:'Se (IF)', description:'Escolhe um caminho conforme a condição', inspector:'Configure a condição. O fluxo segue pelo ramo Sim se ela for atendida e pelo ramo Não caso contrário.'},
     task: {title:'Criar tarefa', description:'Gera uma tarefa interna no CRM'},
     update: {title:'Atualizar negócio', description:'Altera informações do negócio'},
     whatsapp: {title:'Enviar WhatsApp', description:'Envia uma mensagem pelo número conectado'},
@@ -1130,7 +1130,7 @@ window.AutomationFlows = (() => {
             form.append(label('Etapa esperada',protect(select([['','Selecione uma etapa'],...stageOptions()],cfg.stage,value => put('stage',value)))));
           }
           const branches = el('fieldset','af-branch-fieldset');
-          branches.append(el('legend','af-label-name','Inserir próxima etapa no ramo'));
+          branches.append(el('legend','af-label-name','Escolha o ramo para adicionar uma etapa'));
           for (const slot of ['yes','no']) {
             const control = mutationControl(button(slotNames[slot],() => selected(item.id,slot),'af-button af-branch-button af-branch-'+slot),!editable());
             control.setAttribute('aria-pressed',String(selectedSlot === slot));
