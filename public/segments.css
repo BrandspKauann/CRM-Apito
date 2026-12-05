@@ -1,4 +1,4 @@
-/* Segmentation stays in the CRM shell and expands into a focused workspace on desktop. */
+/* Segmentation shares the CRM shell and adapts to the available workspace width. */
 .workspace-main[data-page="segments"]:has(.seg-workspace) {
   --workspace-gutter: clamp(16px, 1.65vw, 28px);
   background: radial-gradient(ellipse at 7% 0%, #f8edf0 0%, transparent 53%), #f8f4f5;
@@ -20,6 +20,7 @@
   --seg-space: clamp(15px, 1.65vw, 25px);
   width: 100%;
   min-width: 0;
+  container-type: inline-size;
   color: var(--seg-ink);
 }
 
@@ -530,8 +531,6 @@
 }
 
 @media (min-width: 961px) {
-  .frame:has(.workspace-main[data-page="segments"] .seg-home-link) { grid-template-columns: minmax(0, 1fr); }
-  .frame:has(.workspace-main[data-page="segments"] .seg-home-link) > .sidebar { display: none; }
   .workspace-main[data-page="segments"]:has(.seg-workspace) .topbar {
     min-height: 59px;
     background: #fcf8fa;
@@ -542,7 +541,7 @@
   .workspace-main[data-page="segments"]:has(.seg-workspace) .crm-search input { background: #faf5f7; border-color: #e2d5dc; }
 }
 
-@media (max-width: 850px) {
+@container (max-width: 850px) {
   .seg-layout { grid-template-columns: minmax(0, 1fr); }
   .seg-panel-head { align-items: center; }
 }

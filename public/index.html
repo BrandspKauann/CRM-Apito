@@ -55,7 +55,7 @@
   </main>
   <div class="frame" hidden>
     <a class="skip-link" href="#page-title">Ir para o conteúdo</a>
-    <aside class="sidebar">
+    <aside class="sidebar" id="crm-sidebar">
       <div class="sidebar-top">
         <div class="brand"><img class="apito-logo" src="/favicon.png" width="48" height="48" alt=""><span class="wordmark">Apito de Mestre<span>CRM</span></span></div>
         <button id="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav">Menu
@@ -70,6 +70,9 @@
     </aside>
     <div class="workspace-main">
       <header class="topbar">
+        <button id="sidebar-toggle" class="topbar-icon-button" type="button" aria-expanded="true" aria-controls="crm-sidebar" aria-label="Recolher menu lateral" title="Recolher menu lateral">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path class="sidebar-toggle-arrow" d="m16 9-3 3 3 3"/></svg>
+        </button>
         <div class="crumb"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg><span id="workspace-area">CRM</span><span aria-hidden="true">/</span><b id="breadcrumb">Dashboard</b></div>
         <div class="topbar-tools">
           <form class="crm-search" role="search" autocomplete="off">

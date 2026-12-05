@@ -1444,6 +1444,22 @@ async function refresh(render = true) {
     KommoImport.resume();
   }
 }
+const sidebarToggle = $('#sidebar-toggle');
+const sidebar = $('#crm-sidebar');
+const desktopSidebar = matchMedia('(width > 960px)');
+function syncSidebarFocus() {
+  sidebar.inert = desktopSidebar.matches && sidebarToggle.getAttribute('aria-expanded') === 'false';
+}
+sidebarToggle.onclick = () => {
+  const expanded = sidebarToggle.getAttribute('aria-expanded') === 'false';
+  const label = expanded ? 'Recolher menu lateral' : 'Abrir menu lateral';
+  sidebarToggle.setAttribute('aria-expanded', String(expanded));
+  sidebarToggle.setAttribute('aria-label', label);
+  sidebarToggle.title = label;
+  syncSidebarFocus();
+};
+desktopSidebar.addEventListener('change', syncSidebarFocus);
+
 $('#menu-toggle').onclick = event => {
   const toggle = event.currentTarget;
   toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
