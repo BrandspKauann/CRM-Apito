@@ -109,7 +109,7 @@ const ContactSegments = (() => {
         <div class="seg-library-view">
           <header class="seg-intro"><span class="seg-heading-icon">${icon('people')}</span>
             <div><h1>Segmentação de contatos</h1><p>Consulte e organize suas listas de contatos.</p></div>
-            <button type="button" class="seg-back seg-home-link" aria-label="Voltar à visão geral" title="Voltar à visão geral">${icon('left')}</button>
+            <button type="button" class="seg-back seg-home-link" aria-label="Voltar ao Dashboard" title="Voltar ao Dashboard">${icon('left')}</button>
             <button type="button" class="seg-primary seg-library-create">${icon('plus')}Criar lista segmentada</button>
           </header>
           <section class="seg-list-shell" aria-labelledby="seg-lists-title">
@@ -122,7 +122,7 @@ const ContactSegments = (() => {
         </div>`;
       const create=body.querySelector('.seg-library-create');
       create.onclick=()=>openEditor();
-      body.querySelector('.seg-home-link').onclick=()=>navigate('home');
+      body.querySelector('.seg-home-link').onclick=()=>navigate('dashboard');
       const grid=body.querySelector('.seg-list-grid'), status=body.querySelector('.seg-list-status');
       const search=body.querySelector('.seg-list-search'), count=body.querySelector('.seg-list-count');
       let lists=[];

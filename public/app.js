@@ -1,6 +1,5 @@
 const $ = selector => document.querySelector(selector);
 const pages = {
-  home: 'Visão geral',
   dashboard: 'Dashboard',
   finance: 'Financeiro',
   companies: 'Empresas',
@@ -23,7 +22,7 @@ const pages = {
   integrations: 'Integrações'
 };
 const navigationGroups = [
-  {title: 'CRM', pages: ['home', 'dashboard']},
+  {title: 'CRM', pages: ['dashboard']},
   {title: 'Comercial', pages: ['commercialInbox', 'leadOrigins', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'whatsapp', 'contacts', 'companies', 'segments']},
   {title: 'Operação', pages: ['operations', 'venueList', 'inventoryList', 'partnerList', 'casting', 'staffing']},
   {title: 'Gestão', pages: ['finance', 'integrations', 'automations']}
@@ -50,12 +49,10 @@ const keys = {
   deals: ['name', 'contact', 'company', 'amount', 'stage', 'next_action', 'follow_up_on', 'notes']
 };
 const iconPaths = {
-  home: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   building: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 21v-4h6v4M8 7h2m4 0h2M8 11h2m4 0h2"/>',
   users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/>',
   chart: '<path d="M4 20V4m0 16h16M8 16l4-5 3 2 5-7"/><path d="M17 6h3v3"/>',
   plug: '<path d="M9 3v5m6-5v5M7 8h10v4a5 5 0 0 1-10 0V8Zm5 9v4"/>',
-  wallet: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 9h18m-5 5h2"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   chevron: '<path d="m9 5 7 7-7 7"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
@@ -67,7 +64,6 @@ const iconPaths = {
 const navEmblems = {
   staffing: '<path d="M2 5h20v17H2z"/><path class="ink-cut" d="M4 10h16v10H4z"/><path class="ink-accent" d="M6 2h3v5H6zm9 0h3v5h-3zM7 12h4v3H7zm6 0h4v3h-4z"/>',
   automations: '<path d="M14 1 3 14h8l-1 9L22 9h-9z"/>',
-  home: '<path d="M2 21V3h20v18z"/><path class="ink-cut" d="M5 6h14v9H5z"/><path class="ink-accent" d="M6 13 9 8l3 3 5-4 2 6z"/><path class="ink-cut" d="M5 17h6v1H5z"/>',
   dashboard: '<path d="M2 3h2v17h18v2H2zM7 13h3v5H7zm5-4h3v9h-3z"/><path class="ink-accent" d="M17 5h4v13h-4z"/>',
   finance: '<path d="M2 5h19v4H2zm0 5h20v11H2z"/><path class="ink-accent" d="M14 12h9v7h-9z"/><circle class="ink-cut" cx="17" cy="15.5" r="1.2"/>',
   companies: '<path d="m2 7 12-5v19H2z"/><path class="ink-accent" d="m16 8 6 3v10h-6z"/><path class="ink-cut" d="M5 9h2v3H5zm5-2h2v3h-2zm-5 7h2v3H5zm5-2h2v3h-2zm-2 6h3v3H8zm10-5h2v3h-2z"/>',
@@ -97,7 +93,7 @@ function icon(name, size = 20) {
 const money = amount => Number(amount || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-let page = Object.keys(pageAnchors).find(key => pageAnchors[key] === location.hash) || 'home';
+let page = Object.keys(pageAnchors).find(key => pageAnchors[key] === location.hash) || 'dashboard';
 let data, editing, search = '', pageContextId;
 const directoryPageSize = 50;
 let directoryPage = 1, directoryFilter = '', directory;
@@ -854,60 +850,6 @@ function renderRows() {
         filtered ? 'Ajuste o filtro ou tente outra busca.' : 'Cadastre o primeiro registro para começar.', filtered ? '' : page)) +
     directoryPager(start, end, rows.length) + '</article>';
 }
-function drawHome() {
-  const negotiation = data.deals.filter(row => stageLabel(row.stage) === 'Em negociação');
-  const negotiationValue = negotiation.reduce((sum, row) => sum + Number(row.amount || 0), 0);
-  const metrics = [
-    ['building', 'Empresas', data.companies.length, 'na base'],
-    ['users', 'Contatos', data.contacts.length, 'na base'],
-    ['chart', 'Negócios', data.deals.length, 'no funil'],
-    ['wallet', 'Valor em negociação', money(negotiationValue), 'Etapa: Em negociação']
-  ];
-  const isDeals = boardView === 'deals';
-  const entity = { contacts: 'contato', companies: 'empresa', deals: 'negócio' }[boardView];
-  const stages = isDeals ? data.stages.map(stageLabel) : portfolioColumns;
-  const totals = new Map(stages.map(stage => [stage, 0]));
-  for (const row of data[boardView]) {
-    const stage = isDeals ? stageLabel(row.stage) : portfolioColumns[directory.portfolio[boardView].get(row.id) ?? 0];
-    if (totals.has(stage)) totals.set(stage, totals.get(stage) + 1);
-  }
-  const largestStage = Math.max(1, ...totals.values());
-  const bars = stages.map(stage => {
-    const amount = totals.get(stage);
-    const tone = stageTone(data.stages.find(key => stageLabel(key) === stage) || stage);
-    const width = Math.round(amount / largestStage * 100);
-    return '<div class="pipeline-row"><span class="pipeline-label">' +
-      '<span class="stage-dot ' + tone + '"></span>' + esc(stage) +
-      '</span><div class="pipeline-track" aria-hidden="true"><span class="pipeline-fill ' +
-      tone + '" style="width:' + width + '%"></span></div>' +
-      '<strong class="pipeline-number" aria-label="' + amount + ' ' + entity + (amount === 1 ? '' : 's') + '">' +
-      amount + '</strong></div>';
-  }).join('');
-  const recent = data.deals.slice(0, 4);
-  const companies = data.companies.slice(0, 4);
-  $('#content').innerHTML =
-    '<section class="metrics" aria-label="Indicadores do CRM">' +
-    metrics.map(([glyph, label, number, detail], index) =>
-      '<article class="metric-card metric-' + index + '"><div class="metric-top"><span class="metric-label">' +
-      label + '</span><span class="metric-icon">' + icon(glyph, 21) + '</span></div>' +
-      '<strong class="metric-number">' + number + '</strong><span class="metric-detail">' +
-      detail + '</span></article>').join('') +
-    '</section><div class="dashboard-grid"><article class="dashboard-card pipeline-panel">' +
-    sectionHeading('', (isDeals ? 'Negócios' : pages[boardView]) + ' por etapa', 'deals', 'Abrir funil', true) + boardControls() +
-    '<div class="pipeline-bars">' + bars + '</div><div class="panel-footnote">' +
-    '<span class="footnote-dot"></span>' + data[boardView].length + ' ' + entity + (data[boardView].length === 1 ? '' : 's') +
-    '</div></article><article class="dashboard-card recent-panel">' +
-    sectionHeading('', 'Negócios recentes', 'deals', 'Ver todos') +
-    '<div class="recent-list">' +
-    (recent.map(row => recordButton(row, 'deals', 'recent')).join('') ||
-      emptyState('Nenhum negócio ainda', 'Crie uma oportunidade para acompanhar seu funil.', 'deals')) +
-    '</div></article></div><article class="dashboard-card companies-panel">' +
-    sectionHeading('', 'Empresas cadastradas', 'companies', 'Ver empresas') +
-    '<div class="company-list">' +
-    (companies.map(row => recordButton(row, 'companies', 'company')).join('') ||
-      emptyState('Nenhuma empresa cadastrada', 'Adicione empresas para construir sua base.', 'companies')) +
-    '</div></article>';
-}
 function draw() {
   $('#main-nav').innerHTML = navigationGroups.map(group =>
     '<div class="nav-group" role="group" aria-label="' + group.title + '">' +
@@ -916,18 +858,12 @@ function draw() {
       (page === key ? 'page' : 'false') + '"><span class="nav-icon">' + navIcon(key) +
       '</span><span>' + pages[key] + '</span></button>').join('') + '</div>').join('');
   const title = $('#page-title') || $('.heading h1');
-  title.textContent = page === 'dashboard' ? 'Visão geral' : page === 'finance' ? 'Dashboard Financeiro' : pages[page];
+  title.textContent = page === 'finance' ? 'Dashboard Financeiro' : pages[page];
   $('.workspace-main').dataset.page = page;
   const breadcrumb = $('#breadcrumb');
   if (breadcrumb) breadcrumb.textContent = pages[page];
   $('#workspace-area').textContent = navigationGroups.find(group => group.pages.includes(page)).title;
-  const eyebrow = $('#eyebrow');
-  if (eyebrow) eyebrow.textContent = page === 'home' ?
-    new Intl.DateTimeFormat('pt-BR', {
-      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
-    }).format(new Date()) : '';
   $('#subtitle').textContent = ({
-    home: 'Acompanhe o funil e os negócios mais recentes.',
     dashboard: 'Seu comercial, em um só lugar.',
     finance: 'Acompanhe o saldo, os recebimentos, os pagamentos e o resultado dos eventos.',
     companies: 'Organize as empresas com quem você se relaciona.',
@@ -953,14 +889,13 @@ function draw() {
     (page === 'companies' ? 'Nova empresa' : page === 'contacts' ? 'Novo contato' :
       page === 'dashboard' ? 'Novo negócio' : 'Nova oportunidade') +
     '</span>';
-  $('#create').hidden = !['home', 'dashboard', 'companies', 'contacts', 'deals'].includes(page);
+  $('#create').hidden = !['dashboard', 'companies', 'contacts', 'deals'].includes(page);
   const periodHost = $('#dashboard-period');
   periodHost.hidden = page !== 'dashboard';
   if (periodHost.hidden) periodHost.replaceChildren();
   $('.heading-actions').hidden = periodHost.hidden && $('#create').hidden;
   $('#alert').textContent = '';
-  $('#content').className = page === 'home' ? 'dashboard-view' :
-    page === 'integrations' ? 'integrations-view' : 'records-view';
+  $('#content').className = page === 'integrations' ? 'integrations-view' : 'records-view';
   document.title = pages[page] + ' | CRM Apito de Mestre';
   if (page === 'leadOrigins') {
     LeadOrigins.mount($('#content'), {apiFetch});
@@ -1012,7 +947,6 @@ function draw() {
     return;
   }
   if (page === 'integrations') { drawIntegrations(); return; }
-  if (page === 'home') { drawHome(); return; }
   $('#content').innerHTML = '<div class="records-toolbar"><label class="search-box">' +
     icon('search', 19) + '<span class="sr-only">Buscar ' + pages[page].toLowerCase() +
     '</span><input id="search" type="search" placeholder="Buscar ' +
@@ -1521,7 +1455,7 @@ $('#main-nav').onclick = event => {
     $('#page-title').focus({preventScroll: true});
   }
 };
-$('#create').onclick = () => { if (data) form(['home','dashboard'].includes(page) ? 'deals' : page); };
+$('#create').onclick = () => { if (data) form(page === 'dashboard' ? 'deals' : page); };
 const movesInProgress = new Set();
 let gesture = null;
 function endGesture() {
