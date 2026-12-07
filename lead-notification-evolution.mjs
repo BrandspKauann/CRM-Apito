@@ -60,14 +60,12 @@ export function createLeadNotificationTransport({instanceToken, groupId, fetchIm
       const status = await readJson(await request('/instance/connectionState/' + instance), maximumStatusBytes);
       if (status?.instance?.state !== 'open' ||
         (status.instance.instanceName && status.instance.instanceName !== instance)) return false;
-      const groups = await readJson(
-        await request('/group/fetchAllGroups/' + instance + '?getParticipants=false'), maximumGroupBytes
+      const group = await readJson(
+        await request('/group/findGroupInfos/' + instance + '?groupJid=' + encodeURIComponent(groupId)),
+        maximumGroupBytes
       );
-      if (!Array.isArray(groups)) return false;
-      const matchingGroups = groups.filter(group =>
-        typeof group?.subject === 'string' && group.subject.normalize('NFC') === expectedGroupName
-      );
-      return matchingGroups.length === 1 && matchingGroups[0].id === groupId;
+      return group?.id === groupId &&
+        typeof group.subject === 'string' && group.subject.normalize('NFC') === expectedGroupName;
     } catch {
       return false;
     }

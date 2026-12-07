@@ -8,12 +8,12 @@ const instanceToken = 'token-ficticio-de-teste';
 const groupId = '120363000000000001@g.us';
 const otherId = '120363000000000002@g.us';
 const statePath = '/instance/connectionState/' + instance;
-const groupPath = '/group/fetchAllGroups/' + instance + '?getParticipants=false';
+const groupPath = '/group/findGroupInfos/' + instance + '?groupJid=120363000000000001%40g.us';
 const sendPath = '/message/sendText/' + instance;
 const matchingGroup = {subject: 'Central Suporte - Apito', id: groupId};
 const receipt = {key: {remoteJid: groupId, id: 'TEST123', fromMe: true}, status: 'PENDING'};
 
-function setup({state = 'open', groups = [matchingGroup], onSend = () => Response.json(receipt, {status: 201})} = {}) {
+function setup({state = 'open', group = matchingGroup, onSend = () => Response.json(receipt, {status: 201})} = {}) {
   const calls = [];
   const transport = createLeadNotificationTransport({
     instanceToken,
@@ -27,7 +27,7 @@ function setup({state = 'open', groups = [matchingGroup], onSend = () => Respons
       if (route === statePath) {
         return Response.json({instance: {state, instanceName: instance}});
       }
-      if (route === groupPath) return Response.json(groups);
+      if (route === groupPath) return Response.json(group);
       assert.equal(route, sendPath);
       return onSend();
     },
@@ -50,10 +50,10 @@ test('valida a instância e encaminha apenas ao grupo fixado, com recibo do prov
 test('adianta a validação de conexão e não envia se JID ou título do grupo divergirem', async () => {
   for (const config of [
     {state: 'close'},
-    {groups: []},
-    {groups: [{...matchingGroup, id: otherId}]},
-    {groups: [{...matchingGroup, subject: 'Nome novo'}]},
-    {groups: [matchingGroup, {...matchingGroup, id: otherId}]},
+    {group: null},
+    {group: {...matchingGroup, id: otherId}},
+    {group: {...matchingGroup, subject: 'Nome novo'}},
+    {group: [matchingGroup]},
   ]) {
     const {transport, calls} = setup(config);
     assert.deepEqual(await transport.send('Aviso de teste local'), {state: 'deferred'});
