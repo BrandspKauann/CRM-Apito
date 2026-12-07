@@ -21,7 +21,6 @@ window.ApitoOperations = (() => {
     inventory:'Estoque', partners:'Parceiros e fornecedores', catalog:'Produtos e serviços'
   };
   const resourceLabels = {
-    venues:{one:'local',many:'Locais de eventos',add:'Novo local',import:true,search:'Nome, cidade, UF ou endereço'},
     inventory:{one:'item',many:'Itens em estoque',add:'Novo item',import:true,search:'Nome, código ou categoria'},
     partners:{one:'parceiro ou fornecedor',many:'Parceiros e fornecedores',add:'Novo parceiro ou fornecedor',search:'Nome, categoria ou cidade'},
     catalog:{one:'produto ou serviço',many:'Produtos e serviços',add:'Novo produto ou serviço',import:true,search:'Nome ou categoria'}
@@ -44,6 +43,25 @@ window.ApitoOperations = (() => {
     node.addEventListener('click',onClick);
     return node;
   }
+  const venueIconPaths = {
+    search:'<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
+    location:'<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+    plus:'<path d="M12 5v14M5 12h14"/>'
+  };
+  function venueIcon(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('class','ops-venue-icon');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('fill','none');
+    svg.setAttribute('stroke','currentColor');
+    svg.setAttribute('stroke-width','1.7');
+    svg.setAttribute('stroke-linecap','round');
+    svg.setAttribute('stroke-linejoin','round');
+    svg.innerHTML = venueIconPaths[name];
+    return svg;
+  }
+
   function pill(text,tone = '') {
     const node = el('span',text,'ops-pill');
     if (tone) node.dataset.tone = tone;
@@ -105,7 +123,7 @@ window.ApitoOperations = (() => {
     const contactById=directory?.contacts || new Map(contacts.map(row=>[Number(row.id),row]));
     const dealById=new Map(deals.map(row=>[Number(row.id),row]));
     let active = Object.hasOwn(navigation,requested) ? requested : 'events';
-    let records, selected, editing, saving=false, filter='', search='', stockHistory, proposal=false;
+    let records, selected, selectedVenue, editing, saving=false, filter='', search='', stockHistory, proposal=false;
     const tabButtons = new Map(Object.entries(navigation).map(([key,label]) => [key,button(label,()=>switchView(key))]));
     tabs.append(...tabButtons.values());
     indicateView();
@@ -312,12 +330,13 @@ window.ApitoOperations = (() => {
       content.querySelector('.ops-toolbar button, .ops-event-title button')?.focus();
     }
     function resourceFields(key,row) {
-      if (key==='venues') return [nameField,
+      if (key==='venues') return [{...nameField,maxLength:180},
         fieldSpec('address','Endereço','text',{wide:true,maxLength:300}),
-        fieldSpec('city','Cidade','text',{maxLength:100}),
-        fieldSpec('state','UF','select',{options:states}),
-        fieldSpec('postal_code','CEP','text',{maxLength:15,placeholder:'00000-000'}),
-        fieldSpec('capacity','Capacidade','number',{step:1,min:1}),notesField];
+        fieldSpec('city','Cidade','text',{maxLength:140}),
+        fieldSpec('state','UF','select',{options:row?.state && !states.some(([value])=>value===row.state)
+          ? [...states,[row.state,row.state]] : states}),
+        fieldSpec('postal_code','CEP','text',{maxLength:24,placeholder:'00000-000'}),
+        fieldSpec('capacity','Capacidade','number',{step:1,min:1,max:2147483647}),{...notesField,maxLength:3000}];
       if (key==='partners') return [nameField,categoryField,
         fieldSpec('company_id','Empresa da base','lookup',{rows:companies}),
         fieldSpec('city','Cidade','text',{maxLength:100}),
@@ -335,6 +354,231 @@ window.ApitoOperations = (() => {
         fieldSpec('description','Descrição','textarea',{wide:true,maxLength:2000})];
     }
 
+
+    function venueMatches(row, term, state) {
+      return (!state || row.state===state) && (!term ||
+        [row.name,row.address,row.city,row.state,row.postal_code].some(value=>normalize(value).includes(term)) ||
+        (/^[\d-]+$/.test(term) && String(row.postal_code ?? '').replace(/\D/g,'').includes(term.replace(/-/g,''))));
+    }
+
+    function venueAddress(row) {
+      const city = [row.city,row.state].filter(Boolean).join(' / ');
+      return [row.address,city,row.postal_code ? 'CEP '+row.postal_code : ''].filter(Boolean);
+    }
+
+    function venueDialog(title,kind) {
+      const dialog = el('dialog',null,'ops-venue-dialog ops-venue-'+kind+'-dialog');
+      const heading = el('header',null,'ops-venue-dialog-heading');
+      const label = el('h2',title);
+      label.id='ops-venue-'+kind+'-title';
+      dialog.setAttribute('aria-labelledby',label.id);
+      const close = () => { if (!saving) dialog.close(); };
+      const closeButton = button('×',close);
+      closeButton.classList.add('ops-venue-close');
+      closeButton.setAttribute('aria-label','Fechar janela');
+      heading.append(label,closeButton);
+      dialog.addEventListener('cancel',event=>{if (saving) event.preventDefault();});
+      dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+      return {dialog,heading,close};
+    }
+
+    async function saveVenueDialog(dialog, status, write) {
+      if (saving) return false;
+      status.textContent = 'Salvando…';
+      const controls = [...dialog.querySelectorAll('input,select,textarea,button')].filter(control=>!control.disabled);
+      controls.forEach(control=>control.disabled=true);
+      const saved = await write();
+      if (saved) content.querySelector('.ops-venue-option[aria-pressed="true"]')?.focus({preventScroll:true});
+      else if (dialog.open) {
+        status.textContent = notice.textContent;
+        setNotice();
+        controls.forEach(control=>control.disabled=false);
+        dialog.querySelector('button[type="submit"]:enabled')?.focus();
+      }
+      return saved;
+    }
+
+    function openVenueEditor(row) {
+      if (saving) return;
+      setNotice();
+      const {dialog,heading,close} = venueDialog(row ? 'Editar local' : 'Criar local','editor');
+      const status = el('p',null,'ops-venue-error ops-wide');
+      status.setAttribute('role','status');
+      const edit = editor(null,resourceFields('venues',row),row,'Salvar local',payload=>
+        saveVenueDialog(dialog,status,()=>mutate('/venues'+(row?'/'+row.id:''),row?'PUT':'POST',payload,
+          row ? 'Local atualizado.' : 'Local cadastrado.', value => {
+            selectedVenue = value.id;
+            if (!venueMatches(payload,normalize(search),filter)) search=filter='';
+            dialog.close();
+          })),close);
+      const form = edit.panel.querySelector('form');
+      form.insertBefore(status,form.lastElementChild);
+      edit.panel.prepend(heading);
+      dialog.append(edit.panel);
+      root.append(dialog);
+      dialog.showModal();
+      edit.values.name.input.focus();
+    }
+
+    function openVenueLink(row) {
+      if (saving) return;
+      setNotice();
+      const {dialog,heading,close} = venueDialog('Vincular local ao evento','link');
+      const panel = card();
+      panel.classList.add('ops-editor');
+      const form = el('form',null,'ops-venue-link-form');
+      const split = el('div',null,'ops-venue-split');
+      const choices = el('section',null,'ops-venue-link-fields');
+      const details = el('section',null,'ops-venue-details');
+      details.setAttribute('aria-label','Detalhes do local');
+      renderVenueDetails(details,row,()=>{
+        dialog.close();
+        openVenueEditor(row);
+      });
+      const activeEvents = records.events.filter(event=>['draft','quoted','confirmed'].includes(event.status));
+      const eventPicker = buildField(fieldSpec('venue_event','Evento ativo','select',{
+        options:activeEvents.map(event=>[event.id,[event.name,event.starts_at && dateTime.format(new Date(event.starts_at))]
+          .filter(Boolean).join(' · ')]),
+        placeholder:'Selecione um evento ativo',numeric:true,required:true
+      }));
+      const eventStatus = el('p',activeEvents.length ? '' : 'Nenhum evento ativo disponível.','ops-venue-link-status');
+      eventStatus.setAttribute('role','status');
+      const status = el('p',null,'ops-venue-error');
+      status.setAttribute('role','status');
+      const submit = el('button','Vincular ao evento','ops-button ops-primary');
+      submit.type='submit';
+      const actions = el('div',null,'ops-form-actions');
+      actions.append(button('Cancelar',close),submit);
+      choices.append(eventPicker.field,eventStatus);
+      split.append(choices,details);
+      form.append(split,status,actions);
+      panel.append(heading,form);
+      dialog.append(panel);
+
+      function currentEvent() {
+        return activeEvents.find(event=>same(event.id,eventPicker.input.value));
+      }
+      function describeEvent() {
+        const event = currentEvent();
+        const linked = same(event?.venue_id,row.id);
+        submit.disabled = !event || linked;
+        if (!event) {
+          eventStatus.textContent = activeEvents.length ? '' : 'Nenhum evento ativo disponível.';
+        } else if (linked) {
+          eventStatus.textContent = 'Este local já está vinculado ao evento.';
+        } else if (event.venue_id) {
+          const previous = nameOf(records.venues,event.venue_id) || 'Local cadastrado';
+          eventStatus.textContent = 'Local atual: '+previous+'. Este vínculo vai substituí-lo.';
+        } else {
+          eventStatus.textContent = 'O evento está sem local definido.';
+        }
+      }
+      eventPicker.input.disabled = !activeEvents.length;
+      eventPicker.input.addEventListener('change',describeEvent);
+      form.addEventListener('submit',event=>{
+        event.preventDefault();
+        const item = currentEvent();
+        if (!item || same(item.venue_id,row.id)) return;
+        void saveVenueDialog(dialog,status,()=>mutate('/events/'+item.id+'/venue','PATCH',
+          {venue_id:row.id,previous_venue_id:item.venue_id ?? null},
+          'Local vinculado a '+item.name+'.',()=>dialog.close()));
+      });
+      describeEvent();
+      root.append(dialog);
+      dialog.showModal();
+      (eventPicker.input.disabled ? heading.querySelector('button') : eventPicker.input).focus();
+    }
+
+    function renderVenueDetails(panel, row, edit = ()=>openVenueEditor(row)) {
+      panel.replaceChildren();
+      if (!row) {
+        panel.append(el('p','Selecione um local para ver os detalhes.','ops-empty'));
+        return;
+      }
+      const title = el('div',null,'ops-venue-detail-heading');
+      title.append(el('h3',row.name));
+      if (row.source_id) title.append(pill('MeEventos'));
+      const address = el('div',null,'ops-venue-address');
+      address.append(venueIcon('location'));
+      const lines = el('div');
+      for (const line of venueAddress(row)) lines.append(el('p',line));
+      if (!lines.childElementCount) lines.append(el('p','Endereço não informado.'));
+      address.append(lines);
+      const properties = detailList([
+        ['Capacidade',row.capacity ? number.format(row.capacity)+' pessoas' : 'Não informada'],
+        ['Observações',row.notes || 'Sem observações']
+      ]);
+      panel.append(title,address,properties,button('Editar local',edit));
+    }
+
+    function renderVenues() {
+      const section = card(directList ? null : navigation.venues);
+      section.classList.add('ops-venues');
+      section.setAttribute('aria-label','Cadastro de locais');
+      const filters = el('div',null,'ops-filters ops-venue-filters');
+      const query = buildField(fieldSpec('filter_query','Buscar','search',{placeholder:'Buscar por nome ou endereço'}),search);
+      const searchBox = el('div',null,'ops-venue-search');
+      searchBox.append(venueIcon('search'),query.input);
+      query.field.append(searchBox);
+      const availableStates = Array.from(new Set(records.venues.map(row=>row.state).filter(Boolean))).sort();
+      const uf = buildField(fieldSpec('group_filter','UF','select',{
+        options:availableStates.map(value=>[value,value]),placeholder:'Todas as UFs'
+      }),filter);
+      filters.append(query.field,uf.field);
+      const split = el('div',null,'ops-venue-split');
+      const results = el('section',null,'ops-venue-results');
+      results.setAttribute('aria-label','Locais cadastrados');
+      const count = el('p',null,'ops-count');
+      count.setAttribute('aria-live','polite');
+      const list = el('div',null,'ops-venue-list');
+      list.setAttribute('role','group');
+      list.setAttribute('aria-label','Selecionar local para ver detalhes');
+      const details = el('section',null,'ops-venue-details');
+      details.setAttribute('aria-label','Detalhes do local');
+      results.append(count,list);
+      split.append(results,details);
+      const footer = el('div',null,'ops-venue-footer');
+      const create = button('Criar local',()=>openVenueEditor(),true);
+      create.prepend(venueIcon('plus'));
+      footer.append(button('Importar do MeEventos',()=>mutate('/import/venues','POST',{},value=>value.inserted
+        ? number.format(value.inserted)+' registrados nesta importação.'
+        : 'Os registros disponíveis já constam neste cadastro.')),create);
+      section.append(filters,split,footer);
+
+      function fill() {
+        const term = normalize(search);
+        const venues = records.venues.filter(row=>venueMatches(row,term,filter));
+        const chosen = venues.find(row=>same(row.id,selectedVenue)) || venues[0];
+        selectedVenue = chosen?.id;
+        count.textContent = number.format(venues.length)+' '+(venues.length===1?'resultado':'resultados');
+        list.replaceChildren(...venues.map(row=>{
+          const pick = el('button',null,'ops-venue-option');
+          pick.type='button';
+          pick.setAttribute('aria-label',row.name);
+          pick.setAttribute('aria-pressed',String(same(row.id,selectedVenue)));
+          pick.addEventListener('click',()=>{
+            list.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false');
+            pick.setAttribute('aria-pressed','true');
+            selectedVenue=row.id;
+            renderVenueDetails(details,row);
+            openVenueLink(row);
+          });
+          const info = el('span',null,'ops-venue-option-text');
+          info.append(el('strong',row.name),...venueAddress(row).map(line=>el('span',line)));
+          pick.append(el('span',null,'ops-venue-marker'),info);
+          return pick;
+        }));
+        list.scrollTop=0;
+        if (!venues.length) list.append(el('p',term || filter
+          ? 'Nenhum local encontrado para esses filtros.' : 'Nenhum local cadastrado.','ops-empty'));
+        renderVenueDetails(details,chosen);
+      }
+
+      query.input.addEventListener('input',()=>{search=query.input.value;fill();});
+      uf.input.addEventListener('change',()=>{filter=uf.input.value;fill();});
+      fill();
+      content.append(section);
+    }
 
     function renderResource() {
       const key=active;
@@ -366,10 +610,9 @@ window.ApitoOperations = (() => {
 
       const filters=el('div',null,'ops-filters');
       const searchControl=buildField(fieldSpec('filter_query','Buscar','search',{placeholder:labels.search}),search);
-      const field=key==='venues'?'state':'category';
-      const categories=Array.from(new Set(records[key].map(row=>row[field]).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'pt-BR'));
-      const category=buildField(fieldSpec('group_filter',key==='venues'?'UF':'Categoria','select',
-        {options:categories.map(value=>[value,value]),placeholder:key==='venues'?'Todas as UFs':'Todas as categorias'}),filter);
+      const categories=Array.from(new Set(records[key].map(row=>row.category).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+      const category=buildField(fieldSpec('group_filter','Categoria','select',
+        {options:categories.map(value=>[value,value]),placeholder:'Todas as categorias'}),filter);
       filters.append(searchControl.field,category.field);
       const count=el('p',null,'ops-count');
       count.setAttribute('aria-live','polite');
@@ -377,7 +620,7 @@ window.ApitoOperations = (() => {
       section.append(filters,count,list);
       const fill=()=>{
         const term=normalize(search);
-        const rows=records[key].filter(row=>(!filter || row[field]===filter) &&
+        const rows=records[key].filter(row=>(!filter || row.category===filter) &&
           (!term || [row.name,row.city,row.address,row.state,row.code,row.category].some(value=>normalize(value).includes(term))));
         count.textContent=number.format(rows.length)+' '+(rows.length===1?'registro':'registros');
         list.replaceChildren(...rows.map(row=>resourceRow(key,row)));
@@ -401,9 +644,7 @@ window.ApitoOperations = (() => {
       const group=el('div',null,'ops-row-heading');
       group.append(el('h3',row.name),badges);
       main.append(group);
-      const venueCity=[row.city,row.state].filter(Boolean).join(' / ');
       const details={
-        venues:[row.address,venueCity,row.postal_code,row.capacity?number.format(row.capacity)+' pessoas':''],
         inventory:[row.code,row.category,number.format(Number(row.quantity)-Number(row.reserved))+' '+(row.unit || 'un')+' livres',
           number.format(row.reserved)+' reservados',nameOf(records.partners,row.partner_id)],
         partners:[row.category,row.city,row.email,row.phone],
@@ -855,7 +1096,8 @@ window.ApitoOperations = (() => {
         if (event) renderEventDetail(event);
         else if (editing?.type==='event') renderEventEditor(null);
         else renderEventList();
-      } else renderResource();
+      } else if (active==='venues') renderVenues();
+      else renderResource();
     }
     return start();
   }

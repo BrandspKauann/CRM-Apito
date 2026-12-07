@@ -227,6 +227,22 @@ async function loadEvent(query,id) {
   return event;
 }
 
+async function linkEventVenue(query,id,body) {
+  const venueId=identifier(body.venue_id,true);
+  const previousVenueId=body.previous_venue_id===null ? null : identifier(body.previous_venue_id,true);
+  const event=await loadEvent(query,id);
+  if (!['draft','quoted','confirmed'].includes(event.status)) {
+    throw new OperationsError(409,'O evento não está ativo.');
+  }
+  if (event.venue_id!==venueId) {
+    if (event.venue_id!==previousVenueId) {
+      throw new OperationsError(409,'O local deste evento foi alterado. Atualize a página e tente novamente.');
+    }
+    await update(query,entities.events.table,id,{venue_id:venueId});
+  }
+  return {id,venue_id:venueId};
+}
+
 async function saveEvent(query,id,values) {
   if (id) {
     await loadEvent(query,id);
@@ -426,6 +442,16 @@ export async function handleOperations(req,res,{query,transaction,readMeEventos}
     if (path==='/api/operations') {
       if (method!=='GET') throw new OperationsError(405,'Método inválido.');
       reply(res,200,await overview(query));
+      return true;
+    }
+
+    const venueLink=/^\/api\/operations\/events\/(\d+)\/venue$/.exec(path);
+    if (venueLink) {
+      if (method!=='PATCH') throw new OperationsError(405,'Método inválido.');
+      if (!allowWrite(req)) throw new OperationsError(403,'Origem ou formato inválido.');
+      const id=identifier(venueLink[1],true),body=await bodyOf(req);
+      const linked=await transaction(client=>linkEventVenue(client.query.bind(client),id,body));
+      reply(res,200,linked);
       return true;
     }
 
