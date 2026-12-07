@@ -1,0 +1,22 @@
+services:
+  task-notifications:
+    build:
+      context: ../..
+      dockerfile: deploy/automation-flows/Dockerfile
+    command: ["node", "deploy/automation-flows/task-notifications-worker.mjs"]
+    secrets:
+      - database_url
+      - task_web_push
+    networks:
+      - backend
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    stop_grace_period: 40s
+
+secrets:
+  task_web_push:
+    file: ${CRM_TASK_PUSH_SECRET_FILE:?Configure o arquivo privado das chaves Web Push}

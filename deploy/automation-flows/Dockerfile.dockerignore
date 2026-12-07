@@ -7,9 +7,12 @@
 !whatsapp-outbox.mjs
 !website-lead-notifications.mjs
 !lead-notification-evolution.mjs
+!task-push-delivery.mjs
+!task-push-target.mjs
 !deploy/
 !deploy/automation-flows/
 !deploy/automation-flows/package.json
 !deploy/automation-flows/package-lock.json
 !deploy/automation-flows/worker.mjs
 !deploy/automation-flows/lead-notifications-worker.mjs
+!deploy/automation-flows/task-notifications-worker.mjs

@@ -56,7 +56,7 @@ window.CommercialWorkspace = (() => {
     }
   }
 
-  function mount(host,{view,apiFetch,data,form,changePage,refresh}) {
+  function mount(host,{view,apiFetch,data,form,changePage,refresh,taskId}) {
     const version = Symbol(view);
     active.set(host,version);
     host.innerHTML = '<div class="cw-workspace"><p class="cw-message" role="status">Carregando…</p><div data-cw-toolbar></div><div data-cw-editor></div><div data-cw-body></div></div>';
@@ -181,7 +181,7 @@ window.CommercialWorkspace = (() => {
       const next = state==='pending' ? data.deals.filter(row=>row.follow_up_on && !['Perdido','Ganho','Clientes','Finalizado sem desfecho'].includes(row.stage))
         .sort((a,b)=>a.follow_up_on.localeCompare(b.follow_up_on)).slice(0,30) : [];
       const tasks = [...records.items].sort((a,b)=>a.due_on.localeCompare(b.due_on) || b.id-a.id).map(row=>{
-        const subtitle = [taskKinds[row.kind],row.responsible,day(row.due_on),row.deal_name,row.contact_name,row.company_name].filter(Boolean).join(' · ');
+        const subtitle = [taskKinds[row.kind],row.responsible,day(row.due_on),row.reminder_time?.slice(0,5),row.deal_name,row.contact_name,row.company_name].filter(Boolean).join(' · ');
         return '<article class="cw-row"><div class="cw-row-copy"><h3>'+esc(row.title)+'</h3><p>'+esc(subtitle)+'</p>'+
           (row.notes ? '<p class="cw-notes">'+esc(row.notes)+'</p>' : '')+'</div><div class="cw-actions">'+
           button('Editar','edit-task',row.id)+button(row.completed_at ? 'Reabrir' : 'Concluir','toggle-task',row.id)+'</div></article>';
@@ -196,14 +196,27 @@ window.CommercialWorkspace = (() => {
       const markup = '<h2>'+(row.id ? 'Editar tarefa' : 'Nova tarefa')+'</h2><form class="cw-form">'+
         '<div class="cw-grid">'+field('Título','<input name="title" required maxlength="200" value="'+esc(row.title)+'">')+
         field('Tipo','<select name="kind">'+Object.entries(taskKinds).map(([key,value])=>option(key,value,row.kind)).join('')+'</select>')+
-        field('Responsável','<input name="responsible" required maxlength="140" value="'+esc(row.responsible)+'">')+
-        field('Prazo','<input name="due_on" type="date" required value="'+esc(row.due_on)+'">')+'</div>'+
+        field('Prazo','<input name="due_on" type="date" required value="'+esc(row.due_on)+'">')+
+        TaskReminders.taskFields()+'</div>'+
         '<div class="cw-grid">'+picker('deals','deal_id',row.deal_id)+picker('contacts','contact_id',row.contact_id)+picker('companies','company_id',row.company_id)+'</div>'+
         field('Observações','<textarea name="notes" maxlength="2000">'+esc(row.notes)+'</textarea>')+editorFoot()+'</form>';
       setEditor(markup,async body=>{
         await call('/tasks'+(row.id ? '/'+row.id : ''),row.id ? 'PATCH' : 'POST',body);
         editor.replaceChildren(); await load(); note('Tarefa salva.');
+        void TaskReminders.refresh();
       });
+      TaskReminders.mountTaskFields(editor, {apiFetch, row});
+    }
+    async function openInitialTask() {
+      await load();
+      if (!taskId || view !== 'commercialTasks' || !current()) return;
+      const task = records.items.find(item => item.id === taskId) || await call('/tasks/'+taskId);
+      if (!current()) return;
+      if (task.completed_at) {
+        state = 'completed';
+        await load();
+      }
+      if (current()) editTask(task);
     }
 
     function drawInbox() {
@@ -348,7 +361,7 @@ window.CommercialWorkspace = (() => {
         if (action==='metric-stage') {stage=stage===value ? '' : value;limit=24;loadFilters();draw();}
         if (action==='more') {if (view==='commercialPipelines') {limit+=24;draw();} else await load(true);}
         if (action==='list-state' && state!==value && !loading) {state=value;editor.replaceChildren();await load();}
-        if (action==='toggle-task' && row) {await call('/tasks/'+value,'PATCH',{completed:!row.completed_at});await load();note(row.completed_at?'Tarefa reaberta.':'Tarefa concluída.');}
+        if (action==='toggle-task' && row) {await call('/tasks/'+value,'PATCH',{completed:!row.completed_at});await load();note(row.completed_at?'Tarefa reaberta.':'Tarefa concluída.');void TaskReminders.refresh();}
         if (action==='new-lead') createLead();
         if (action==='convert-lead' && row) convertLead(row);
         if (action==='lead-contact' && row) form('contacts',undefined,[],{name:row.contact_name,email:row.email,phone:row.phone});
@@ -369,7 +382,7 @@ window.CommercialWorkspace = (() => {
       };
       run(handle,control);
     };
-    run(load);
+    run(openInitialTask);
   }
 
   function attachProfile(group,{table,record,apiFetch,onActivity}) {

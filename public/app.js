@@ -36,8 +36,12 @@ const operationViews = {
 const pageAnchors = {
   dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
   partnerList: '#parceiros', casting: '#casting', staffing: '#escalas', whatsapp: '#whatsapp', automations: '#automacoes',
-  segments: '#segmentacao-de-contatos', nfse: '#notas-fiscais', deals: '#negocios'
+  segments: '#segmentacao-de-contatos', nfse: '#notas-fiscais', deals: '#negocios', commercialTasks: '#tarefas'
 };
+function taskFromHash() {
+  const id = Number(location.hash.match(/^#tarefas\/([1-9]\d*)$/)?.[1]);
+  return Number.isSafeInteger(id) ? id : undefined;
+}
 const singular = { companies: 'empresa', contacts: 'contato', deals: 'oportunidade' };
 const labels = {
   name: 'Nome', city: 'Cidade', email: 'E-mail', phone: 'Telefone',
@@ -103,8 +107,9 @@ function icon(name, size = 20) {
 const money = amount => Number(amount || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-let page = Object.keys(pageAnchors).find(key => pageAnchors[key] === location.hash) || 'dashboard';
-let data, editing, search = '', pageContextId;
+let pageContextId = taskFromHash();
+let page = pageContextId ? 'commercialTasks' : Object.keys(pageAnchors).find(key => pageAnchors[key] === location.hash) || 'dashboard';
+let data, editing, search = '';
 const directoryPageSize = 50;
 let directoryPage = 1, directoryFilter = '', directory;
 
@@ -491,6 +496,7 @@ function showAuthForm(step) {
 }
 
 function showLogin(message = '') {
+  TaskReminders.stop();
   KommoImport.endSession();
   data = undefined;
   directory = undefined;
@@ -520,6 +526,10 @@ async function enterCrm(username, name) {
   $('#login-screen').hidden = true;
   $('.frame').hidden = false;
   await refresh();
+  TaskReminders.start({username, apiFetch,
+    openTask: id => changePage('commercialTasks', id),
+    openTasks: () => changePage('commercialTasks')
+  });
 }
 async function start() {
   try {
@@ -730,7 +740,6 @@ $('.account-menu').addEventListener('keydown', event => {
     $('.account-menu summary').focus();
   }
 });
-$('#topbar-tasks').onclick = () => { if (data) changePage('commercialTasks'); };
 
 async function openExecutiveDeal(id) {
   try {
@@ -1083,7 +1092,7 @@ function draw() {
   $('#content').className = page === 'integrations' ? 'integrations-view' : 'records-view';
   const opportunities = page === 'deals' && boardView === 'deals';
   $('#content').classList.toggle('opportunity-view', opportunities);
-  document.title = pages[page] + ' | CRM Apito de Mestre';
+  TaskReminders.setTitle(pages[page] + ' | CRM Apito de Mestre');
   if (page === 'leadOrigins') {
     LeadOrigins.mount($('#content'), {apiFetch});
     return;
@@ -1128,7 +1137,7 @@ function draw() {
     return;
   }
   if (commercialPages.includes(page)) {
-    CommercialWorkspace.mount($('#content'), {view: page, apiFetch, data, form, changePage, refresh});
+    CommercialWorkspace.mount($('#content'), {view: page, apiFetch, data, form, changePage, refresh, taskId:pageContextId});
     return;
   }
   if (page === 'staffing') { EventStaffing.mount($('#content'), data, directory, apiFetch, pageContextId); return; }
@@ -1170,8 +1179,8 @@ function draw() {
 }
 function changePage(next, contextId) {
   if (!Object.hasOwn(pages, next)) return;
-  if (pageAnchors[next] || Object.values(pageAnchors).includes(location.hash)) {
-    const hash = pageAnchors[next] || '';
+  if (pageAnchors[next] || taskFromHash() || Object.values(pageAnchors).includes(location.hash)) {
+    const hash = next === 'commercialTasks' && Number.isSafeInteger(contextId) ? '#tarefas/'+contextId : pageAnchors[next] || '';
     history.replaceState(null, '', location.pathname + location.search + hash);
   }
   page = next;
@@ -1723,7 +1732,7 @@ function form(table, id, trail = [], initial = {}) {
       responsible:$('#account-username').textContent,
       initial:()=>({kind:deal ? 'followup' : 'task', title:deal ? editor.elements.next_action.value : '',
         due_on:deal ? editor.elements.follow_up_on.value : ''}),
-      afterSave:reloadHistory,
+      afterSave:() => { reloadHistory?.(); void TaskReminders.refresh(); },
     });
   }
   const original = new URLSearchParams(new FormData(editor)).toString();
@@ -2164,4 +2173,8 @@ $('#record-editor').onsubmit = async event => {
     updateRecordSave();
   }
 };
+window.addEventListener('hashchange', () => {
+  const taskId = taskFromHash();
+  if (taskId && data) changePage('commercialTasks', taskId);
+});
 start();

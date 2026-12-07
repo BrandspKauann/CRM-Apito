@@ -121,6 +121,9 @@ test('bloqueia alterações de etapa, funil e novas tarefas de oportunidades leg
       INSERT INTO crm.deals VALUES (11,'Sem vínculo','Prospecção',NULL,NULL),(12,'Ligada à empresa','Prospecção',NULL,1);
     `);
     await fixture.exec(await readFile(new URL('../migrations/008_commercial_workspace.sql',import.meta.url),'utf8'));
+    for (const path of ['019_crm_accounts.sql','025_task_reminders.sql']) {
+      await fixture.exec(await readFile(new URL('../migrations/'+path,import.meta.url),'utf8'));
+    }
     const migration = await readFile(new URL('../migrations/024_deal_requires_link.sql',import.meta.url),'utf8');
     await fixture.exec(migration);
     await fixture.exec(migration);

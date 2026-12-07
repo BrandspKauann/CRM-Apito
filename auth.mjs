@@ -100,6 +100,13 @@ export function authenticatedUsername(req) {
   return authenticatedUsers.get(req) ?? legacySessionUser(sessionToken(req));
 }
 
+export function authenticatedSessionDigest(req) {
+  const token = sessionToken(req);
+  return sessionPattern.test(token) ? sha256(token) : null;
+}
+
+export const legacyAccountUsernames = () => [...accounts.keys()];
+
 export function createAuthHandlers({
   store = accountStore,
   sendCode = sendAuthCode,

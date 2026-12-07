@@ -9,7 +9,8 @@ import {resolve} from 'node:path';
 import {query, transaction} from './db.mjs';
 import {loadBrandRegister, provisionalBrandSource} from './brand-register.mjs';
 import {commercialHistorySql, attachCommercialHistory} from './commercial-history.mjs';
-import {handleAuth, requireAuth, authenticatedUsername} from './auth.mjs';
+import {handleAuth, requireAuth, authenticatedUsername, authenticatedSessionDigest, legacyAccountUsernames} from './auth.mjs';
+import {handleTaskReminders} from './task-reminders.mjs';
 import {handleStaffing, handleStaffingInvite} from './staffing.mjs';
 import {handleStaffingCast} from './staffing-cast.mjs';
 import {handleIntegration, readKommoChanges, readKommoIncoming, readMeEventos} from './integrations.mjs';
@@ -64,6 +65,9 @@ const assets = {
   '/staffing-cast.css': ['staffing-cast.css','text/css'],
   '/operations.js': ['operations.js','text/javascript'],
   '/operations.css': ['operations.css','text/css'],
+  '/task-reminders.js': ['task-reminders.js','text/javascript'],
+  '/task-reminders.css': ['task-reminders.css','text/css'],
+  '/task-reminders-sw.js': ['task-reminders-sw.js','text/javascript'],
   '/commercial-workspace.js': ['commercial-workspace.js','text/javascript'],
   '/commercial-workspace.css': ['commercial-workspace.css','text/css'],
   '/integration-icons/kommo.png': ['integration-icons/kommo.png','image/png'],
@@ -155,6 +159,10 @@ export async function handler(req, res) {
     if (await handleWebsiteLeads(req, res, {transaction, readJson, json})) return;
     if (await handleNfseConnector(req, res, {query, transaction, readJson, json})) return;
     if (!await requireAuth(req, res)) return;
+    if (await handleTaskReminders(req, res, {
+      query, json, sameOrigin, readJson, username:authenticatedUsername,
+      sessionDigest:authenticatedSessionDigest, legacyUsers:legacyAccountUsernames(),
+    })) return;
     if (await handleNfse(req, res, {query, transaction, json, sameOrigin, readJson, username:authenticatedUsername})) return;
     if (await handleAutomationFlows(req, res, {
       query, transaction, json, sameOrigin, readJson, username: authenticatedUsername, stages

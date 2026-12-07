@@ -90,8 +90,8 @@ const RecordDialog = (() => {
       '<label>Título da tarefa<input name="title" maxlength="200" required'+separateForm+'></label>'+
       '<label>Tipo<select name="kind"'+separateForm+'><option value="followup">Retorno</option>'+
       '<option value="meeting">Reunião</option><option value="task">Tarefa</option></select></label>'+
-      '<label>Responsável<input name="responsible" maxlength="140" required'+separateForm+'></label>'+
       '<label>Prazo<input type="date" name="due_on" required'+separateForm+'></label>'+
+      TaskReminders.taskFields(editor.id)+
       '<label class="record-full">Observações da tarefa<textarea name="notes" maxlength="2000" rows="2"'+separateForm+'></textarea></label></div>'+
       '<div class="record-task-actions"><button type="button" data-task-cancel>Cancelar tarefa</button>'+
       '<button type="submit"'+separateForm+'>Salvar tarefa</button></div>';
@@ -110,7 +110,7 @@ const RecordDialog = (() => {
       if (!pane.hidden) { close(); return; }
       const prefs = initial();
       editor.reset();
-      editor.elements.responsible.value = responsible;
+      TaskReminders.mountTaskFields(pane, {apiFetch, fallbackUser:responsible});
       editor.elements.kind.value = prefs.kind;
       editor.elements.title.value = prefs.title;
       editor.elements.due_on.value = prefs.due_on;

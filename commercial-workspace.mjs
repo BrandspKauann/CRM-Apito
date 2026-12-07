@@ -1,7 +1,8 @@
-import {authenticatedUsername} from './auth.mjs';
+import {authenticatedUsername, legacyAccountUsernames} from './auth.mjs';
 import {writeDeal} from './automations.mjs';
 import {query, transaction} from './db.mjs';
 import {followUpError} from './follow-up.mjs';
+import {resolveTaskAssignee} from './task-reminders.mjs';
 
 const base = '/api/commercial-workspace';
 const taskKinds = ['followup', 'meeting', 'task'];
@@ -58,7 +59,8 @@ async function readBody(req) {
   return value;
 }
 const record = result => result.rows[0] || fail('Registro não encontrado.',404);
-const publicTask = `t.*,d.name AS deal_name,p.name AS contact_name,c.name AS company_name`;
+const publicTask = `t.*,t.due_on::text AS due_on,left(t.reminder_time::text,5) AS reminder_time,
+  d.name AS deal_name,p.name AS contact_name,c.name AS company_name`;
 const taskJoins = `FROM crm.commercial_tasks t
   LEFT JOIN crm.deals d ON d.id=t.deal_id LEFT JOIN brain.contacts p ON p.id=t.contact_id
   LEFT JOIN brain.companies c ON c.id=t.company_id`;
@@ -117,17 +119,35 @@ async function saveTask(body, taskId, author) {
       THEN coalesce(completed_at,now()) ELSE NULL END WHERE id=$2 RETURNING id,completed_at`,[body.completed,taskId]));
   }
   const title = text(body.title,{name:'título',required:true});
-  const responsible = text(body.responsible,{name:'responsável',max:140,required:true});
+  const explicitAssignee = Object.hasOwn(body,'assignee_username');
+  const explicitTime = Object.hasOwn(body,'reminder_time');
+  const assigneeValue = text(body.assignee_username,{name:'conta do responsável',max:254});
+  const label = text(body.responsible,{name:'responsável',max:140,required:!assigneeValue});
+  const time = text(body.reminder_time,{name:'horário do lembrete',max:5});
+  if (time && !/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)) fail('Informe um horário válido para o lembrete.');
   const notes = text(body.notes,{name:'observações',max:2000});
   if (!taskKinds.includes(body.kind)) fail('Selecione um tipo de tarefa.');
   if (!body.due_on || followUpError({follow_up_on:body.due_on})) fail('Informe um prazo válido.');
   const dealId = id(body.deal_id);
-  const values = [title,body.kind,responsible,body.due_on,notes,dealId,id(body.contact_id),id(body.company_id)];
-  return withLinkedDeal(dealId, async run => record(taskId
-    ? await run(`UPDATE crm.commercial_tasks SET title=$1,kind=$2,responsible=$3,due_on=$4,notes=$5,
-       deal_id=$6,contact_id=$7,company_id=$8 WHERE id=$9 RETURNING id`,[...values,taskId])
-    : await run(`INSERT INTO crm.commercial_tasks (title,kind,responsible,due_on,notes,deal_id,contact_id,company_id,created_by)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,[...values,author])));
+  return withLinkedDeal(dealId, async run => {
+    const assignee = await resolveTaskAssignee(run,legacyAccountUsernames(),explicitAssignee ? assigneeValue : label);
+    if (assigneeValue && !assignee) fail('Selecione uma conta de responsável válida.');
+    if (time && !assignee) fail('Selecione um usuário do CRM para ativar o lembrete.');
+    const values = [title,body.kind,assignee?.name.slice(0,140) || label,body.due_on,notes,
+      dealId,id(body.contact_id),id(body.company_id),assignee?.username ?? null,time || null];
+    return record(taskId
+      ? await run(`UPDATE crm.commercial_tasks SET title=$1,kind=$2,responsible=$3,due_on=$4,notes=$5,
+        deal_id=$6,contact_id=$7,company_id=$8,
+        assignee_username=CASE WHEN NOT $11::boolean AND responsible=$3
+          THEN coalesce(assignee_username,$9) ELSE $9 END,
+        reminder_time=CASE WHEN $12::boolean THEN $10::time
+          WHEN responsible=$3 AND (NOT $11 OR assignee_username IS NOT DISTINCT FROM $9::text)
+          THEN reminder_time ELSE NULL END
+        WHERE id=$13 RETURNING id`,[...values,explicitAssignee,explicitTime,taskId])
+      : await run(`INSERT INTO crm.commercial_tasks
+        (title,kind,responsible,due_on,notes,deal_id,contact_id,company_id,assignee_username,reminder_time,created_by)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,[...values,author]));
+  });
 }
 const importedLead = `SELECT concat(r.account_id,':',r.source_id) AS reference,
   coalesce(nullif(r.payload#>>'{_embedded,leads,0,name}',''),nullif(r.payload#>>'{_embedded,0,leads,0,name}',''),nullif(r.payload->>'source_name',''),'Entrada da Kommo') AS title,

@@ -1,0 +1,79 @@
+.task-reminders { position: relative; flex: none; }
+.task-reminders #task-reminder-count {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  min-width: 17px;
+  min-height: 17px;
+  padding: 1px 4px;
+  border: 1px solid var(--surface);
+  border-radius: 10px;
+  background: var(--accent);
+  color: white;
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 13px;
+}
+#task-reminders-panel {
+  position: absolute;
+  z-index: 30;
+  inset-block-start: calc(100% + 10px);
+  inset-inline-end: 0;
+  width: min(350px, calc(100vw - 78px));
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 30px rgb(33 23 29 / 18%);
+}
+#task-reminders-panel h2 { margin: 0; font-size: 16px; line-height: 1.25; }
+#task-reminder-items { margin: 9px 0; max-height: min(290px, 42dvh); overflow-y: auto; }
+#task-reminder-items p, #task-reminder-status { margin: 10px 0; color: var(--muted); font-size: 13px; }
+#task-reminder-status:empty { display: none; }
+.task-reminder-item {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+  border-radius: 5px;
+  text-align: left;
+}
+.task-reminder-item :is(strong,small) { overflow-wrap: anywhere; }
+.task-reminder-item strong { font-size: 14px; }
+.task-reminder-item small { color: var(--muted); }
+.task-reminder-item:hover, .task-reminder-actions button:hover { background: var(--accent-soft); }
+.task-reminder-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.task-reminder-actions button {
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--accent);
+  font-size: 12px;
+  text-align: start;
+}
+.task-reminder-actions button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); }
+.task-reminder-actions button:disabled { color: var(--muted); opacity: .7; cursor: default; }
+#task-reminder-all { margin-top: 10px; color: var(--accent); font-size: 13px; text-decoration: underline; }
+#task-reminder-toast {
+  position: fixed;
+  z-index: 45;
+  inset: auto 18px 18px auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(350px, calc(100vw - 36px));
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 12px 30px rgb(33 23 29 / 18%);
+}
+#task-reminder-toast[hidden] { display: none; }
+#task-reminder-open { display: grid; flex: 1; gap: 3px; text-align: start; font-size: 14px; min-width: 0; }
+#task-reminder-toast-text { color: var(--muted); overflow-wrap: anywhere; }
+#task-reminder-dismiss { padding: 0 5px; font-size: 20px; line-height: 1; color: var(--muted); }
+.task-reminder-field-help { font-size: 12px; font-weight: 400; color: var(--muted); }
