@@ -186,7 +186,7 @@
 }
 
 #content.opportunity-view .board {
-  grid-auto-columns: minmax(214px, calc((100% - 40px) / 5));
+  grid-auto-columns: max(214px, calc((100% - 40px) / 5));
   align-items: stretch;
   gap: 10px;
   padding: 1px 1px 8px;
@@ -371,7 +371,7 @@
   }
   #pipeline-filters { gap: 0 10px; }
   #pipeline-filters label > span { min-height: 39px; }
-  #content.opportunity-view .board { grid-auto-columns: minmax(245px, 80cqi); }
+  #content.opportunity-view .board { grid-auto-columns: max(245px, 80cqi); }
   #content.opportunity-view .stage-column-title { min-height: 30px; }
 }
 @media (max-width: 480px) {
