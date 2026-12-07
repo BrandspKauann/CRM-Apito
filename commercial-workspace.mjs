@@ -59,7 +59,11 @@ async function readBody(req) {
   return value;
 }
 const record = result => result.rows[0] || fail('Registro não encontrado.',404);
-const publicTask = `t.*,t.due_on::text AS due_on,left(t.reminder_time::text,5) AS reminder_time,
+const taskStatus = `CASE WHEN t.completed_at IS NULL THEN 'pending'
+  WHEN t.not_done_reason IS NOT NULL THEN 'not_done' ELSE 'completed' END`;
+const publicTask = `t.id,t.title,t.kind,t.responsible,t.due_on::text AS due_on,t.notes,
+  t.deal_id,t.contact_id,t.company_id,t.completed_at,t.created_at,t.created_by,t.assignee_username,
+  left(t.reminder_time::text,5) AS reminder_time,t.remind_at,t.not_done_reason,${taskStatus} AS status,
   d.name AS deal_name,p.name AS contact_name,c.name AS company_name`;
 const taskJoins = `FROM crm.commercial_tasks t
   LEFT JOIN crm.deals d ON d.id=t.deal_id LEFT JOIN brain.contacts p ON p.id=t.contact_id
@@ -107,16 +111,77 @@ async function withLinkedDeal(dealId, operation) {
   });
 }
 async function listTasks(url) {
-  const completed = url.searchParams.get('status') === 'completed';
+  const status = url.searchParams.get('status') || 'pending';
+  if (!['pending','completed','not_done'].includes(status)) fail('Selecione uma situação válida.');
   const before = id(url.searchParams.get('before'));
-  const {rows} = await query(`SELECT ${publicTask} ${taskJoins} WHERE (t.completed_at IS NOT NULL)=$1
-    AND ($2::int IS NULL OR t.id<$2) ORDER BY t.id DESC LIMIT 101`,[completed,before]);
+  const {rows} = await query(`SELECT ${publicTask} ${taskJoins} WHERE (${taskStatus})=$1
+    AND ($2::int IS NULL OR t.id<$2) ORDER BY t.id DESC LIMIT 101`,[status,before]);
   return {items:rows.slice(0,100), next:rows.length>100 ? rows[99].id : null};
 }
+const taskColumns = ['overdue','today','scheduled','completed','not_done'];
+const taskColumnPageSize = 24;
+const taskCalendarDay = new Intl.DateTimeFormat('sv-SE',{
+  timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',
+});
+
+async function taskBoard(url) {
+  const date = url.searchParams.get('date') ?? taskCalendarDay.format(new Date());
+  if (!date || followUpError({follow_up_on:date})) fail('Informe uma data de referência válida.');
+  const column = url.searchParams.get('column');
+  const offsetInput = url.searchParams.get('offset') ?? '0';
+  if ((column !== null && !taskColumns.includes(column)) ||
+      !/^(0|[1-9][0-9]{0,8})$/.test(offsetInput) || (!column && offsetInput !== '0')) {
+    fail('Confira a coluna e a página.');
+  }
+  const offset = Number(offsetInput);
+  const {rows} = await query(`
+    WITH classified AS (
+      SELECT t.id, t.due_on, t.reminder_time, t.completed_at,
+        CASE WHEN t.completed_at IS NOT NULL THEN
+          CASE WHEN t.not_done_reason IS NOT NULL THEN 'not_done' ELSE 'completed' END
+        WHEN t.due_on<$1::date THEN 'overdue'
+        WHEN t.due_on=$1::date THEN 'today' ELSE 'scheduled' END AS bucket
+      FROM crm.commercial_tasks t
+    ), ranked AS (
+      SELECT id,bucket,row_number() OVER (PARTITION BY bucket ORDER BY
+        CASE WHEN completed_at IS NULL THEN due_on END,
+        CASE WHEN completed_at IS NULL THEN reminder_time END NULLS LAST,
+        completed_at DESC NULLS LAST,id DESC) AS position
+      FROM classified WHERE $2::text IS NULL OR bucket=$2
+    ), totals AS (
+      SELECT bucket,count(*)::int AS total FROM ranked GROUP BY bucket
+    ), page AS (
+      SELECT ${publicTask}, r.bucket, r.position ${taskJoins}
+      JOIN ranked r ON r.id=t.id
+      WHERE r.position>$3::int AND r.position<=$3::int+$4::int
+    )
+    SELECT totals.bucket,totals.total,
+      coalesce(jsonb_agg(to_jsonb(page)-'bucket'-'position' ORDER BY page.position)
+        FILTER (WHERE page.id IS NOT NULL),'[]'::jsonb) AS items
+    FROM totals LEFT JOIN page USING (bucket) GROUP BY totals.bucket,totals.total
+  `,[date,column,offset,taskColumnPageSize]);
+  const columns = Object.fromEntries((column ? [column] : taskColumns)
+    .map(key => [key,{items:[],total:0,next:null}]));
+  for (const {bucket,items,total} of rows) {
+    columns[bucket] = {items,total,next:offset+items.length<total ? offset+items.length : null};
+  }
+  return {date,columns};
+}
+async function setTaskStatus(taskId, body) {
+  const status = Object.hasOwn(body,'status') ? body.status : body.completed ? 'completed' : 'pending';
+  if (!['pending','completed','not_done'].includes(status)) fail('Selecione uma situação válida.');
+  const reason = status === 'not_done' ? text(body.reason,{name:'motivo',max:500}) : null;
+  const task = record(await query(`UPDATE crm.commercial_tasks t
+    SET completed_at=CASE WHEN $1='pending' THEN NULL
+      WHEN (t.not_done_reason IS NOT NULL)=($1='not_done') THEN coalesce(t.completed_at,now())
+      ELSE now() END,
+      not_done_reason=$2
+    WHERE t.id=$3 RETURNING t.id,t.completed_at,t.not_done_reason,${taskStatus} AS status`, [status,reason,taskId]));
+  return Object.hasOwn(body,'status') ? task : {id:task.id,completed_at:task.completed_at};
+}
 async function saveTask(body, taskId, author) {
-  if (taskId && typeof body.completed === 'boolean') {
-    return record(await query(`UPDATE crm.commercial_tasks SET completed_at=CASE WHEN $1::boolean
-      THEN coalesce(completed_at,now()) ELSE NULL END WHERE id=$2 RETURNING id,completed_at`,[body.completed,taskId]));
+  if (taskId && (Object.hasOwn(body,'status') || typeof body.completed === 'boolean')) {
+    return setTaskStatus(taskId,body);
   }
   const title = text(body.title,{name:'título',required:true});
   const explicitAssignee = Object.hasOwn(body,'assignee_username');
@@ -266,7 +331,8 @@ async function profile(column, entityId) {
   const [profileResult,notes,tasks] = await Promise.all([
     query('SELECT tags,fields FROM crm.commercial_profiles WHERE '+column+'=$1',[entityId]),
     query('SELECT id,note,created_at,created_by FROM crm.commercial_profile_notes WHERE '+column+'=$1 ORDER BY id DESC LIMIT 30',[entityId]),
-    query(`SELECT t.id,t.title,t.kind,t.due_on,t.responsible,t.completed_at ${taskJoins}
+    query(`SELECT t.id,t.title,t.kind,t.due_on,t.responsible,t.completed_at,
+      t.not_done_reason,${taskStatus} AS status ${taskJoins}
       WHERE t.${column}=$1 OR d.${column === 'contact_id' ? 'contact' : 'company'}=$1
       ORDER BY t.completed_at IS NOT NULL,t.due_on,t.id DESC LIMIT 20`,[entityId]),
   ]);
@@ -341,8 +407,11 @@ export async function handleCommercialWorkspace(req,res,stages,readKommoIncoming
       status = reference ? 200 : 201;
     } else if (resource === 'deals' && operation === 'pipeline' && method === 'PUT') {
       result = await assignPipeline(await readBody(req),id(reference,true));
-    } else if (resource === 'tasks' && !reference && method === 'GET') result = await listTasks(url);
-    else if (resource === 'tasks' && !operation && ((!reference && method === 'POST') || (reference && method === 'PATCH'))) {
+    } else if (resource === 'tasks' && reference === 'board' && !operation && method === 'GET') result = await taskBoard(url);
+    else if (resource === 'tasks' && !reference && method === 'GET') result = await listTasks(url);
+    else if (resource === 'tasks' && reference && !operation && method === 'GET') {
+      result = record(await query(`SELECT ${publicTask} ${taskJoins} WHERE t.id=$1`,[id(reference,true)]));
+    } else if (resource === 'tasks' && !operation && ((!reference && method === 'POST') || (reference && method === 'PATCH'))) {
       result = await saveTask(await readBody(req),id(reference),authenticatedUsername(req));
       status = reference ? 200 : 201;
     } else if (resource === 'inbox' && !reference && method === 'GET') result = await listInbox(url);

@@ -7,6 +7,37 @@ window.CommercialWorkspace = (() => {
   const formatDate = new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeZone:'America/Sao_Paulo'});
   const day = value => value ? formatDate.format(new Date(String(value).length === 10 ? value + 'T12:00:00Z' : value)) : '';
   const taskKinds = {followup:'Retorno',meeting:'Reunião',task:'Tarefa'};
+  const taskColumns = {
+    overdue:{label:'Atrasadas',icon:'clock',empty:'Nenhuma tarefa atrasada'},
+    today:{label:'Para hoje',icon:'calendar',empty:'Nenhuma tarefa nesta data'},
+    scheduled:{label:'Agendadas',icon:'calendar',empty:'Nenhuma tarefa agendada'},
+    completed:{label:'Realizadas',icon:'check',empty:'Nenhuma tarefa realizada'},
+    not_done:{label:'Não realizadas',icon:'x',empty:'Nenhuma tarefa não realizada'}
+  };
+  const taskIcons = {
+    calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+    clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    check:'<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>',
+    x:'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>',
+    person:'<circle cx="12" cy="8" r="3"/><path d="M4 20a8 6 0 0 1 16 0Z"/>',
+    case:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    plus:'<path d="M12 5v14M5 12h14"/>',
+    chevron:'<path d="m6 9 6 6 6-6"/>',
+    link:'<path d="M13 5h6v6m0-6-8 8m5 0v6H5V8h6"/>'
+  };
+  const taskIcon = key => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+taskIcons[key]+'</svg>';
+  const taskDateFormat = new Intl.DateTimeFormat('pt-BR',{day:'numeric',month:'short',timeZone:'America/Sao_Paulo'});
+  const taskLongDateFormat = new Intl.DateTimeFormat('pt-BR',{day:'numeric',month:'short',year:'numeric',timeZone:'America/Sao_Paulo'});
+  const taskTodayFormat = new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'America/Sao_Paulo'});
+  function taskDateLabel(value, format=taskDateFormat) {
+    if (!value) return '';
+    const date = new Date(value.length === 10 ? value+'T12:00:00Z' : value);
+    return format.format(date).replace(/ de /g,' ').replaceAll('.','');
+  }
+  function taskToday() {
+    const {year,month,day} = Object.fromEntries(taskTodayFormat.formatToParts(new Date()).map(part=>[part.type,part.value]));
+    return year+'-'+month+'-'+day;
+  }
   const sources = {manual:'Manual',form:'Formulário',email:'E-mail',chat:'Chat',kommo:'Kommo',whatsapp:'WhatsApp'};
   const states = {new:'Pendentes',converted:'Convertidos',archived:'Arquivados'};
   const recordNames = {contacts:'Contato',companies:'Empresa',deals:'Oportunidade'};
@@ -56,18 +87,20 @@ window.CommercialWorkspace = (() => {
     }
   }
 
-  function mount(host,{view,apiFetch,data,form,changePage,refresh,taskId}) {
+  function mount(host,{view,apiFetch,data,form,changePage,refresh,taskId,taskToolbar}) {
     const version = Symbol(view);
     active.set(host,version);
     host.innerHTML = '<div class="cw-workspace"><p class="cw-message" role="status">Carregando…</p><div data-cw-toolbar></div><div data-cw-editor></div><div data-cw-body></div></div>';
     const root = host.firstElementChild;
     const message = root.querySelector('.cw-message');
-    const toolbar = root.querySelector('[data-cw-toolbar]');
+    const toolbar = taskToolbar ?? root.querySelector('[data-cw-toolbar]');
     const editor = root.querySelector('[data-cw-editor]');
     const output = root.querySelector('[data-cw-body]');
     const records = {data, pipelines:[], assignments:[], kommo:[], items:[], next:null};
-    let selected = '', stage = '', query = '', limit = 24, state = view === 'commercialTasks' ? 'pending' : 'new';
+    let selected = '', stage = '', query = '', limit = 24, state = 'new';
     let tab = 'history', loading = false;
+    let taskDay = view === 'commercialTasks' ? taskToday() : '';
+    let taskRevision = 0, editingTask, changingTaskStatus = false;
     const conversationMessages = new Map();
     const current = () => active.get(host)===version && root.isConnected;
     const call = (path,method,content) => request(apiFetch,base+path,method,content);
@@ -118,7 +151,16 @@ window.CommercialWorkspace = (() => {
           field('Buscar oportunidade','<input type="search" data-cw-query value="'+esc(query)+'" placeholder="Nome, cliente ou empresa">')+
           '<div class="cw-actions">'+button('Editar funil','edit-pipeline',pipeline.id)+button('Novo funil','new-pipeline','',true)+'</div></div>';
       } else if (view === 'commercialTasks') {
-        toolbar.innerHTML = '<div class="cw-toolbar cw-inline">'+segments({pending:'Pendentes',completed:'Concluídas'},state,'list-state')+button('Nova tarefa','new-task','',true)+'</div>';
+        if (!toolbar.querySelector('[data-cw-task-date]')) {
+          toolbar.innerHTML = '<div class="cw-task-controls"><label class="cw-task-day">'+taskIcon('calendar')+
+            '<span data-cw-task-day-caption></span>'+taskIcon('chevron')+
+            '<input type="date" data-cw-task-date aria-label="Data de referência" min="0001-01-01" max="9999-12-31"></label>'+
+            '<button type="button" class="cw-button cw-primary cw-task-new" data-cw-action="new-task">'+taskIcon('plus')+'Nova tarefa</button></div>';
+          const input = toolbar.querySelector('[data-cw-task-date]');
+          input.addEventListener('click',()=>{ try { input.showPicker?.(); } catch { /* The native input remains editable. */ } });
+        }
+        toolbar.querySelector('[data-cw-task-date]').value = taskDay;
+        toolbar.querySelector('[data-cw-task-day-caption]').textContent = taskDateLabel(taskDay,taskLongDateFormat);
       } else if (view === 'commercialInbox') {
         toolbar.innerHTML = '<div class="cw-toolbar cw-inline">'+segments(states,state,'list-state')+
           '<div class="cw-actions">'+button('Buscar na Kommo','sync-kommo')+button('Nova entrada','new-lead','',true)+'</div></div>';
@@ -177,45 +219,146 @@ window.CommercialWorkspace = (() => {
       });
     }
 
+    function taskCard(row, column) {
+      const details = row.deal_name || row.contact_name || row.company_name;
+      const title = '<strong>'+esc(row.title)+'</strong>';
+      const responsible = esc(row.responsible);
+      let meta;
+      if (column === 'completed') {
+        meta = '<span class="cw-task-meta cw-task-summary">'+responsible+' <span aria-hidden="true">·</span> <span>'+
+          esc(taskDateLabel(row.completed_at || row.due_on))+'</span></span>';
+      } else {
+        const owner = '<span class="cw-task-meta">'+taskIcon('person')+responsible+'</span>';
+        if (column === 'not_done') {
+          meta = owner+(row.not_done_reason ? '<em class="cw-task-reason">'+esc(row.not_done_reason)+'</em>' : '');
+        } else {
+          const late = column === 'overdue' ? Math.round((Date.parse(taskDay)-Date.parse(row.due_on))/86400000) : 0;
+          const onDate = (column === 'today' && taskDay === taskToday() ? 'Hoje, ' : '')+taskDateLabel(row.due_on);
+          const hour = row.reminder_time ? ' às '+row.reminder_time.slice(0,5) : '';
+          const annotation = late ? ' <strong>('+late+' '+(late === 1 ? 'dia' : 'dias')+' em atraso)</strong>' : '';
+          meta = owner+'<span class="cw-task-meta cw-task-deadline">'+taskIcon('calendar')+
+            '<span>'+esc(onDate+hour)+annotation+'</span></span>';
+        }
+      }
+      return '<button type="button" class="cw-task-card" data-cw-action="edit-task" data-cw-value="'+row.id+
+        '" aria-label="'+esc('Editar tarefa '+row.title)+'">'+
+        '<span class="cw-task-mark">'+taskIcon(taskColumns[column].icon)+'</span><span class="cw-task-card-copy">'+
+        title+meta+(details ? '<span class="cw-task-link">'+esc(details)+'</span>' : '')+'</span></button>';
+    }
+    function taskReturns() {
+      const next = data.deals.filter(row=>row.follow_up_on && !['Perdido','Ganho','Clientes','Finalizado sem desfecho'].includes(row.stage))
+        .sort((a,b)=>a.follow_up_on.localeCompare(b.follow_up_on)).slice(0,30);
+      return '<section class="cw-task-returns"><h2>'+taskIcon('case')+'Retornos dos negócios</h2><div class="cw-task-return-list">'+
+        (next.map(row=>'<article class="cw-task-return"><time datetime="'+esc(row.follow_up_on)+'">'+taskIcon('calendar')+
+          esc(taskDateLabel(row.follow_up_on))+'</time><div><h3>'+esc(row.name)+'</h3>'+
+          (row.next_action ? '<p>'+esc(row.next_action)+'</p>' : '')+'</div>'+
+          '<button type="button" class="cw-button" data-cw-action="open-deal" data-cw-value="'+row.id+'">Abrir oportunidade'+
+          taskIcon('link')+'</button></article>').join('') || empty('Nenhum retorno agendado.'))+'</div></section>';
+    }
     function drawTasks() {
-      const next = state==='pending' ? data.deals.filter(row=>row.follow_up_on && !['Perdido','Ganho','Clientes','Finalizado sem desfecho'].includes(row.stage))
-        .sort((a,b)=>a.follow_up_on.localeCompare(b.follow_up_on)).slice(0,30) : [];
-      const tasks = [...records.items].sort((a,b)=>a.due_on.localeCompare(b.due_on) || b.id-a.id).map(row=>{
-        const subtitle = [taskKinds[row.kind],row.responsible,day(row.due_on),row.reminder_time?.slice(0,5),row.deal_name,row.contact_name,row.company_name].filter(Boolean).join(' · ');
-        return '<article class="cw-row"><div class="cw-row-copy"><h3>'+esc(row.title)+'</h3><p>'+esc(subtitle)+'</p>'+
-          (row.notes ? '<p class="cw-notes">'+esc(row.notes)+'</p>' : '')+'</div><div class="cw-actions">'+
-          button('Editar','edit-task',row.id)+button(row.completed_at ? 'Reabrir' : 'Concluir','toggle-task',row.id)+'</div></article>';
+      const scroll = output.querySelector('[data-cw-task-board]')?.scrollLeft ?? 0;
+      const columns = Object.entries(taskColumns).map(([key,column]) => {
+        const data = records.taskColumns?.[key] ?? {items:[],total:0,next:null};
+        const label = key === 'today' && taskDay !== taskToday() ? 'Na data' : column.label;
+        return '<section class="cw-task-column" data-cw-task-column="'+key+'" aria-label="'+label+
+          '"><header class="cw-task-column-heading">'+taskIcon(column.icon)+'<h2>'+label+
+          '</h2><b class="cw-task-count">'+data.total.toLocaleString('pt-BR')+'</b></header>'+
+          '<div class="cw-task-column-content">'+(data.items.map(row=>taskCard(row,key)).join('') || empty(column.empty))+
+          (data.next === null ? '' : button('Mostrar mais','task-more',key))+'</div></section>';
       }).join('');
-      output.innerHTML = '<section class="cw-panel"><header class="cw-panel-head"><h2>'+ (state==='pending' ? 'Tarefas pendentes' : 'Tarefas concluídas') +'</h2></header>'+
-        (tasks || empty('Nenhuma tarefa nesta situação.'))+(records.next ? '<div class="cw-actions">'+button('Mostrar mais','more')+'</div>' : '')+'</section>'+
-        (next.length ? '<section class="cw-panel"><header class="cw-panel-head"><h2>Retornos agendados nos negócios</h2></header>'+next.map(row=>
-          '<article class="cw-row"><div class="cw-row-copy"><h3>'+esc(row.name)+'</h3><p>'+esc([day(row.follow_up_on),row.next_action].filter(Boolean).join(' · '))+'</p></div>'+
-          button('Abrir oportunidade','open-deal',row.id)+'</article>').join('')+'</section>' : '');
+      output.innerHTML = '<div class="cw-task-board" data-cw-task-board tabindex="0" role="region" aria-label="Quadro de tarefas">'+
+        '<div class="cw-task-columns">'+columns+'</div></div>'+taskReturns();
+      output.querySelector('[data-cw-task-board]').scrollLeft = scroll;
+    }
+    async function loadTaskBoard(column) {
+      const date = taskDay;
+      const revision = column ? taskRevision : ++taskRevision;
+      const params = new URLSearchParams({date});
+      if (column) {
+        if (records.taskBoardDate !== date) return;
+        const offset = records.taskColumns?.[column]?.next;
+        if (offset == null) return;
+        params.set('column',column);
+        params.set('offset',offset);
+      }
+      if (!column) note('Carregando tarefas…');
+      try {
+        const result = await call('/tasks/board?'+params);
+        if (!current() || revision !== taskRevision) return;
+        if (column) {
+          const segment = result.columns[column];
+          records.taskColumns[column] = {...segment,items:[...records.taskColumns[column].items,...segment.items]};
+        } else {
+          taskDay = records.taskBoardDate = result.date;
+          records.taskColumns = result.columns;
+        }
+        records.items = Object.values(records.taskColumns).flatMap(segment=>segment.items);
+        loadFilters();
+        draw();
+        note('');
+      } catch (error) {
+        if (!current() || revision !== taskRevision) return;
+        if (!column && records.taskBoardDate) {
+          taskDay = records.taskBoardDate;
+          loadFilters();
+        }
+        throw error;
+      }
+    }
+    function taskStatusActions() {
+      const row = editingTask;
+      const container = editor.querySelector('[data-cw-task-status]');
+      if (!container || !row) return;
+      const status = row.status ?? (row.completed_at ? 'completed' : 'pending');
+      container.innerHTML = '<div class="cw-actions">'+(status === 'pending'
+        ? button('Marcar como realizada','set-task-status','completed')+button('Marcar como não realizada','ask-task-not-done')
+        : button('Reabrir tarefa','set-task-status','pending'))+'</div>'+
+        (status === 'not_done' && row.not_done_reason ? '<p class="cw-task-status-reason"><strong>Motivo</strong> '+esc(row.not_done_reason)+'</p>' : '')+
+        (status === 'pending' ? '<div class="cw-task-denial" data-cw-task-denial hidden>'+
+          field('Motivo (opcional)','<textarea rows="2" maxlength="500" data-cw-task-reason></textarea>')+
+          '<div class="cw-actions">'+button('Voltar','cancel-task-not-done')+button('Confirmar','set-task-status','not_done',true)+'</div></div>' : '');
+    }
+    async function setTaskStatus(status) {
+      const row = editingTask;
+      if (!row?.id || changingTaskStatus) return;
+      changingTaskStatus = true;
+      try {
+        const reason = editor.querySelector('[data-cw-task-reason]')?.value.trim();
+        const result = await call('/tasks/'+row.id,'PATCH',{status,...(status === 'not_done' ? {reason} : {})});
+        if (editingTask === row && current()) {
+          Object.assign(row,result);
+          taskStatusActions();
+          editor.querySelector('[data-cw-task-status] button')?.focus();
+        }
+        await loadTaskBoard();
+        note({completed:'Tarefa realizada.',not_done:'Tarefa marcada como não realizada.',pending:'Tarefa reaberta.'}[status]);
+        void TaskReminders.refresh();
+      } finally { changingTaskStatus = false; }
     }
     function editTask(row={}) {
+      editingTask = row.id ? row : undefined;
       const markup = '<h2>'+(row.id ? 'Editar tarefa' : 'Nova tarefa')+'</h2><form class="cw-form">'+
         '<div class="cw-grid">'+field('Título','<input name="title" required maxlength="200" value="'+esc(row.title)+'">')+
         field('Tipo','<select name="kind">'+Object.entries(taskKinds).map(([key,value])=>option(key,value,row.kind)).join('')+'</select>')+
-        field('Prazo','<input name="due_on" type="date" required value="'+esc(row.due_on)+'">')+
+        field('Prazo','<input name="due_on" type="date" required value="'+esc(row.due_on || taskDay)+'">')+
         TaskReminders.taskFields()+'</div>'+
         '<div class="cw-grid">'+picker('deals','deal_id',row.deal_id)+picker('contacts','contact_id',row.contact_id)+picker('companies','company_id',row.company_id)+'</div>'+
-        field('Observações','<textarea name="notes" maxlength="2000">'+esc(row.notes)+'</textarea>')+editorFoot()+'</form>';
+        field('Observações','<textarea name="notes" maxlength="2000">'+esc(row.notes)+'</textarea>')+editorFoot()+'</form>'+
+        (row.id ? '<div class="cw-task-status" data-cw-task-status></div>' : '');
       setEditor(markup,async body=>{
         await call('/tasks'+(row.id ? '/'+row.id : ''),row.id ? 'PATCH' : 'POST',body);
-        editor.replaceChildren(); await load(); note('Tarefa salva.');
+        editor.replaceChildren(); editingTask = undefined; await loadTaskBoard(); note('Tarefa salva.');
         void TaskReminders.refresh();
       });
       TaskReminders.mountTaskFields(editor, {apiFetch, row});
+      taskStatusActions();
     }
     async function openInitialTask() {
-      await load();
-      if (!taskId || view !== 'commercialTasks' || !current()) return;
+      if (view !== 'commercialTasks') { await load(); return; }
+      loadFilters();
+      await loadTaskBoard();
+      if (!taskId || !current()) return;
       const task = records.items.find(item => item.id === taskId) || await call('/tasks/'+taskId);
-      if (!current()) return;
-      if (task.completed_at) {
-        state = 'completed';
-        await load();
-      }
       if (current()) editTask(task);
     }
 
@@ -291,11 +434,10 @@ window.CommercialWorkspace = (() => {
       note('Carregando…');
       try {
         if (view==='commercialPipelines') Object.assign(records,await call('/pipelines'));
-        else if (view==='commercialTasks' || view==='commercialInbox') {
-          const isInbox = view==='commercialInbox';
+        else if (view==='commercialInbox') {
           const [result,pipelinesData] = await Promise.all([
-            call((isInbox?'/inbox':'/tasks')+'?status='+state+(append && records.next ? '&before='+records.next : '')),
-            isInbox && !records.pipelines.length ? call('/pipelines') : null,
+            call('/inbox?status='+state+(append && records.next ? '&before='+records.next : '')),
+            !records.pipelines.length ? call('/pipelines') : null,
           ]);
           records.items = append ? [...records.items,...result.items] : result.items;
           records.next = result.next;
@@ -324,8 +466,16 @@ window.CommercialWorkspace = (() => {
       } catch(error) {list.textContent=error.message;}
     },true);
     root.oninput = event => { if (event.target.hasAttribute('data-cw-query')) { query=event.target.value;limit=24;draw(); } };
-    root.onchange = event => {
+    function changeControl(event) {
+      if (!current()) return;
       const control = event.target;
+      if (control.hasAttribute('data-cw-task-date')) {
+        if (!control.value || !control.validity.valid) { control.value = taskDay; return; }
+        taskDay = control.value;
+        loadFilters();
+        run(loadTaskBoard);
+        return;
+      }
       const {cwFilter,cwStage,cwAssign} = control.dataset;
       if (cwFilter==='pipeline') { selected=control.value;stage='';limit=24;editor.replaceChildren();loadFilters();draw(); }
       if (cwFilter==='stage') { stage=control.value;limit=24;draw(); }
@@ -344,24 +494,33 @@ window.CommercialWorkspace = (() => {
           draw(); note('Funil da oportunidade atualizado.');
         }
       },control);
-    };
-    root.onclick = event => {
+    }
+    function clickControl(event) {
+      if (!current()) return;
       const control = event.target.closest('[data-cw-action]');
       if (!control) return;
       const {cwAction:action,cwValue:value} = control.dataset;
       const row = records.items.find(item=>String(item.id)===value);
       const handle = async()=>{
-        if (action==='cancel') editor.replaceChildren();
+        if (action==='cancel') { editor.replaceChildren(); editingTask = undefined; }
         if (action==='open-deal') form('deals',Number(value));
         if (action==='open-contact') form('contacts',Number(value));
         if (action==='new-pipeline' || action==='copy-pipeline') editPipeline(null,value);
         if (action==='edit-pipeline') editPipeline(records.pipelines.find(item=>String(item.id)===value));
         if (action==='new-task') editTask();
-        if (action==='edit-task') editTask(row);
+        if (action==='edit-task' && row) editTask(row);
+        if (action==='task-more') await loadTaskBoard(value);
+        if (action==='set-task-status') await setTaskStatus(value);
+        if (action==='ask-task-not-done' || action==='cancel-task-not-done') {
+          const reason = editor.querySelector('[data-cw-task-denial]');
+          if (reason) {
+            reason.hidden = action === 'cancel-task-not-done';
+            (reason.hidden ? editor.querySelector('[data-cw-action=ask-task-not-done]') : reason.querySelector('textarea'))?.focus();
+          }
+        }
         if (action==='metric-stage') {stage=stage===value ? '' : value;limit=24;loadFilters();draw();}
         if (action==='more') {if (view==='commercialPipelines') {limit+=24;draw();} else await load(true);}
         if (action==='list-state' && state!==value && !loading) {state=value;editor.replaceChildren();await load();}
-        if (action==='toggle-task' && row) {await call('/tasks/'+value,'PATCH',{completed:!row.completed_at});await load();note(row.completed_at?'Tarefa reaberta.':'Tarefa concluída.');void TaskReminders.refresh();}
         if (action==='new-lead') createLead();
         if (action==='convert-lead' && row) convertLead(row);
         if (action==='lead-contact' && row) form('contacts',undefined,[],{name:row.contact_name,email:row.email,phone:row.phone});
@@ -381,7 +540,13 @@ window.CommercialWorkspace = (() => {
         }
       };
       run(handle,control);
-    };
+    }
+    root.onchange = changeControl;
+    root.onclick = clickControl;
+    if (taskToolbar) {
+      taskToolbar.onchange = changeControl;
+      taskToolbar.onclick = clickControl;
+    }
     run(openInitialTask);
   }
 
@@ -417,7 +582,9 @@ window.CommercialWorkspace = (() => {
         '<h3>Notas da equipe</h3>'+field('Nova nota','<textarea data-cw-note maxlength="2000" rows="2"></textarea>')+button('Registrar nota','profile-note')+
         '<div data-cw-profile-notes>'+(data.notes.map(noteRow).join('')||empty('Nenhuma nota cadastrada.'))+'</div>'+
         (data.tasks.length ? '<h3>Tarefas vinculadas</h3><ul>'+data.tasks.map(item=>'<li>'+esc([
-          item.title,day(item.due_on),item.responsible,item.completed_at?'Concluída':'Pendente'].filter(Boolean).join(' · '))+'</li>').join('')+'</ul>' : '')+
+          item.title,day(item.due_on),item.responsible,
+          item.status==='not_done' ? 'Não realizada' : item.completed_at ? 'Concluída' : 'Pendente',
+          item.not_done_reason].filter(Boolean).join(' · '))+'</li>').join('')+'</ul>' : '')+
         '<p role="status" class="cw-message"></p></div>';
       loaded = true;
     }

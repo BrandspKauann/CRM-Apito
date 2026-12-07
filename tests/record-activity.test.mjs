@@ -113,7 +113,7 @@ test('bloqueia alterações de etapa, funil e novas tarefas de oportunidades leg
       CREATE SCHEMA crm;
       CREATE SCHEMA brain;
       SET search_path TO crm,brain,public;
-      CREATE TABLE brain.companies(id integer PRIMARY KEY);
+      CREATE TABLE brain.companies(id integer PRIMARY KEY,name text);
       CREATE TABLE brain.contacts(id integer PRIMARY KEY,name text,email text);
       CREATE TABLE crm.deals(id integer PRIMARY KEY,name text NOT NULL,stage text NOT NULL,
         contact integer REFERENCES brain.contacts(id), company integer REFERENCES brain.companies(id));
@@ -121,7 +121,7 @@ test('bloqueia alterações de etapa, funil e novas tarefas de oportunidades leg
       INSERT INTO crm.deals VALUES (11,'Sem vínculo','Prospecção',NULL,NULL),(12,'Ligada à empresa','Prospecção',NULL,1);
     `);
     await fixture.exec(await readFile(new URL('../migrations/008_commercial_workspace.sql',import.meta.url),'utf8'));
-    for (const path of ['019_crm_accounts.sql','025_task_reminders.sql']) {
+    for (const path of ['019_crm_accounts.sql','025_task_reminders.sql','026_task_outcome.sql']) {
       await fixture.exec(await readFile(new URL('../migrations/'+path,import.meta.url),'utf8'));
     }
     const migration = await readFile(new URL('../migrations/024_deal_requires_link.sql',import.meta.url),'utf8');
@@ -146,6 +146,47 @@ test('bloqueia alterações de etapa, funil e novas tarefas de oportunidades leg
     await fixture.query('UPDATE deals SET company=1 WHERE id=11');
     assert.equal((await api('PATCH','/api/deals/11',{stage:'Proposta'})).status,200);
     assert.equal((await api('POST',tasks,{...task,deal_id:11})).status,201);
+    const linkedBoard = tasks+'/board?date=2026-12-10';
+    const initialBoard = await api('GET',linkedBoard,{});
+    assert.equal(initialBoard.status,200);
+    assert.deepEqual(Object.keys(initialBoard.body.columns),['overdue','today','scheduled','completed','not_done']);
+    assert.equal(initialBoard.body.columns.today.total,3);
+    assert.ok(initialBoard.body.columns.today.items.every(item=>item.due_on==='2026-12-10' && item.status==='pending'));
+    assert.equal((await api('GET',tasks+'/board?date=2026-02-30',{})).status,400);
+    assert.equal((await api('GET',linkedBoard+'&offset=24',{})).status,400);
+    const taskPath = tasks+'/'+linkedTask.body.id;
+    assert.equal((await api('PATCH',taskPath,{status:null})).status,400);
+    assert.equal((await api('PATCH',taskPath,{status:'not_done',reason:'x'.repeat(501)})).status,400);
+    const cancelled = await api('PATCH',taskPath,{status:'not_done',reason:'  Cliente cancelou  '});
+    assert.equal(cancelled.body.status,'not_done');
+    assert.equal(cancelled.body.not_done_reason,'Cliente cancelou');
+    assert.ok(cancelled.body.completed_at);
+    const outcome = (await api('GET',linkedBoard,{})).body.columns;
+    assert.equal(outcome.not_done.items[0].id,linkedTask.body.id);
+    assert.equal(outcome.today.total,2);
+    assert.equal((await api('GET',tasks,{})).body.items.length,2);
+    assert.equal((await api('GET',taskPath,{})).body.not_done_reason,'Cliente cancelou');
+    const reopened = await api('PATCH',taskPath,{status:'pending'});
+    assert.deepEqual(reopened.body,{id:linkedTask.body.id,completed_at:null,not_done_reason:null,status:'pending'});
+    const done = await api('PATCH',taskPath,{status:'completed'});
+    assert.equal(done.body.status,'completed');
+    assert.equal(done.body.not_done_reason,null);
+    const otherDay = (await api('GET',tasks+'/board?date=2026-12-11',{})).body.columns;
+    assert.equal(otherDay.completed.total,1);
+    assert.equal(otherDay.overdue.total,2);
+    assert.equal(otherDay.today.total,0);
+    await fixture.query(`INSERT INTO crm.commercial_tasks(title,kind,responsible,due_on,created_by)
+      SELECT 'Agendada '||number,'task','teste',date '2026-12-11'+number,'teste'
+      FROM generate_series(1,26) AS number`);
+    const first = (await api('GET',linkedBoard,{})).body.columns.scheduled;
+    const last = (await api('GET',linkedBoard+'&column=scheduled&offset='+first.next,{})).body.columns;
+    assert.equal(first.total,26);
+    assert.equal(first.items.length,24);
+    assert.deepEqual(Object.keys(last),['scheduled']);
+    assert.equal(last.scheduled.items.length,2);
+    assert.equal(last.scheduled.next,null);
+    assert.equal(last.scheduled.total,26);
+    assert.equal(new Set([...first.items,...last.scheduled.items].map(item=>item.id)).size,26);
   } finally {
     await closeDatabase();
     await fixture.close();
@@ -170,7 +211,7 @@ test('reúne eventos persistidos do vínculo correto e pagina incluindo fraçõe
       CREATE TABLE crm.deals(id integer PRIMARY KEY,name text NOT NULL,stage text NOT NULL,
         contact integer REFERENCES brain.contacts(id), company integer REFERENCES brain.companies(id));
     `);
-    for (const path of ['008_commercial_workspace.sql','009_deal_stage_history.sql','023_record_activity.sql']) {
+    for (const path of ['008_commercial_workspace.sql','009_deal_stage_history.sql','023_record_activity.sql','026_task_outcome.sql']) {
       await db.exec(await readFile(new URL('../migrations/'+path,import.meta.url),'utf8'));
     }
     await db.exec(`

@@ -56,7 +56,7 @@ function activityQuery(type) {
     ), deals AS (
       SELECT d.id,d.name FROM crm.deals d WHERE ${scope.deals}
     ), tasks AS (
-      SELECT t.id,t.title,t.deal_id,t.created_at,t.completed_at
+      SELECT t.id,t.title,t.deal_id,t.created_at,t.completed_at,t.not_done_reason
       FROM crm.commercial_tasks t WHERE ${scope.tasks}
     ), events(event_id,kind,occurred_at,detail,deal_name) AS (
       SELECT 'lead:' || i.id, 'lead_received', i.created_at, i.source, d.name
@@ -69,7 +69,8 @@ function activityQuery(type) {
       SELECT 'task:' || t.id, 'task_created', t.created_at, t.title, d.name
       FROM tasks t LEFT JOIN deals d ON d.id=t.deal_id
       UNION ALL
-      SELECT 'completed:' || t.id, 'task_completed', t.completed_at, t.title, d.name
+      SELECT 'completed:' || t.id, CASE WHEN t.not_done_reason IS NULL THEN 'task_completed' ELSE 'task_not_done' END,
+        t.completed_at, t.title, d.name
       FROM tasks t LEFT JOIN deals d ON d.id=t.deal_id WHERE t.completed_at IS NOT NULL
       ${noteEvents}
     ), page AS (
@@ -116,6 +117,7 @@ function activityText(event) {
   if (kind === 'deal_created') return 'Oportunidade criada em ' + (stages.get(detail) || detail);
   if (kind === 'stage_changed') return 'Etapa alterada para ' + (stages.get(detail) || detail);
   if (kind === 'task_created') return 'Tarefa adicionada: ' + detail;
+  if (kind === 'task_not_done') return 'Tarefa não realizada: ' + detail;
   if (kind === 'task_completed') return 'Tarefa concluída: ' + detail;
   return 'Nota adicionada: ' + detail;
 }

@@ -1065,7 +1065,6 @@ function draw() {
     segments: 'Combine regras para criar listas de contatos e consultar quem atende aos critérios.',
     contacts: 'Consulte telefones, e-mails e empresas vinculadas.',
     commercialPipelines: 'Organize as oportunidades por processo de venda.',
-    commercialTasks: 'Acompanhe retornos, reuniões e prazos da equipe.',
     commercialInbox: 'Revise novas entradas antes de criar uma oportunidade.',
     leadOrigins: 'Veja os leads recebidos pelo formulário e acompanhe o tráfego por campanha.',
     commercialConversations: 'Consulte conversas e modelos importados da Kommo.',
@@ -1085,8 +1084,9 @@ function draw() {
     '</span>';
   $('#create').hidden = !['dashboard', 'companies', 'contacts', 'deals'].includes(page);
   const periodHost = $('#dashboard-period');
-  periodHost.hidden = page !== 'dashboard';
-  if (periodHost.hidden) periodHost.replaceChildren();
+  periodHost.hidden = !['dashboard','commercialTasks'].includes(page);
+  periodHost.onclick = periodHost.onchange = null;
+  if (page !== 'dashboard') periodHost.replaceChildren();
   $('.heading-actions').hidden = periodHost.hidden && $('#create').hidden;
   $('#alert').textContent = '';
   $('#content').className = page === 'integrations' ? 'integrations-view' : 'records-view';
@@ -1137,7 +1137,8 @@ function draw() {
     return;
   }
   if (commercialPages.includes(page)) {
-    CommercialWorkspace.mount($('#content'), {view: page, apiFetch, data, form, changePage, refresh, taskId:pageContextId});
+    CommercialWorkspace.mount($('#content'), {view: page, apiFetch, data, form, changePage, refresh,
+      taskId:pageContextId, taskToolbar:page === 'commercialTasks' ? periodHost : undefined});
     return;
   }
   if (page === 'staffing') { EventStaffing.mount($('#content'), data, directory, apiFetch, pageContextId); return; }
