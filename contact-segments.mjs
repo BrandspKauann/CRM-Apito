@@ -20,6 +20,8 @@ const storedLists = `SELECT 'lo-' || m.oid AS id,
   convert_from(lo_get(m.oid),'UTF8')::jsonb AS data ${legacyListObjects}`;
 const segmentLock = execute => execute("SELECT pg_advisory_xact_lock(hashtext('crm-apito/contact-segments'))");
 const legacyList = ({id,data}) => ({id,name:data.name,criteria:data.criteria});
+const tableLists = 'SELECT id,name,criteria FROM crm.contact_segments';
+const sortLists = lists => lists.sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
 
 export function validContactSegmentId(value) {
   if (typeof value !== 'string' && !Number.isInteger(value)) return false;
@@ -28,15 +30,21 @@ export function validContactSegmentId(value) {
 }
 
 async function loadLists(execute, hasTable) {
-  const objects = await execute(storedLists,[listMarker]);
-  const lists = objects.rows.map(legacyList);
-  if (hasTable) lists.push(...(await execute('SELECT id,name,criteria FROM crm.contact_segments')).rows);
-  return lists.sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+  const sql = hasTable ? storedLists + `
+    UNION ALL SELECT NULL::text, to_jsonb(segment)
+    FROM (${tableLists}) segment` : storedLists;
+  const {rows} = await execute(sql,[listMarker]);
+  return sortLists(rows.map(row => row.id === null ? row.data : legacyList(row)));
 }
 
 export async function listContactSegments(execute = query) {
-  const {rows:[schema]} = await execute("SELECT to_regclass('crm.contact_segments') IS NOT NULL AS available");
-  return loadLists(execute, schema.available);
+  const {rows:[{available,objects}]} = await execute(`
+    SELECT to_regclass('crm.contact_segments') IS NOT NULL AS available,
+      coalesce(jsonb_agg(objects),'[]'::jsonb) AS objects
+    FROM (${storedLists}) objects`,[listMarker]);
+  const lists = objects.map(legacyList);
+  if (available) lists.push(...(await execute(tableLists)).rows);
+  return sortLists(lists);
 }
 
 // Resolve a saved audience definition by ID without loading its contacts or history.
@@ -83,34 +91,35 @@ export async function deleteContactSegment(id) {
 export async function segmentData(portfolio = false) {
   const {rows:[schema]} = await query(`SELECT to_regclass('crm.contact_segments') IS NOT NULL AS lists,
     to_regclass('crm.deal_stage_history') IS NOT NULL AS history,
+    to_regclass('crm_enrichment.meeventos_crosswalk') IS NOT NULL
+      AND to_regclass('kommo_import.records') IS NOT NULL
+      AND to_regclass('crm_enrichment.crm_contact_sources') IS NOT NULL AS sources,
     to_regclass('address_book.fields') IS NOT NULL AND EXISTS (
       SELECT FROM information_schema.columns WHERE table_schema='brain' AND table_name='contacts'
         AND column_name='address_book_id') AS titles`);
-  const lists = portfolio ? [] : await loadLists(query,schema.lists);
+  const lists = portfolio ? [] : loadLists(query,schema.lists);
   const historySource = schema.history ? localEvents : localEvents.replace(
     'LEFT JOIN deal_stage_history h ON h.deal_id=d.id',
     'CROSS JOIN (SELECT NULL::bigint AS id,NULL::boolean AS created,NULL::text AS stage,NULL::timestamptz AS occurred_at) h');
-  const local = portfolio ? (schema.history ? await query(`
+  const local = portfolio ? (schema.history ? query(`
     SELECT DISTINCT d.contact AS contact_id,d.company AS company_id,'CRM Apito' AS origin,d.id::text AS reference,
       CASE h.stage WHEN 'Ganho' THEN 'won' WHEN 'Clientes' THEN 'won' WHEN 'Perdido' THEN 'lost'
         WHEN 'Finalizado sem desfecho' THEN 'closed' WHEN 'Orçamento aprovado' THEN 'approved' ELSE 'stage' END AS kind,
       to_char(h.occurred_at AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD') AS day
     FROM deals d JOIN deal_stage_history h ON h.deal_id=d.id
-    WHERE (h.occurred_at AT TIME ZONE 'America/Sao_Paulo')::date <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')::date`) : {rows:[]}) : await query(historySource);
-  const imported = await transaction(async client => {
-    const sources = await client.query("SELECT to_regclass('crm_enrichment.meeventos_crosswalk') IS NOT NULL AND to_regclass('kommo_import.records') IS NOT NULL AND to_regclass('crm_enrichment.crm_contact_sources') IS NOT NULL AS available");
-    if (!sources.rows[0].available) return [];
-    await client.query("SET LOCAL statement_timeout='25s'");
-    await client.query('SET LOCAL jit=off');
-    return (await client.query(portfolio ? portfolioHistorySql : segmentHistorySql)).rows;
-  });
-  const titles = !portfolio && schema.titles ? (await query(`
+    WHERE (h.occurred_at AT TIME ZONE 'America/Sao_Paulo')::date <= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')::date`) : {rows:[]}) : query(historySource);
+  const imported = schema.sources ? transaction(async client => {
+    await client.query("SET LOCAL statement_timeout='25s'; SET LOCAL jit=off");
+    return client.query(portfolio ? portfolioHistorySql : segmentHistorySql);
+  }) : {rows:[]};
+  const titles = !portfolio && schema.titles ? query(`
     SELECT c.id AS contact_id, min(t.title) AS job_title
     FROM address_book.fields f JOIN brain.contacts c ON c.address_book_id=f.contact_id
     CROSS JOIN LATERAL (VALUES (nullif(btrim(coalesce(nullif(btrim(f.value),''),f.raw_value)),''))) t(title)
     WHERE upper(f.name)='TITLE' AND t.title IS NOT NULL
-    GROUP BY c.id HAVING count(DISTINCT lower(t.title))=1`)).rows : [];
-  return {lists,events:[...local.rows,...imported],...(!portfolio && {titles})};
+    GROUP BY c.id HAVING count(DISTINCT lower(t.title))=1`) : {rows:[]};
+  const [saved,localHistory,importedHistory,jobTitles] = await Promise.all([lists,local,imported,titles]);
+  return {lists:saved,events:[...localHistory.rows,...importedHistory.rows],...(!portfolio && {titles:jobTitles.rows})};
 }
 
 export function validSegment(body) {

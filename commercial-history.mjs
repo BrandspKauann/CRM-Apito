@@ -12,14 +12,17 @@ WITH active_account AS (
   SELECT r.source_id, r.payload, coalesce(r.payload#>'{_embedded,contacts}','[]'::jsonb) AS people
   FROM kommo_import.records r JOIN active_account a USING(account_id)
   WHERE r.kind='leads' AND coalesce(r.payload->>'is_deleted','false') <> 'true'
-), lead_people AS MATERIALIZED (
-  SELECT l.source_id AS reference,p->>'id' AS original_contact,l.payload->>'status_id' AS status, l.payload
+)`;
+const leadPeopleSql = projection => `, lead_people AS MATERIALIZED (
+  SELECT l.source_id AS reference,p->>'id' AS original_contact,l.payload->>'status_id' AS status, ${projection}
   FROM leads l CROSS JOIN LATERAL jsonb_array_elements(l.people) p
   WHERE l.payload->>'status_id' ~ '^[1-9][0-9]*$'
     AND (jsonb_array_length(l.people)=1 OR p->>'is_main'='true')
 )`;
 
-export const commercialHistorySql = sourceSql + `, evidence AS (
+const sourceWithLeadPayload = sourceSql + leadPeopleSql('l.payload');
+
+export const commercialHistorySql = sourceWithLeadPayload + `, evidence AS (
   SELECT m.contact_id, 'Kommo' AS origin, l.reference,
     CASE l.status WHEN '142' THEN 'won' WHEN '143' THEN 'lost' ELSE 'open' END AS outcome
   FROM lead_people l JOIN source_map m ON m.source='kommo' AND m.source_id=l.original_contact
@@ -60,17 +63,19 @@ export function attachCommercialHistory(contacts, records) {
 }
 
 // Dates belong to individual source events. An event date or a last edit cannot date a sale.
-export const segmentHistorySql = sourceSql + `, matched AS (
+export const segmentHistorySql = sourceSql + leadPeopleSql(
+  "l.payload->>'created_at' AS lead_created_at, l.payload->>'closed_at' AS lead_closed_at"
+) + `, matched AS (
   SELECT m.contact_id,l.* FROM lead_people l JOIN source_map m
   ON m.source='kommo' AND m.source_id=l.original_contact
 ), events AS (
   SELECT contact_id,'Kommo' AS origin,reference,e.kind,
     CASE WHEN e.stamp ~ '^[1-9][0-9]{0,9}$' THEN
       to_char(to_timestamp(e.stamp::bigint) AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD') END AS day
-  FROM matched CROSS JOIN LATERAL (VALUES ('created',payload->>'created_at'),
-    (CASE status WHEN '142' THEN 'won' WHEN '143' THEN 'lost' END,payload->>'closed_at')) e(kind,stamp)
+  FROM matched CROSS JOIN LATERAL (VALUES ('created',lead_created_at),
+    (CASE status WHEN '142' THEN 'won' WHEN '143' THEN 'lost' END,lead_closed_at)) e(kind,stamp)
   WHERE e.kind IS NOT NULL
-  UNION
+  UNION ALL
   SELECT m.contact_id,'Kommo',m.reference,
     CASE r.payload#>>'{value_after,0,lead_status,id}' WHEN '142' THEN 'won' WHEN '143' THEN 'lost' END,
     to_char(to_timestamp((r.payload->>'created_at')::bigint) AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD')
@@ -96,7 +101,7 @@ export const segmentHistorySql = sourceSql + `, matched AS (
 )
 SELECT DISTINCT contact_id,origin,reference,kind,day FROM events`;
 
-export const portfolioHistorySql = sourceSql +  `, audit AS (
+export const portfolioHistorySql = sourceWithLeadPayload +  `, audit AS (
  SELECT r.payload->>'entity_id' AS reference,r.payload->>'created_at' AS stamp,
    r.payload->>'type' AS action,r.payload#>'{value_before,0}' AS before_value,
    r.payload#>'{value_after,0}' AS after_value

@@ -110,6 +110,54 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
 let pageContextId = taskFromHash();
 let page = pageContextId ? 'commercialTasks' : Object.keys(pageAnchors).find(key => pageAnchors[key] === location.hash) || 'dashboard';
 let data, editing, search = '';
+let crmDataLoad, crmRecordsLoad;
+let crmSession = 0;
+
+function loadCrmRecords() {
+  if (crmRecordsLoad) return crmRecordsLoad;
+  const request = apiFetch('/api/crm').then(response => {
+    if (!response.ok) throw Error('Falha ao carregar o CRM.');
+    return response.json();
+  });
+  crmRecordsLoad = request;
+  const clear = () => { if (crmRecordsLoad === request) crmRecordsLoad = undefined; };
+  void request.then(clear,clear);
+  return request;
+}
+
+function ensureCrmData() {
+  if (data) return Promise.resolve();
+  if (crmDataLoad) return crmDataLoad;
+  const request = refresh(false);
+  crmDataLoad = request;
+  const clear = () => { if (crmDataLoad === request) crmDataLoad = undefined; };
+  void request.then(clear,clear);
+  return request;
+}
+
+async function segmentContext() {
+  if (data) return {data,directory};
+  const records = await loadCrmRecords();
+  return {data:records,directory:{companies:new Map(records.companies.map(row => [row.id,row]))}};
+}
+
+async function openSegmentContact(table, id, stillOpen) {
+  const session = crmSession;
+  const alert = $('#alert');
+  const loading = 'Carregando ficha do contato…';
+  if (!data) {
+    alert.textContent = loading;
+    try { await ensureCrmData(); }
+    catch (error) {
+      if (crmSession === session && stillOpen()) alert.textContent = error.message;
+      return;
+    } finally {
+      if (alert.textContent === loading) alert.textContent = '';
+    }
+  }
+  if (crmSession === session && stillOpen()) form(table,id);
+}
+
 const directoryPageSize = 50;
 let directoryPage = 1, directoryFilter = '', directory;
 
@@ -496,6 +544,8 @@ function showAuthForm(step) {
 }
 
 function showLogin(message = '') {
+  crmSession++;
+  crmDataLoad = crmRecordsLoad = undefined;
   TaskReminders.stop();
   KommoImport.endSession();
   data = undefined;
@@ -506,6 +556,7 @@ function showLogin(message = '') {
   $('.account-menu').open = false;
   if ($('dialog').open) $('dialog').close();
   $('.frame').hidden = true;
+  $('#content').replaceChildren();
   $('#login-screen').hidden = false;
   pendingAuth = undefined;
   Object.values(authForms).forEach(form => form.reset());
@@ -522,10 +573,13 @@ async function apiFetch(url, options) {
   return response;
 }
 async function enterCrm(username, name) {
+  const session = crmSession;
   setAccountDisplay(username, name);
   $('#login-screen').hidden = true;
   $('.frame').hidden = false;
-  await refresh();
+  if (page === 'segments') { draw(); KommoImport.resume(); }
+  else await refresh();
+  if (session !== crmSession) return;
   TaskReminders.start({username, apiFetch,
     openTask: id => changePage('commercialTasks', id),
     openTasks: () => changePage('commercialTasks')
@@ -673,7 +727,18 @@ function closeCrmSearch() {
 
 function drawCrmSearch() {
   const query = $('#crm-search').value.trim();
-  if (!data || !directory || query.length < 2) { closeCrmSearch(); return; }
+  if (query.length < 2) { closeCrmSearch(); return; }
+  if (!data) {
+    const input = $('#crm-search');
+    if (crmDataLoad) return;
+    const session = crmSession;
+    void ensureCrmData().then(() => {
+      if (crmSession === session && document.activeElement === input) drawCrmSearch();
+    }).catch(() => {
+      if (crmSession === session) $('#crm-search-status').textContent = 'Não foi possível carregar a busca. Tente novamente.';
+    });
+    return;
+  }
   const term = normalizeSearch(query);
   const inDirectory = directoryMatch(query);
   const searches = [
@@ -1093,6 +1158,30 @@ function draw() {
   const opportunities = page === 'deals' && boardView === 'deals';
   $('#content').classList.toggle('opportunity-view', opportunities);
   TaskReminders.setTitle(pages[page] + ' | CRM Apito de Mestre');
+  if (page === 'segments') {
+    ContactSegments.mount($('#content'), segmentContext, apiFetch, openSegmentContact, changePage);
+    return;
+  }
+  if (!data) {
+    const loading = document.createElement('p');
+    loading.setAttribute('role','status');
+    loading.textContent = 'Carregando CRM…';
+    $('#content').replaceChildren(loading);
+    const session = crmSession;
+    void ensureCrmData().then(() => {
+      if (loading.isConnected && crmSession === session) { draw(); KommoImport.resume(); }
+    }).catch(error => {
+      if (!loading.isConnected || crmSession !== session) return;
+      loading.textContent = error.message + ' ';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'text-link';
+      retry.textContent = 'Tentar novamente';
+      retry.onclick = draw;
+      loading.append(retry);
+    });
+    return;
+  }
   if (page === 'leadOrigins') {
     LeadOrigins.mount($('#content'), {apiFetch});
     return;
@@ -1142,7 +1231,6 @@ function draw() {
     return;
   }
   if (page === 'staffing') { EventStaffing.mount($('#content'), data, directory, apiFetch, pageContextId); return; }
-  if (page === 'segments') { ContactSegments.mount($('#content'), data, directory, apiFetch, form, changePage); return; }
   if (page === 'automations') {
     AutomationFlows.mount($('#content'), {apiFetch, stages:data.stages, deals:data.deals});
     return;
@@ -1804,9 +1892,9 @@ function form(table, id, trail = [], initial = {}) {
   (wasOpen || matchMedia('(pointer: coarse)').matches ? $('#modalTitle') : editor.elements.name).focus({preventScroll:true});
 }
 async function refresh(render = true) {
-  const response = await apiFetch('/api/crm');
-  if (!response.ok) throw Error('Falha ao carregar o CRM.');
-  const records = await response.json();
+  const session = crmSession;
+  const records = await loadCrmRecords();
+  if (crmSession !== session) return;
   records.historyUnavailable = true;
   try {
     const historyResponse = await apiFetch('/api/commercial-history');
@@ -1818,6 +1906,7 @@ async function refresh(render = true) {
   } catch (error) {
     if (!$('#login-screen').hidden) throw error;
   }
+  if (crmSession !== session) return;
   data = records;
   directory = buildDirectory(data);
   directory.portfolio = portfolioRanks(data);
