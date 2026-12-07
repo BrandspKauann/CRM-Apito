@@ -75,7 +75,7 @@ test('isola o responsável, ignora sessões vencidas e respeita a resposta do pr
       CREATE SCHEMA crm;
       CREATE SCHEMA crm_auth;
       CREATE TABLE crm.commercial_tasks (
-        id integer PRIMARY KEY, due_on date NOT NULL, completed_at timestamptz, responsible text, created_by text
+        id integer PRIMARY KEY, due_on date NOT NULL, completed_at timestamptz, responsible text, created_by text, created_at timestamptz NOT NULL DEFAULT now()
       );
       CREATE TABLE crm_auth.sessions (digest text PRIMARY KEY, username text NOT NULL, expires_at timestamptz NOT NULL);
       GRANT USAGE ON SCHEMA crm TO crm_automation_worker;
@@ -97,7 +97,7 @@ test('isola o responsável, ignora sessões vencidas e respeita a resposta do pr
       await query(`INSERT INTO crm_auth.sessions VALUES ($1,$2,now()+$3::integer*interval '1 hour')`,
         [digest,username,expired ? -1 : 3]);
       await query(`INSERT INTO crm.task_push_subscriptions(username,endpoint,subscription,created_at,expires_at,session_digest)
-        SELECT username,$2,$3::jsonb,now()-interval '1 day',expires_at,digest FROM crm_auth.sessions WHERE digest=$1`,
+        SELECT username,$2,$3::jsonb,now()-interval '1 minute',expires_at,digest FROM crm_auth.sessions WHERE digest=$1`,
         [digest,endpoint,subscription]);
     }
     await db.exec('SET ROLE crm_automation_worker');

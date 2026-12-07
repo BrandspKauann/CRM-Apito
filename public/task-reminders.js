@@ -60,7 +60,8 @@ window.TaskReminders = (() => {
     toastText.textContent = '';
   }
   function renderControls() {
-    soundButton.disabled = !soundType;
+    bell.disabled = !active;
+    soundButton.disabled = !active || !soundType;
     soundButton.textContent = active?.sound ? 'Desativar som' : 'Ativar som';
     soundButton.setAttribute('aria-pressed', String(Boolean(active?.sound)));
     desktopButton.disabled = !desktopSupported || !active?.publicKey || active.desktopBusy;
@@ -286,6 +287,7 @@ window.TaskReminders = (() => {
       controller:new AbortController(), items:[], unreadCount:0, reading:new Set(), seen:new Set(),
       timer:setInterval(refresh, 20000)};
     active = session;
+    render();
     void loadPushState(session).catch(() => {});
     void refresh();
   }

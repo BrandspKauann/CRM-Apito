@@ -6,7 +6,7 @@ const attemptLimit = 5;
 const providerTimeout = 7_000;
 const eligible = `t.completed_at IS NULL AND t.remind_at <= statement_timestamp()
   AND t.remind_at > statement_timestamp() - interval '24 hours'
-  AND s.created_at <= t.remind_at AND s.expires_at > statement_timestamp()`;
+  AND s.created_at <= greatest(t.remind_at,t.created_at) AND s.expires_at > statement_timestamp()`;
 
 export function createTaskPushTransport(config, {webPush, fetcher = fetch}) {
   const {publicKey, privateKey, subject} = config;

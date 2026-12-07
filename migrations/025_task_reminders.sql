@@ -61,7 +61,7 @@ BEGIN
     EXECUTE format('GRANT USAGE ON SEQUENCE crm.task_push_subscriptions_id_seq TO %I', app_role);
   END LOOP;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='crm_automation_worker') THEN
-    GRANT SELECT (id, assignee_username, remind_at, completed_at) ON crm.commercial_tasks TO crm_automation_worker;
+    GRANT SELECT (id, assignee_username, remind_at, completed_at, created_at) ON crm.commercial_tasks TO crm_automation_worker;
     GRANT SELECT, DELETE ON crm.task_push_subscriptions TO crm_automation_worker;
     GRANT SELECT, INSERT, UPDATE, DELETE ON crm.task_push_deliveries TO crm_automation_worker;
   END IF;
