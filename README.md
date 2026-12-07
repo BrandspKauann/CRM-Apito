@@ -29,6 +29,10 @@ Esta versão da aplicação exige os schemas `brain` e `crm` já migrados. A pre
 
 Para gerar os dois segredos independentemente: `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
 
+## Notas fiscais
+
+Em **Gestão → Notas fiscais**, a equipe fiscal pode preparar e salvar rascunhos de NFS-e, copiar os dados e abrir o Emissor Nacional. A emissão é concluída no portal. Use a [migração 020](migrations/020_nfse_drafts.sql) para habilitar o armazenamento dos rascunhos. As contas atuais de administração e contato da Apito têm acesso. A variável privada `CRM_NFSE_USERS` permite autorizar contas adicionais, separadas por vírgulas.
+
 ## Segurança e operação
 
 Aplique a [migração de autenticação](migrations/019_crm_accounts.sql) com o papel administrador do PostgreSQL antes de publicar esta versão. As contas cadastradas e as sessões ficam em tabelas privadas no PostgreSQL da VPS. Os cookies usam `HttpOnly` e `SameSite=Strict`. A opção **Lembrar do login** mantém a sessão por até 30 dias neste dispositivo. **Sair** revoga a sessão atual.

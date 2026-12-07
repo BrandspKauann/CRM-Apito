@@ -2,6 +2,7 @@ const $ = selector => document.querySelector(selector);
 const pages = {
   dashboard: 'Dashboard',
   finance: 'Financeiro',
+  nfse: 'Notas fiscais',
   companies: 'Empresas',
   contacts: 'Contatos',
   segments: 'Segmentação de contatos',
@@ -25,7 +26,7 @@ const navigationGroups = [
   {title: 'CRM', pages: ['dashboard']},
   {title: 'Comercial', pages: ['commercialInbox', 'leadOrigins', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'whatsapp', 'contacts', 'companies', 'segments']},
   {title: 'Operação', pages: ['operations', 'venueList', 'inventoryList', 'partnerList', 'casting', 'staffing']},
-  {title: 'Gestão', pages: ['finance', 'integrations', 'automations']}
+  {title: 'Gestão', pages: ['finance', 'nfse', 'integrations', 'automations']}
 ];
 const commercialPages = ['commercialPipelines', 'commercialTasks', 'commercialInbox', 'commercialConversations'];
 const operationViews = {
@@ -35,7 +36,7 @@ const operationViews = {
 const pageAnchors = {
   dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
   partnerList: '#parceiros', casting: '#casting', staffing: '#escalas', whatsapp: '#whatsapp', automations: '#automacoes',
-  segments: '#segmentacao-de-contatos'
+  segments: '#segmentacao-de-contatos', nfse: '#notas-fiscais'
 };
 const singular = { companies: 'empresa', contacts: 'contato', deals: 'oportunidade' };
 const labels = {
@@ -66,6 +67,7 @@ const navEmblems = {
   automations: '<path d="M14 1 3 14h8l-1 9L22 9h-9z"/>',
   dashboard: '<path d="M2 3h2v17h18v2H2zM7 13h3v5H7zm5-4h3v9h-3z"/><path class="ink-accent" d="M17 5h4v13h-4z"/>',
   finance: '<path d="M2 5h19v4H2zm0 5h20v11H2z"/><path class="ink-accent" d="M14 12h9v7h-9z"/><circle class="ink-cut" cx="17" cy="15.5" r="1.2"/>',
+  nfse: '<path d="M5 2h14v20l-3-2-4 2-4-2-3 2z"/><path class="ink-cut" d="M8 6h8v2H8zm0 4h8v2H8zm0 4h5v2H8z"/>',
   companies: '<path d="m2 7 12-5v19H2z"/><path class="ink-accent" d="m16 8 6 3v10h-6z"/><path class="ink-cut" d="M5 9h2v3H5zm5-2h2v3h-2zm-5 7h2v3H5zm5-2h2v3h-2zm-2 6h3v3H8zm10-5h2v3h-2z"/>',
   segments: '<path d="M2 3h20l-7 8H9z"/><path class="ink-accent" d="M9 13h6v6l-6 3z"/>',
   contacts: '<path class="ink-accent" d="m5 4 14-3 3 16-4 1V6H5z"/><path d="M2 7h16v15H2z"/><circle class="ink-cut" cx="10" cy="12" r="2.3"/><path class="ink-cut" d="M5.5 19c0-5.5 9-5.5 9 0z"/>',
@@ -973,6 +975,7 @@ function draw() {
   $('#subtitle').textContent = ({
     dashboard: 'Seu comercial, em um só lugar.',
     finance: 'Acompanhe o saldo, os recebimentos, os pagamentos e o resultado dos eventos.',
+    nfse: 'Prepare os dados da NFS-e e salve rascunhos no CRM.',
     companies: 'Organize as empresas com quem você se relaciona.',
     segments: 'Combine regras para criar listas de contatos e consultar quem atende aos critérios.',
     contacts: 'Consulte telefones, e-mails e empresas vinculadas.',
@@ -1026,6 +1029,10 @@ function draw() {
         if (directory.contacts.has(Number(id))) form('contacts', Number(id));
       }
     });
+    return;
+  }
+  if (page === 'nfse') {
+    Nfse.mount($('#content'), {apiFetch});
     return;
   }
   if (Object.hasOwn(operationViews, page)) {
