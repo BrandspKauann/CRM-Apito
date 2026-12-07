@@ -14,7 +14,7 @@ import {handleStaffing, handleStaffingInvite} from './staffing.mjs';
 import {handleStaffingCast} from './staffing-cast.mjs';
 import {handleIntegration, readKommoChanges, readKommoIncoming, readMeEventos} from './integrations.mjs';
 import {handleOperations} from './operations.mjs';
-import {handleCommercialWorkspace} from './commercial-workspace.mjs';
+import {handleCommercialWorkspace, opportunityLinkRequired} from './commercial-workspace.mjs';
 import {handleRecordActivity, normalizeLeadOriginOverride} from './record-activity.mjs';
 import {handleDashboard} from './intelligent-dashboard.mjs';
 import {leadOrigins} from './lead-origins.mjs';
@@ -262,15 +262,20 @@ export async function handler(req, res) {
     if (automation) return await rulesApi(req,res,body,stages,json);
     if (moveDeal) {
       if (!stages.includes(body?.stage)) { json(res, 400, {error:'Etapa inválida'}); return; }
-      const result = await writeDeal('UPDATE deals SET stage = $1 WHERE id = $2 RETURNING id, stage', [body.stage, id],id);
-      if (!result.rowCount) { json(res, 404, {error:'Negócio não encontrado'}); return; }
+      const result = await writeDeal(`
+        UPDATE deals SET stage=$1 WHERE id=$2 AND (contact IS NOT NULL OR company IS NOT NULL) RETURNING id,stage
+      `,[body.stage,id],id);
+      if (!result.rowCount) {
+        const exists = await query('SELECT id FROM deals WHERE id=$1',[id]);
+        return exists.rowCount ? json(res,409,{error:opportunityLinkRequired}) : json(res,404,{error:'Negócio não encontrado'});
+      }
       json(res, 200, result.rows[0]); return;
     }
     if (!body || typeof body.name !== 'string' || !body.name.trim()) {
       json(res, 400, {error:'Informe um nome'}); return;
     }
     if (table === 'deals') {
-      const error = (!body.contact && !body.company) ? 'Vincule a oportunidade a um contato ou a uma empresa.' : followUpError(body);
+      const error = (!body.contact && !body.company) ? opportunityLinkRequired : followUpError(body);
       if (error) { json(res, 400, {error}); return; }
     }
     const cols = writableFields(fields[table], body, Boolean(id));

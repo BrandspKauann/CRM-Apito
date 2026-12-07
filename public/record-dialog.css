@@ -358,6 +358,50 @@
 #record-dialog .record-link-editors label + label { margin-block-start: 10px; }
 #record-dialog .record-link-editors .opportunity-picker + label + .opportunity-picker { margin-block-start: 16px; }
 
+#record-dialog .deal-link-required {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  font-weight: 650;
+}
+#record-dialog .deal-link-help { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
+#record-dialog .opportunity-picker-heading {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+#record-dialog :is([data-link-new],[data-link-create]).record-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 42px;
+  padding-inline: 11px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  color: var(--accent);
+  font-weight: 650;
+}
+#record-dialog .opportunity-create {
+  min-width: 0;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--record-panel);
+}
+#record-dialog .opportunity-create legend { color: var(--ink); font-weight: 650; }
+#record-dialog .opportunity-create-fields { display: grid; gap: 8px; }
+#record-dialog .opportunity-create-actions { display: flex; gap: 8px; margin-top: 8px; justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 480px) {
+  #record-dialog .opportunity-picker-heading { grid-template-columns: minmax(0,1fr); }
+  #record-dialog [data-link-new] { justify-self: start; }
+}
+
 #record-dialog .opportunity-picker .opportunity-results:not(:empty) {
   margin-block-start: 6px;
   padding: 4px;

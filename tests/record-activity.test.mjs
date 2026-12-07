@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import {Readable} from 'node:stream';
 import test from 'node:test';
 import {pathToFileURL} from 'node:url';
+import {Pool} from 'pg';
 import {handleRecordActivity, normalizeLeadOriginOverride} from '../record-activity.mjs';
 
 async function request(url,query,method='GET') {
@@ -13,14 +16,15 @@ async function request(url,query,method='GET') {
   return handled ? response : null;
 }
 const notQueried = () => assert.fail('A requisição inválida não deve consultar o banco');
+const fixtureAuth = {
+  CRM_ADMIN_USER:'fixture',
+  CRM_ADMIN_PASSWORD:'senha-ficticia-de-teste',
+  CRM_SESSION_SECRET:'segredo-ficticio-para-historico-comercial',
+  CRM_ENCRYPTION_KEY:'f'.repeat(64),
+};
 
 test('exige sessão antes de retornar histórico comercial', async () => {
-  const config = {
-    CRM_ADMIN_USER:'fixture',
-    CRM_ADMIN_PASSWORD:'senha-ficticia-de-teste',
-    CRM_SESSION_SECRET:'segredo-ficticio-para-historico-comercial',
-    CRM_ENCRYPTION_KEY:'f'.repeat(64),
-  };
+  const config = fixtureAuth;
   const previous = Object.fromEntries(Object.keys(config).map(key => [key,process.env[key]]));
   Object.assign(process.env,config);
   try {
@@ -73,6 +77,82 @@ test('distingue ficha inexistente de uma ficha com histórico vazio', async () =
 });
 
 const pgLiteModule = process.env.CRM_TEST_PGLITE_MODULE || process.env.LEAD_NOTIFICATION_TEST_PGLITE_MODULE;
+test('bloqueia alterações de etapa, funil e novas tarefas de oportunidades legadas sem vínculo', {
+  skip: !pgLiteModule && 'Defina CRM_TEST_PGLITE_MODULE para usar PostgreSQL isolado.',
+}, async t => {
+  const {PGlite} = await import(pathToFileURL(pgLiteModule));
+  const fixture = await PGlite.create();
+  const config = {...fixtureAuth,DATABASE_URL:'postgresql://fixture@localhost/fixture',CRM_VPS_CONNECTION:''};
+  const previous = Object.fromEntries(Object.keys(config).map(key => [key,process.env[key]]));
+  Object.assign(process.env,config);
+
+  async function run(sql,params) {
+    if (params === undefined) return (await fixture.exec(sql)).at(-1);
+    const result = await fixture.query(sql,params);
+    return {...result,rowCount:result.rows.length};
+  }
+  t.mock.method(Pool.prototype,'query',run);
+  t.mock.method(Pool.prototype,'connect',async () => ({query:run,release() {}}));
+  const {handler} = await import('../server.mjs');
+  const {closeDatabase} = await import('../db.mjs');
+  const session = Buffer.from(JSON.stringify({user:fixtureAuth.CRM_ADMIN_USER,expires:Date.now()+60_000})).toString('base64url');
+  const mac = createHmac('sha256',fixtureAuth.CRM_SESSION_SECRET).update(session).digest('base64url');
+  async function api(method,url,body) {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]),{
+      method,url,headers:{'content-type':'application/json',cookie:'crm_apito_session='+session+'.'+mac},
+    });
+    let response;
+    await handler(req,{
+      writeHead(status) { response={status}; return this; },
+      end(value) { response.body=JSON.parse(value); },
+    });
+    return response;
+  }
+  try {
+    await fixture.exec(`
+      CREATE SCHEMA crm;
+      CREATE SCHEMA brain;
+      SET search_path TO crm,brain,public;
+      CREATE TABLE brain.companies(id integer PRIMARY KEY);
+      CREATE TABLE brain.contacts(id integer PRIMARY KEY,name text,email text);
+      CREATE TABLE crm.deals(id integer PRIMARY KEY,name text NOT NULL,stage text NOT NULL,
+        contact integer REFERENCES brain.contacts(id), company integer REFERENCES brain.companies(id));
+      INSERT INTO brain.companies VALUES (1);
+      INSERT INTO crm.deals VALUES (11,'Sem vínculo','Prospecção',NULL,NULL),(12,'Ligada à empresa','Prospecção',NULL,1);
+    `);
+    await fixture.exec(await readFile(new URL('../migrations/008_commercial_workspace.sql',import.meta.url),'utf8'));
+    const migration = await readFile(new URL('../migrations/024_deal_requires_link.sql',import.meta.url),'utf8');
+    await fixture.exec(migration);
+    await fixture.exec(migration);
+    await assert.rejects(fixture.query("UPDATE deals SET name='Mutação sem vínculo' WHERE id=11"),{code:'23514'});
+    await assert.rejects(fixture.query("INSERT INTO deals(id,name,stage) VALUES (13,'Novo sem vínculo','Prospecção')"),{code:'23514'});
+    const missingLink = {status:409,body:{error:'Vincule a oportunidade a um contato ou a uma empresa.'}};
+    const tasks = '/api/commercial-workspace/tasks';
+    const task = {title:'Preparar apresentação',kind:'task',responsible:'Equipe de teste',due_on:'2026-12-10'};
+    assert.deepEqual(await api('PATCH','/api/deals/11',{stage:'Proposta'}),missingLink);
+    assert.equal((await api('PATCH','/api/deals/99',{stage:'Proposta'})).status,404);
+    assert.deepEqual(await api('PATCH','/api/deals/12',{stage:'Proposta'}),{status:200,body:{id:12,stage:'Proposta'}});
+    assert.deepEqual(await api('PUT','/api/commercial-workspace/deals/11/pipeline',{pipeline_id:1}),missingLink);
+    assert.equal((await api('PUT','/api/commercial-workspace/deals/12/pipeline',{pipeline_id:1})).status,200);
+    assert.deepEqual(await api('POST',tasks,{...task,deal_id:11}),missingLink);
+    const linkedTask = await api('POST',tasks,{...task,deal_id:12});
+    assert.equal(linkedTask.status,201);
+    assert.deepEqual(await api('PATCH',tasks+'/'+linkedTask.body.id,{...task,deal_id:11}),missingLink);
+    assert.equal((await api('POST',tasks,{...task,company_id:1})).status,201);
+    assert.deepEqual((await fixture.query('SELECT stage FROM deals WHERE id=11')).rows,[{stage:'Prospecção'}]);
+    await fixture.query('UPDATE deals SET company=1 WHERE id=11');
+    assert.equal((await api('PATCH','/api/deals/11',{stage:'Proposta'})).status,200);
+    assert.equal((await api('POST',tasks,{...task,deal_id:11})).status,201);
+  } finally {
+    await closeDatabase();
+    await fixture.close();
+    for (const [key,value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key]=value;
+    }
+  }
+});
+
 test('reúne eventos persistidos do vínculo correto e pagina incluindo frações de milissegundo', {
   skip: !pgLiteModule && 'Defina CRM_TEST_PGLITE_MODULE para usar PostgreSQL isolado.',
 }, async () => {

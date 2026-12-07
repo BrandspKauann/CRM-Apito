@@ -162,7 +162,7 @@ const RecordRelationships = (() => {
     const editor = dialog.querySelector('form');
     const baseline = new URLSearchParams(new FormData(editor)).toString();
     function go(target, path) {
-      if (editor.querySelector('#record-save').disabled || dialog.querySelector('[data-saving=true]')) return;
+      if (dialog.querySelector('[data-saving=true]')) return;
       const current = new URLSearchParams(new FormData(editor)).toString();
       if (current !== baseline && !window.confirm('Descartar as alterações desta ficha para abrir outra?')) return;
       openRecord(target.table, target.id, path);

@@ -310,18 +310,32 @@ function mountOpportunityPicker(key, id) {
   const isContact = key === 'contact';
   const table = isContact ? 'contacts' : 'companies';
   const entity = isContact ? 'contato' : 'empresa';
+  const newLabel = isContact ? 'Novo contato' : 'Nova empresa';
   const select = $('#fields select[name="' + key + '"]');
   const label = select.closest('label');
   label.hidden = true;
   const panel = document.createElement('section');
   panel.className = 'opportunity-picker';
-  panel.innerHTML = '<label>Buscar ' + entity + '<input type="search" autocomplete="off" maxlength="180"></label>' +
-    '<div class="opportunity-selection"></div><div class="opportunity-results"></div><small role="status"></small>';
+  panel.innerHTML = '<div class="opportunity-picker-heading"><label>Buscar ' + entity +
+    '<input type="search" autocomplete="off" maxlength="180"></label><button type="button" class="record-outline" data-link-new>' +
+    icon('plus',16) + ' ' + newLabel + '</button></div>' +
+    '<div class="opportunity-selection"></div><div class="opportunity-results"></div>' +
+    '<fieldset class="opportunity-create" hidden><legend>' + newLabel + '</legend><div class="opportunity-create-fields">' +
+    '<label>Nome ' + (isContact ? 'do contato' : 'da empresa') + '<input form="record-link-form" data-new-field="name" maxlength="200" required></label>' +
+    (isContact ? '<label>E-mail<input form="record-link-form" type="email" data-new-field="email"></label>' +
+      '<label>Telefone<input form="record-link-form" type="tel" data-new-field="phone"></label>' : '<label>Cidade<input form="record-link-form" data-new-field="city"></label>') +
+    '</div><div class="opportunity-create-actions"><button type="button" data-link-cancel>Cancelar cadastro</button>' +
+    '<button type="button" class="record-outline" data-link-create>Cadastrar e vincular</button></div></fieldset><small role="status"></small>';
   label.after(panel);
   const input = panel.querySelector('input');
   const selection = panel.querySelector('.opportunity-selection');
   const results = panel.querySelector('.opportunity-results');
   const status = panel.querySelector('[role="status"]');
+  const draft = panel.querySelector('.opportunity-create');
+  const newButton = panel.querySelector('[data-link-new]');
+  const createButton = draft.querySelector('[data-link-create]');
+  const inputs = [...draft.querySelectorAll('[data-new-field]')];
+  const nameInput = inputs[0];
   input.placeholder = isContact ? 'Nome, e-mail ou telefone' : 'Nome da empresa ou cidade';
 
   function button(text, action) {
@@ -340,41 +354,68 @@ function mountOpportunityPicker(key, id) {
       input.focus();
     }));
     input.value = '';
+    draft.hidden = true;
+    newButton.setAttribute('aria-expanded','false');
     render();
     select.dispatchEvent(new Event('change'));
   }
 
-  async function create(name) {
-    const form = select.form;
-    const submit = form.querySelector('[type="submit"]');
-    if (submit.disabled) return;
-    const fields = {name};
+  function openCreate() {
+    if (recordEditorBusy()) return;
+    if (draft.hidden) {
+      for (const field of inputs) field.value = '';
+      nameInput.value = input.value.trim();
+    }
+    draft.hidden = false;
+    newButton.setAttribute('aria-expanded','true');
+    nameInput.focus();
+  }
+
+  async function create() {
+    if (recordEditorBusy()) return;
+    nameInput.value = nameInput.value.trim();
+    if (inputs.some(field => !field.reportValidity())) return;
+    const fields = Object.fromEntries(inputs.map(field => [field.dataset.newField,field.value.trim()]));
     if (isContact) {
-      fields.company = Number(form.elements.company.value) || null;
-      fields.email = '';
-      fields.phone = '';
-    } else fields.city = '';
-    submit.disabled = input.disabled = true;
+      fields.company = Number(select.form.elements.company.value) || null;
+    }
+    draft.dataset.saving = 'true';
+    draft.disabled = input.disabled = newButton.disabled = true;
+    updateRecordSave();
     results.replaceChildren();
     status.textContent = 'Cadastrando…';
     try {
       const response = await apiFetch('/api/' + table, {
         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(fields)
       });
-      const result = await response.json();
-      if (!response.ok) throw Error(result.error || 'Falha ao cadastrar.');
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        if (result?.code === 'duplicate_contact') {
+          const match = directory[table].get(Number(result.id));
+          if (match) {
+            results.append(button('Vincular ' + match.name, () => choose(match)));
+            status.textContent = 'Esse contato já existe. Confira o cadastro para vincular.';
+            return;
+          }
+        }
+        throw Error(result?.error || 'Falha ao cadastrar.');
+      }
+      if (!Number.isInteger(result?.id) || result.id < 1) throw Error('O servidor não confirmou o cadastro.');
       if (!panel.isConnected || !data) return;
       const row = {...fields, id:result.id};
       data[table].push(row);
       directory = buildDirectory(data);
+      directory.portfolio = portfolioRanks(data);
       choose(row);
-      status.textContent = 'Cadastro criado e selecionado.';
+      status.textContent = 'Cadastro criado e selecionado. Salve a oportunidade para confirmar o vínculo.';
+      newButton.disabled = false;
+      newButton.focus({preventScroll:true});
     } catch (error) {
-      render();
       status.textContent = error.message;
     } finally {
-      submit.disabled = input.disabled = false;
-      if (panel.isConnected) input.focus();
+      delete draft.dataset.saving;
+      draft.disabled = input.disabled = newButton.disabled = false;
+      if (panel.isConnected) updateRecordSave();
     }
   }
 
@@ -394,9 +435,23 @@ function mountOpportunityPicker(key, id) {
     }
     if (!matches.length) status.textContent = 'Nenhum resultado.';
     else if (matches.length > 12) status.textContent = 'Refine a busca para encontrar mais resultados.';
-    results.append(button('Cadastrar ' + entity + ' “' + query + '”', () => create(query)));
   }
 
+  newButton.setAttribute('aria-expanded','false');
+  newButton.onclick = openCreate;
+  createButton.onclick = () => void create();
+  draft.querySelector('[data-link-cancel]').onclick = () => {
+    draft.hidden = true;
+    newButton.setAttribute('aria-expanded','false');
+    render();
+    newButton.focus({preventScroll:true});
+  };
+  draft.addEventListener('keydown',event=>{
+    if (event.key === 'Enter' && event.target.matches('input')) {
+      event.preventDefault();
+      void create();
+    }
+  });
   input.addEventListener('input', render);
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter') {
@@ -1453,7 +1508,21 @@ function recordField(table, row, key) {
 }
 
 function recordEditorBusy() {
-  return $('#record-save').disabled || Boolean($('#record-dialog [data-saving=true]'));
+  return Boolean($('#record-dialog [data-saving=true]'));
+}
+
+function hasOpportunityLink() {
+  const {contact,company} = $('#record-editor').elements;
+  return Boolean(contact?.value || company?.value);
+}
+
+function updateRecordSave() {
+  const missing = editing?.table === 'deals' && !hasOpportunityLink();
+  $('#record-save').disabled = missing || recordEditorBusy();
+  const reminder = $('#fields [data-link-required]');
+  if (!reminder) return;
+  reminder.hidden = !missing;
+  if (missing) reminder.closest('details').open = true;
 }
 
 function mountDealContactDetails(contactSelect) {
@@ -1582,6 +1651,7 @@ function form(table, id, trail = [], initial = {}) {
   const menu = dialog.querySelector('.record-menu');
   const menuBody = menu.querySelector('.record-menu-body');
   const deal = table === 'deals';
+  const savedWithoutLink = deal && Boolean(id) && !row.contact && !row.company;
   editing = { table, id };
   dialog.dataset.recordType = table;
   activity.replaceChildren();
@@ -1595,19 +1665,28 @@ function form(table, id, trail = [], initial = {}) {
   const title = (id ? 'Editar ' : table === 'contacts' ? 'Novo ' : 'Nova ') + singular[table];
   const field = key => recordField(table,row,key);
   const followup = '<div class="record-section-title"><h3>Acompanhamento</h3>'+
-    (id ? '<button type="button" class="record-outline" data-record-add-task>'+icon('plus',16)+' Adicionar tarefa</button>' : '')+'</div>';
-  fields.innerHTML = deal
-    ? '<div class="record-primary">' + ['name','amount','stage'].map(field).join('') + '</div>'+
-      '<section class="record-followup">'+followup+'<div class="record-followup-grid">'+
-      ['next_action','follow_up_on','notes'].map(field).join('')+'</div><div data-record-task></div></section>'+
-      '<details class="record-link-editors"><summary>Contato, empresa e origem</summary>'+
-      ['contact','company','lead_origin_override'].map(field).join('')+'</details>'
-    : keys[table].map(field).join('');
+    (id ? '<button type="button" class="record-outline" data-record-add-task' +
+      (savedWithoutLink ? ' disabled title="Salve um vínculo para adicionar tarefas."' : '') +
+      '>'+icon('plus',16)+' Adicionar tarefa</button>' : '')+'</div>';
+  if (deal) {
+    const followupFields = '<section class="record-followup">'+followup+'<div class="record-followup-grid">'+
+      ['next_action','follow_up_on','notes'].map(field).join('')+'</div><div data-record-task></div></section>';
+    const linkFields = '<details class="record-link-editors"><summary>Contato, empresa e origem</summary>'+
+      '<p class="deal-link-required" data-link-required role="status" hidden>Associe ou cadastre pelo menos um contato ou uma empresa para salvar a oportunidade.</p>'+
+      (savedWithoutLink ? '<p class="deal-link-help">Salve o vínculo para liberar tarefas e planejamento de eventos.</p>' : '')+
+      ['contact','company','lead_origin_override'].map(field).join('')+'</details>';
+    fields.innerHTML = '<div class="record-primary">' + ['name','amount','stage'].map(field).join('') + '</div>'+
+      (!row.contact && !row.company ? linkFields+followupFields : followupFields+linkFields);
+  } else {
+    fields.innerHTML = keys[table].map(field).join('');
+  }
   if (table === 'contacts') mountLinkPicker('company', row.company);
   if (deal) {
     mountOpportunityPicker('contact', row.contact);
     mountOpportunityPicker('company', row.company);
     mountDealContactDetails(editor.elements.contact);
+    editor.elements.contact.addEventListener('change',updateRecordSave);
+    editor.elements.company.addEventListener('change',updateRecordSave);
   }
   const relationships = RecordRelationships.mount(table, row, data, trail, form);
   $('#modalTitle').textContent = title;
@@ -1636,7 +1715,7 @@ function form(table, id, trail = [], initial = {}) {
       });
     };
   }
-  if (id) {
+  if (id && !savedWithoutLink) {
     const links = deal ? {deal_id:id, contact_id:row.contact, company_id:row.company} :
       table === 'contacts' ? {contact_id:id, company_id:row.company} : {company_id:id};
     RecordDialog.mountTask(fields.querySelector('[data-record-task]'), {
@@ -1664,16 +1743,19 @@ function form(table, id, trail = [], initial = {}) {
     return control;
   }
   if (id && deal) {
-    action(summary.actions,'Planejar evento',() => {
+    const plan = action(summary.actions,'Planejar evento',() => {
       if (!leaveEditor()) return;
       dialog.close();
       changePage('operations',id);
       $('#page-title').focus({preventScroll:true});
     },'calendar');
+    plan.disabled = savedWithoutLink;
+    if (savedWithoutLink) plan.title = 'Salve um vínculo para planejar o evento.';
     const remove = action(menuBody,'Excluir oportunidade',async () => {
       if (recordEditorBusy() || !window.confirm('Excluir a oportunidade “' + row.name + '”? O contato e a empresa serão preservados.')) return;
-      const submit = $('#record-save');
-      remove.disabled = submit.disabled = true;
+      editor.dataset.saving = 'true';
+      remove.disabled = true;
+      updateRecordSave();
       menu.open = false;
       $('#error').textContent = '';
       try {
@@ -1684,7 +1766,9 @@ function form(table, id, trail = [], initial = {}) {
       } catch (error) {
         (dialog.open ? $('#error') : $('#alert')).textContent = error.message;
       } finally {
-        remove.disabled = submit.disabled = false;
+        delete editor.dataset.saving;
+        remove.disabled = false;
+        updateRecordSave();
       }
     });
     remove.className = 'record-danger';
@@ -1703,6 +1787,7 @@ function form(table, id, trail = [], initial = {}) {
     });
   }
   menu.hidden = !menuBody.childElementCount;
+  updateRecordSave();
   const wasOpen = dialog.open;
   if (!wasOpen) dialog.showModal();
   dialog.scrollTop = 0;
@@ -1809,6 +1894,11 @@ content.addEventListener('pointerup', async event => {
   const deal = data.deals.find(item => item.id === Number(card.dataset.id));
   const stage = column.dataset.stage;
   if (!deal || deal.stage === stage || movesInProgress.has(deal.id)) return;
+  if (!deal.contact && !deal.company) {
+    form('deals',deal.id);
+    $('#fields .opportunity-picker input[type=search]')?.focus();
+    return;
+  }
   movesInProgress.add(deal.id);
   $('#alert').textContent = '';
   try {
@@ -1925,14 +2015,15 @@ recordDialog.addEventListener('cancel',event=>{ if (recordEditorBusy()) event.pr
 $('#record-editor').onsubmit = async event => {
   event.preventDefault();
   if (!editing || recordEditorBusy()) return;
-  const button = $('#record-save');
+  const editor = event.target;
   $('#error').textContent = '';
-  button.disabled = true;
+  editor.dataset.saving = 'true';
+  updateRecordSave();
   try {
     const { table, id } = editing;
-    const values = Object.fromEntries(new FormData(event.target));
+    const values = Object.fromEntries(new FormData(editor));
     if (table === 'deals') {
-      if (!values.contact && !values.company) throw Error('Vincule a oportunidade a um contato ou a uma empresa.');
+      if (!hasOpportunityLink()) throw Error('Vincule a oportunidade a um contato ou a uma empresa.');
       const amount = values.amount.trim() ? parseRecordAmount(values.amount) : 0;
       if (!Number.isFinite(amount)) throw Error('Confira o valor da oportunidade. Use um valor como 1.250,00.');
       values.amount = amount;
@@ -1952,7 +2043,8 @@ $('#record-editor').onsubmit = async event => {
   } catch (error) {
     (recordDialog.open ? $('#error') : $('#alert')).textContent = error.message;
   } finally {
-    button.disabled = false;
+    delete editor.dataset.saving;
+    updateRecordSave();
   }
 };
 start();

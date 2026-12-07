@@ -1,10 +1,11 @@
 import {authenticatedUsername} from './auth.mjs';
 import {writeDeal} from './automations.mjs';
-import {query} from './db.mjs';
+import {query, transaction} from './db.mjs';
 import {followUpError} from './follow-up.mjs';
 
 const base = '/api/commercial-workspace';
 const taskKinds = ['followup', 'meeting', 'task'];
+export const opportunityLinkRequired = 'Vincule a oportunidade a um contato ou a uma empresa.';
 import {websiteAttribution} from './lead-origins.mjs';
 
 const leadSources = ['manual', 'form', 'email', 'chat'];
@@ -88,8 +89,20 @@ async function savePipeline(body, pipelineId, stages) {
     : await query('INSERT INTO crm.commercial_pipelines(name,stages) VALUES($1,$2::jsonb) RETURNING *',[name,JSON.stringify(labels)]));
 }
 async function assignPipeline(body, dealId) {
-  return record(await query(`INSERT INTO crm.commercial_deal_pipelines(deal_id,pipeline_id) VALUES($1,$2)
-    ON CONFLICT (deal_id) DO UPDATE SET pipeline_id=excluded.pipeline_id RETURNING *`,[dealId,id(body.pipeline_id,true)]));
+  const pipelineId = id(body.pipeline_id,true);
+  return withLinkedDeal(dealId, async run => record(await run(`
+    INSERT INTO crm.commercial_deal_pipelines(deal_id,pipeline_id) VALUES($1,$2)
+    ON CONFLICT (deal_id) DO UPDATE SET pipeline_id=excluded.pipeline_id RETURNING *
+  `,[dealId,pipelineId])));
+}
+async function withLinkedDeal(dealId, operation) {
+  if (dealId === null) return operation(query);
+  return transaction(async client => {
+    const run = client.query.bind(client);
+    const deal = record(await run('SELECT contact,company FROM crm.deals WHERE id=$1 FOR SHARE',[dealId]));
+    if (deal.contact === null && deal.company === null) fail(opportunityLinkRequired,409);
+    return operation(run);
+  });
 }
 async function listTasks(url) {
   const completed = url.searchParams.get('status') === 'completed';
@@ -108,12 +121,13 @@ async function saveTask(body, taskId, author) {
   const notes = text(body.notes,{name:'observações',max:2000});
   if (!taskKinds.includes(body.kind)) fail('Selecione um tipo de tarefa.');
   if (!body.due_on || followUpError({follow_up_on:body.due_on})) fail('Informe um prazo válido.');
-  const values = [title,body.kind,responsible,body.due_on,notes,id(body.deal_id),id(body.contact_id),id(body.company_id)];
-  return record(taskId
-    ? await query(`UPDATE crm.commercial_tasks SET title=$1,kind=$2,responsible=$3,due_on=$4,notes=$5,
+  const dealId = id(body.deal_id);
+  const values = [title,body.kind,responsible,body.due_on,notes,dealId,id(body.contact_id),id(body.company_id)];
+  return withLinkedDeal(dealId, async run => record(taskId
+    ? await run(`UPDATE crm.commercial_tasks SET title=$1,kind=$2,responsible=$3,due_on=$4,notes=$5,
        deal_id=$6,contact_id=$7,company_id=$8 WHERE id=$9 RETURNING id`,[...values,taskId])
-    : await query(`INSERT INTO crm.commercial_tasks (title,kind,responsible,due_on,notes,deal_id,contact_id,company_id,created_by)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,[...values,author]));
+    : await run(`INSERT INTO crm.commercial_tasks (title,kind,responsible,due_on,notes,deal_id,contact_id,company_id,created_by)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,[...values,author])));
 }
 const importedLead = `SELECT concat(r.account_id,':',r.source_id) AS reference,
   coalesce(nullif(r.payload#>>'{_embedded,leads,0,name}',''),nullif(r.payload#>>'{_embedded,0,leads,0,name}',''),nullif(r.payload->>'source_name',''),'Entrada da Kommo') AS title,
