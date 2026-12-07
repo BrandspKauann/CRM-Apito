@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="/whatsapp.css">
   <link rel="stylesheet" href="/executive-theme.css">
   <link rel="stylesheet" href="/automation-flows.css">
+  <link rel="stylesheet" href="/record-dialog.css">
   <script src="/relationships.js" defer></script>
   <script src="/kommo-import.js" defer></script>
   <script src="/segments.js" defer></script>
@@ -37,6 +38,7 @@
   <script src="/nfse-issue.js" defer></script>
   <script src="/nfse.js" defer></script>
   <script src="/automation-flows.js" defer></script>
+  <script src="/record-dialog.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -140,10 +142,28 @@
       </main>
     </div>
   </div>
-  <dialog aria-labelledby="modalTitle"><form>
-    <div class="dialog-head"><h2 id="modalTitle"></h2></div>
-    <div id="fields"></div><p id="error" role="alert"></p>
-    <div class="actions"><button type="button" id="cancel">Cancelar</button><button type="submit">Salvar</button></div>
-  </form></dialog>
+  <dialog id="record-dialog" class="record-dialog" aria-labelledby="modalTitle">
+    <form id="record-editor">
+      <aside id="record-summary" class="record-summary" aria-label="Resumo da ficha"></aside>
+      <div class="record-dialog-main">
+        <div class="dialog-head">
+          <h2 id="modalTitle" tabindex="-1"></h2>
+          <div class="record-heading-actions">
+            <details class="record-menu" hidden>
+              <summary aria-label="Mais ações da ficha" title="Mais ações da ficha">···</summary>
+              <div class="record-menu-body"></div>
+            </details>
+            <button type="button" class="record-close" aria-label="Fechar ficha" title="Fechar ficha"></button>
+          </div>
+        </div>
+        <div id="fields"></div>
+        <section id="record-activity" class="record-activity" hidden></section>
+        <div id="record-related"></div>
+        <p id="error" role="alert"></p>
+        <div class="actions"><button type="button" id="cancel">Cancelar</button><button type="submit" id="record-save">Salvar</button></div>
+      </div>
+    </form>
+    <form id="record-task-form" hidden></form>
+  </dialog>
 </body>
 </html>

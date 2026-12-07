@@ -42,7 +42,8 @@ const singular = { companies: 'empresa', contacts: 'contato', deals: 'oportunida
 const labels = {
   name: 'Nome', city: 'Cidade', email: 'E-mail', phone: 'Telefone',
   company: 'Empresa', amount: 'Valor (R$)', contact: 'Contato',
-  stage: 'Etapa', notes: 'Observações', next_action: 'Próxima ação', follow_up_on: 'Data de acompanhamento'
+  stage: 'Etapa', notes: 'Observações', next_action: 'Próxima ação', follow_up_on: 'Data de acompanhamento',
+  lead_origin_override: 'Origem do lead'
 };
 const keys = {
   companies: ['name', 'city'],
@@ -60,6 +61,12 @@ const iconPaths = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
   drop: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+  close: '<path d="m5 5 14 14M19 5 5 19"/>',
+  edit: '<path d="m14 6 4 4M4 16v4h4L20 8a2.8 2.8 0 0 0-4-4Z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a16 16 0 0 1 0 18 16 16 0 0 1 0-18Z"/>',
+  envelope: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  phone: '<path d="M5 3h4l2 5-3 2a13 13 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2Z"/>',
+  pin: '<path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/>',
   check: '<path d="m5 12 4 4L19 6"/>'
 };
 // Solid silhouettes and a second ink for the navigation emblems.
@@ -1413,150 +1420,293 @@ async function showRecordDates(table, record, records, group) {
   message.hidden = !message.textContent;
 }
 
-function form(table, id, trail = [], initial = {}) {
-  const row = data[table].find(item => item.id === id) || initial;
-  editing = { table, id };
-  $('#modalTitle').textContent = (id ? 'Editar ' : table === 'contacts' ? 'Novo ' : 'Nova ') +
-    singular[table];
-  $('#fields').innerHTML = keys[table].map(key => {
-    let input;
-    if (key === 'contact' || key === 'company') {
-      input = '<select name="' + key + '"></select>';
-    } else if (key === 'stage') {
-      input = '<select name="stage">' + data.stages.map(stage =>
-        '<option value="' + esc(stage) + '" ' + (stage === row.stage ? 'selected' : '') + '>' + esc(stageLabel(stage)) + '</option>'
-      ).join('') + '</select>';
-    } else if (key === 'notes') {
-      input = '<textarea name="notes">' + esc(row.notes) + '</textarea>';
-    } else if (key === 'next_action') {
-      input = '<input name="next_action" maxlength="200" value="' + esc(row.next_action) + '">';
-    } else if (key === 'follow_up_on') {
-      input = '<input type="date" name="follow_up_on" min="0001-01-01" max="9999-12-31" value="' + esc(row.follow_up_on) + '">';
-    } else {
-      input = '<input name="' + key + '" ' +
-        (key === 'name' ? 'required maxlength="200"' : '') + ' type="' +
-        (key === 'amount' ? 'number' : key === 'email' ? 'email' :
-          key === 'phone' ? 'tel' : 'text') + '" ' +
-        (key === 'amount' ? 'min="0" step="0.01"' : '') +
-        ' value="' + esc(row[key]) + '">';
+const recordAmountFormatter = new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+function parseRecordAmount(value) {
+  const raw = value.trim();
+  if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(raw)) return Number(raw.replaceAll('.','').replace(',','.'));
+  return /^\d+(?:[,.]\d{1,2})?$/.test(raw) ? Number(raw.replace(',','.')) : NaN;
+}
+
+function recordField(table, row, key) {
+  const name = key === 'name' ? 'Nome '+(table === 'contacts' ? 'do ' : 'da ')+singular[table] : labels[key];
+  let input;
+  if (key === 'contact' || key === 'company') {
+    input = '<select name="' + key + '"></select>';
+  } else if (key === 'stage') {
+    input = '<select name="stage">' + data.stages.map(stage =>
+      '<option value="' + esc(stage) + '"' + (stage === row.stage ? ' selected' : '') + '>' + esc(stageLabel(stage)) + '</option>'
+    ).join('') + '</select>';
+  } else if (key === 'notes') {
+    input = '<textarea name="notes" rows="3">' + esc(row.notes) + '</textarea>';
+  } else if (key === 'amount') {
+    const amount = row.amount == null || row.amount === '' ? '' : recordAmountFormatter.format(Number(row.amount));
+    input = '<span class="record-money"><span aria-hidden="true">R$</span><input name="amount" inputmode="decimal" maxlength="26" value="'+esc(amount)+'"></span>';
+  } else {
+    const type = {follow_up_on:'date', email:'email', phone:'tel'}[key] || 'text';
+    const attrs = {name:'required maxlength="200"', next_action:'maxlength="200"',
+      lead_origin_override:'maxlength="100" placeholder="Ex.: Indicação"',
+      follow_up_on:'min="0001-01-01" max="9999-12-31"'}[key] || '';
+    input = '<input name="' + key + '" type="' + type + '" ' + attrs + ' value="' + esc(row[key]) + '">';
+  }
+  return '<label data-record-field="' + key + '"' + (key === 'name' || key === 'notes' ? ' class="record-full"' : '') +
+    '>' + name + input + '</label>';
+}
+
+function recordEditorBusy() {
+  return $('#record-save').disabled || Boolean($('#record-dialog [data-saving=true]'));
+}
+
+function mountDealContactDetails(contactSelect) {
+  const details = document.createElement('section');
+  details.className = 'linked-contact';
+  contactSelect.closest('label').nextElementSibling.after(details);
+  function show() {
+    const contact = directory.contacts.get(Number(contactSelect.value));
+    if (!contact) {
+      details.innerHTML = '<p>Vincule um contato ou selecione uma empresa.</p>';
+      return;
     }
-    return '<label>' + labels[key] + input + '</label>';
-  }).join('');
+    const entries = [['Empresa', linked('companies', contact.company)], ['E-mail', contact.email], ['Telefone', contact.phone]];
+    details.innerHTML = '<h3>' + esc(contact.name) + '</h3><dl>' + entries.map(([label, value]) =>
+      '<div><dt>' + label + '</dt><dd>' + esc(value || 'Não informado') + '</dd></div>').join('') + '</dl>';
+    const budgets = (contact.commercial_history || []).filter(group => group.origin === 'MeEventos');
+    const heading = document.createElement('h4');
+    heading.textContent = 'Orçamentos do contato · MeEventos';
+    details.append(heading);
+    const outcomes = {approved:'Aprovado', open:'Em aberto', lost:'Perdido ou recusado', closed_unknown:'Finalizado sem desfecho', cancelled:'Cancelado'};
+    for (const group of budgets) {
+      const line = document.createElement('p');
+      line.textContent = (outcomes[group.outcome] || group.outcome) + ' · ' + group.refs.map(id => '#' + id).join(', ');
+      details.append(line);
+    }
+    if (!budgets.length) {
+      const message = document.createElement('p');
+      message.textContent = data.historyUnavailable ? 'Histórico indisponível.' : 'Nenhum orçamento identificado no histórico deste contato.';
+      details.append(message);
+    }
+  }
+  contactSelect.addEventListener('change', show);
+  show();
+}
+
+function mountRecordSummary(table, id, editor, relationships) {
+  const fields = editor.elements;
+  const snapshot = $('#record-summary');
+  const kind = {deals:'Oportunidade',contacts:'Contato',companies:'Empresa'}[table];
+  const summaryLink = (iconName, value, caption, key, canOpen = false) =>
+    '<div class="record-summary-link">' + icon(iconName,25) + '<div class="record-summary-link-copy">' +
+    (canOpen ? '<button type="button" class="record-summary-open" data-record-open="'+key+'">'+esc(value)+'</button>' : '<strong>'+esc(value)+'</strong>') +
+    '<small>'+caption+'</small></div><button type="button" class="record-summary-edit" data-record-edit="'+key+
+    '" aria-label="Editar '+caption.toLocaleLowerCase('pt-BR')+'" title="Editar '+caption.toLocaleLowerCase('pt-BR')+'">'+icon('edit',20)+'</button></div>';
+  snapshot.innerHTML = '<p class="record-summary-kind">'+kind+'</p><h3 class="record-summary-name"></h3>'+
+    (table === 'deals' ? '<label class="record-summary-stage"><span class="stage-dot"></span></label><p class="record-summary-value"></p>' : '')+
+    '<div class="record-summary-links"></div><div class="record-summary-actions"></div>';
+  const title = snapshot.querySelector('.record-summary-name');
+  const links = snapshot.querySelector('.record-summary-links');
+  const actions = snapshot.querySelector('.record-summary-actions');
+  const amount = snapshot.querySelector('.record-summary-value');
+  let capturedOrigin = null;
+
+  function identity() {
+    title.textContent = fields.name.value.trim() || (id ? kind : (table === 'contacts' ? 'Novo ' : 'Nova ')+singular[table]);
+    if (amount) {
+      const value = parseRecordAmount(fields.amount.value);
+      amount.textContent = Number.isFinite(value) ? money(value) : 'A definir';
+    }
+  }
+  function linkedRow(key) {
+    return directory[key === 'contact' ? 'contacts' : 'companies'].get(Number(fields[key]?.value));
+  }
+  function showLinks() {
+    const contact = linkedRow('contact');
+    const company = linkedRow('company');
+    links.innerHTML = table === 'deals'
+      ? summaryLink('users', contact?.name || 'Sem contato vinculado', 'Contato', 'contact', Boolean(contact && relationships))+
+        summaryLink('building', company?.name || 'Sem empresa vinculada', 'Empresa', 'company', Boolean(company && relationships))+
+        summaryLink('globe', fields.lead_origin_override.value.trim() || capturedOrigin || 'Não informada', 'Origem do lead', 'lead_origin_override')
+      : table === 'contacts'
+        ? summaryLink('building', company?.name || 'Sem empresa vinculada', 'Empresa', 'company', Boolean(company && relationships))+
+          summaryLink('envelope', fields.email.value || 'Não informado', 'E-mail', 'email')+
+          summaryLink('phone', fields.phone.value || 'Não informado', 'Telefone', 'phone')
+        : summaryLink('pin',fields.city.value || 'Não informada','Cidade','city');
+  }
+  fields.name.addEventListener('input', identity);
+  fields.amount?.addEventListener('input', identity);
+  for (const key of ['contact','company']) fields[key]?.addEventListener('change', showLinks);
+  for (const key of ['lead_origin_override','email','phone','city']) fields[key]?.addEventListener('input', showLinks);
+  if (fields.stage) {
+    const stage = fields.stage.cloneNode(true);
+    stage.removeAttribute('name');
+    stage.setAttribute('aria-label','Etapa no resumo');
+    const group = snapshot.querySelector('.record-summary-stage');
+    group.append(stage);
+    function showStage() {
+      stage.value = fields.stage.value;
+      group.querySelector('.stage-dot').className = 'stage-dot '+stageTone(stage.value);
+    }
+    fields.stage.addEventListener('change', showStage);
+    stage.onchange = () => { fields.stage.value = stage.value; showStage(); };
+    showStage();
+  }
+  links.onclick = event => {
+    const read = event.target.closest('[data-record-open]');
+    if (read && !recordEditorBusy()) {
+      const record = linkedRow(read.dataset.recordOpen);
+      if (record) relationships?.navigate(read.dataset.recordOpen === 'contact' ? 'contacts' : 'companies', record);
+    }
+    const edit = event.target.closest('[data-record-edit]');
+    if (edit && !recordEditorBusy()) {
+      const input = fields[edit.dataset.recordEdit];
+      const details = input.closest('details');
+      if (details) details.open = true;
+      const picker = input.closest('label').nextElementSibling;
+      (picker?.matches('.opportunity-picker') ? picker.querySelector('input') : input).focus();
+    }
+  };
+  identity();
+  showLinks();
+  return {actions, updateOrigin(result) {
+    capturedOrigin = Object.hasOwn(result,'capturedOrigin') ? result.capturedOrigin : result.origin;
+    showLinks();
+  }};
+}
+
+function form(table, id, trail = [], initial = {}) {
+  const row = id ? data[table].find(record => record.id === id) : initial;
+  if (!row || recordEditorBusy()) return;
+  const dialog = $('#record-dialog');
+  const editor = $('#record-editor');
+  const fields = $('#fields');
+  const related = $('#record-related');
+  const activity = $('#record-activity');
+  const menu = dialog.querySelector('.record-menu');
+  const menuBody = menu.querySelector('.record-menu-body');
+  const deal = table === 'deals';
+  editing = { table, id };
+  dialog.dataset.recordType = table;
+  activity.replaceChildren();
+  activity.hidden = true;
+  related.replaceChildren();
+  menu.open = false;
+  menu.hidden = !id;
+  menuBody.replaceChildren();
+  $('#record-task-form').onsubmit = null;
+  $('#error').textContent = '';
+  const title = (id ? 'Editar ' : table === 'contacts' ? 'Novo ' : 'Nova ') + singular[table];
+  const field = key => recordField(table,row,key);
+  const followup = '<div class="record-section-title"><h3>Acompanhamento</h3>'+
+    (id ? '<button type="button" class="record-outline" data-record-add-task>'+icon('plus',16)+' Adicionar tarefa</button>' : '')+'</div>';
+  fields.innerHTML = deal
+    ? '<div class="record-primary">' + ['name','amount','stage'].map(field).join('') + '</div>'+
+      '<section class="record-followup">'+followup+'<div class="record-followup-grid">'+
+      ['next_action','follow_up_on','notes'].map(field).join('')+'</div><div data-record-task></div></section>'+
+      '<details class="record-link-editors"><summary>Contato, empresa e origem</summary>'+
+      ['contact','company','lead_origin_override'].map(field).join('')+'</details>'
+    : keys[table].map(field).join('');
   if (table === 'contacts') mountLinkPicker('company', row.company);
-  if (table === 'deals') {
+  if (deal) {
     mountOpportunityPicker('contact', row.contact);
     mountOpportunityPicker('company', row.company);
+    mountDealContactDetails(editor.elements.contact);
   }
-  if (table === 'deals') {
-    const contactSelect = $('#fields select[name="contact"]');
-    const details = document.createElement('section');
-    details.className = 'linked-contact';
-    contactSelect.closest('label').after(details);
-    function showContact() {
-      const contact = data.contacts.find(item => String(item.id) === contactSelect.value);
-      const entries = contact ? [
-        ['Empresa', linked('companies', contact.company)], ['E-mail', contact.email], ['Telefone', contact.phone]
-      ] : [];
-      details.innerHTML = contact
-        ? '<h3>' + esc(contact.name) + '</h3><dl>' + entries.map(([label, value]) =>
-          '<div><dt>' + label + '</dt><dd>' + esc(value || 'Não informado') + '</dd></div>').join('') + '</dl>'
-        : '<p>Vincule um contato ou selecione uma empresa.</p>';
-      if (contact) {
-        const budgets = (contact.commercial_history || []).filter(group => group.origin === 'MeEventos');
-        const heading = document.createElement('h4');
-        heading.textContent = 'Orçamentos do contato · MeEventos';
-        details.append(heading);
-        const labels = {approved:'Aprovado', open:'Em aberto', lost:'Perdido ou recusado', closed_unknown:'Finalizado sem desfecho', cancelled:'Cancelado'};
-        for (const group of budgets) {
-          const line = document.createElement('p');
-          line.textContent = (labels[group.outcome] || group.outcome) + ' · ' + group.refs.map(id => '#' + id).join(', ');
-          details.append(line);
+  const relationships = RecordRelationships.mount(table, row, data, trail, form);
+  $('#modalTitle').textContent = title;
+  const summary = mountRecordSummary(table, id, editor, relationships);
+  const reloadHistory = id ? RecordDialog.mountActivity(activity, {table,id,apiFetch,updateOrigin:summary.updateOrigin}) : undefined;
+  const groups = fields.querySelector('.rel-groups');
+  if (groups) {
+    fields.insertAdjacentHTML('beforeend','<section class="record-followup">'+followup+'<div data-record-task></div></section>');
+    const links = document.createElement('details');
+    links.className = 'record-related-panel';
+    links.innerHTML = '<summary>Vínculos, dados comerciais e conversas</summary>';
+    links.append(groups);
+    related.append(links);
+    let loaded = false;
+    links.ontoggle = () => {
+      if (!links.open || loaded) return;
+      loaded = true;
+      void showRecordDates(table, row, data, groups);
+      CommercialWorkspace.attachProfile(groups,{table,record:row,apiFetch,onActivity:reloadHistory});
+      WhatsAppCRM.mountProfile(groups,{apiFetch,kind:table === 'contacts' ? 'contact' : 'company',id,
+        openWhatsApp: threadId => {
+          if (!leaveEditor()) return;
+          dialog.close();
+          changePage('whatsapp',threadId);
         }
-        if (!budgets.length) {
-          const message = document.createElement('p');
-          message.textContent = data.historyUnavailable ? 'Histórico indisponível.' : 'Nenhum orçamento identificado no histórico deste contato.';
-          details.append(message);
-        }
-      }
-    }
-    contactSelect.onchange = showContact;
-    showContact();
-    if (id) {
-      $('#modalTitle').textContent = row.name;
-      const editor = $('dialog form');
-      const original = new URLSearchParams(new FormData(editor)).toString();
-      const plan = document.createElement('button');
-      plan.type = 'button';
-      plan.className = 'rel-action';
-      plan.textContent = 'Planejar evento';
-      plan.onclick = () => {
-        if (new URLSearchParams(new FormData(editor)).toString() !== original &&
-            !window.confirm('Abrir a produção e descartar as alterações não salvas da oportunidade?')) return;
-        $('dialog').close();
-        changePage('operations', id);
-        $('#page-title').focus({preventScroll: true});
-      };
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'rel-action';
-      remove.textContent = 'Excluir oportunidade';
-      remove.onclick = async () => {
-        if (!window.confirm('Excluir a oportunidade “' + row.name + '”? O contato e a empresa serão preservados.')) return;
-        remove.disabled = true;
-        const submit = $('dialog button[type=submit]');
-        submit.disabled = true;
-        try {
-          const response = await apiFetch('/api/deals/' + id, {method:'DELETE', headers:{'Content-Type':'application/json'}});
-          if (!response.ok && response.status !== 404) throw Error((await response.json()).error);
-          $('dialog').close();
-          await refresh();
-        } catch (error) {
-          ($('dialog').open ? $('#error') : $('#alert')).textContent = error.message;
-        } finally {
-          remove.disabled = false;
-          submit.disabled = false;
-        }
-      };
-      $('#fields').append(plan, remove);
-    }
+      });
+    };
   }
-  $('#error').textContent = '';
-  RecordRelationships.mount(table, row, data, trail, form);
-  if (id && (table === 'contacts' || table === 'companies')) {
-    const groups = $('#fields .rel-groups');
-    void showRecordDates(table, row, data, groups);
-    CommercialWorkspace.attachProfile(groups, {table, record: row, apiFetch});
-    WhatsAppCRM.mountProfile(groups, {
-      apiFetch, kind: table === 'contacts' ? 'contact' : 'company', id,
-      openWhatsApp: threadId => {
-        $('dialog').close();
-        changePage('whatsapp', threadId);
-      }
+  if (id) {
+    const links = deal ? {deal_id:id, contact_id:row.contact, company_id:row.company} :
+      table === 'contacts' ? {contact_id:id, company_id:row.company} : {company_id:id};
+    RecordDialog.mountTask(fields.querySelector('[data-record-task]'), {
+      toggle:fields.querySelector('[data-record-add-task]'), apiFetch, links,
+      responsible:$('#account-username').textContent,
+      initial:()=>({kind:deal ? 'followup' : 'task', title:deal ? editor.elements.next_action.value : '',
+        due_on:deal ? editor.elements.follow_up_on.value : ''}),
+      afterSave:reloadHistory,
     });
   }
-  if (page === 'deals' && table === 'contacts' && id) {
-    const editor = $('dialog form');
-    const original = new URLSearchParams(new FormData(editor)).toString();
-    const create = document.createElement('button');
-    create.type = 'button';
-    create.className = 'rel-action';
-    create.textContent = 'Criar negócio para este contato';
-    create.onclick = () => {
-      if (new URLSearchParams(new FormData(editor)).toString() !== original &&
-          !window.confirm('Descartar as alterações da ficha e abrir um novo negócio?')) return;
-      form('deals', undefined, [], {name: row.name, contact: id, stage: data.stages[0]});
-    };
-    $('#fields .rel-actions').after(create);
+  const original = new URLSearchParams(new FormData(editor)).toString();
+  function leaveEditor() {
+    return !recordEditorBusy() && (new URLSearchParams(new FormData(editor)).toString() === original ||
+      window.confirm('Descartar as alterações não salvas desta ficha?'));
   }
-  const dialog = $('dialog');
-  if (dialog.open) {
-    dialog.scrollTop = 0;
-    const title = $('#modalTitle');
-    title.tabIndex = -1;
-    title.focus();
-  } else {
-    dialog.showModal();
+  function action(host, label, handler, iconName) {
+    const control = document.createElement('button');
+    control.type = 'button';
+    if (iconName) control.innerHTML = icon(iconName,19);
+    const text = document.createElement('span');
+    text.textContent = label;
+    control.append(text);
+    control.onclick = handler;
+    host.append(control);
+    return control;
   }
+  if (id && deal) {
+    action(summary.actions,'Planejar evento',() => {
+      if (!leaveEditor()) return;
+      dialog.close();
+      changePage('operations',id);
+      $('#page-title').focus({preventScroll:true});
+    },'calendar');
+    const remove = action(menuBody,'Excluir oportunidade',async () => {
+      if (recordEditorBusy() || !window.confirm('Excluir a oportunidade “' + row.name + '”? O contato e a empresa serão preservados.')) return;
+      const submit = $('#record-save');
+      remove.disabled = submit.disabled = true;
+      menu.open = false;
+      $('#error').textContent = '';
+      try {
+        const response = await apiFetch('/api/deals/' + id, {method:'DELETE',headers:{'Content-Type':'application/json'}});
+        if (!response.ok && response.status !== 404) throw Error((await response.json()).error || 'Não foi possível excluir.');
+        dialog.close();
+        await refresh();
+      } catch (error) {
+        (dialog.open ? $('#error') : $('#alert')).textContent = error.message;
+      } finally {
+        remove.disabled = submit.disabled = false;
+      }
+    });
+    remove.className = 'record-danger';
+  } else if (id) {
+    action(summary.actions,'Criar oportunidade',() => {
+      if (!leaveEditor()) return;
+      const link = table === 'contacts' ? {contact:id,company:row.company} : {company:id};
+      form('deals',undefined,[...trail,{table,id,name:row.name}],{name:row.name,stage:data.stages[0],...link});
+    },'plus');
+    action(menuBody,'Ver vínculos',() => {
+      const panel = related.querySelector('details');
+      if (!panel) return;
+      menu.open = false;
+      panel.open = true;
+      panel.querySelector('summary').focus();
+    });
+  }
+  menu.hidden = !menuBody.childElementCount;
+  const wasOpen = dialog.open;
+  if (!wasOpen) dialog.showModal();
+  dialog.scrollTop = 0;
+  (wasOpen || matchMedia('(pointer: coarse)').matches ? $('#modalTitle') : editor.elements.name).focus({preventScroll:true});
 }
 async function refresh(render = true) {
   const response = await apiFetch('/api/crm');
@@ -1765,15 +1915,28 @@ $('#content').addEventListener('submit', async event => {
   event.preventDefault();
   await integrationRequest(event.target, event.target.closest('.integration-card'), 'save');
 });
-$('#cancel').onclick = () => $('dialog').close();
-$('dialog form').onsubmit = async event => {
+const recordDialog = $('#record-dialog');
+const closeRecord = recordDialog.querySelector('.record-close');
+closeRecord.innerHTML = icon('close',21);
+closeRecord.onclick = $('#cancel').onclick = () => {
+  if (!recordEditorBusy()) recordDialog.close();
+};
+recordDialog.addEventListener('cancel',event=>{ if (recordEditorBusy()) event.preventDefault(); });
+$('#record-editor').onsubmit = async event => {
   event.preventDefault();
-  const button = event.submitter;
+  if (!editing || recordEditorBusy()) return;
+  const button = $('#record-save');
+  $('#error').textContent = '';
   button.disabled = true;
   try {
     const { table, id } = editing;
     const values = Object.fromEntries(new FormData(event.target));
-    if (table === 'deals' && !values.contact && !values.company) throw Error('Vincule a oportunidade a um contato ou a uma empresa.');
+    if (table === 'deals') {
+      if (!values.contact && !values.company) throw Error('Vincule a oportunidade a um contato ou a uma empresa.');
+      const amount = values.amount.trim() ? parseRecordAmount(values.amount) : 0;
+      if (!Number.isFinite(amount)) throw Error('Confira o valor da oportunidade. Use um valor como 1.250,00.');
+      values.amount = amount;
+    }
     const response = await apiFetch('/api/' + table + (id ? '/' + id : ''), {
       method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(values)
@@ -1784,10 +1947,10 @@ $('dialog form').onsubmit = async event => {
       pipelineFocus = 'all';
       search = '';
     }
-    $('dialog').close();
+    recordDialog.close();
     await refresh();
   } catch (error) {
-    ($('dialog').open ? $('#error') : $('#alert')).textContent = error.message;
+    (recordDialog.open ? $('#error') : $('#alert')).textContent = error.message;
   } finally {
     button.disabled = false;
   }

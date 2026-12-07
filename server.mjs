@@ -15,6 +15,7 @@ import {handleStaffingCast} from './staffing-cast.mjs';
 import {handleIntegration, readKommoChanges, readKommoIncoming, readMeEventos} from './integrations.mjs';
 import {handleOperations} from './operations.mjs';
 import {handleCommercialWorkspace} from './commercial-workspace.mjs';
+import {handleRecordActivity, normalizeLeadOriginOverride} from './record-activity.mjs';
 import {handleDashboard} from './intelligent-dashboard.mjs';
 import {leadOrigins} from './lead-origins.mjs';
 import {handleWebsiteLeads} from './website-leads.mjs';
@@ -51,6 +52,8 @@ const assets = {
   '/whatsapp.css': ['whatsapp.css', 'text/css'],
   '/pipeline.css': ['pipeline.css', 'text/css'],
   '/relationships.css': ['relationships.css', 'text/css'],
+  '/record-dialog.css': ['record-dialog.css', 'text/css'],
+  '/record-dialog.js': ['record-dialog.js', 'text/javascript'],
   '/brain-segments.js': ['brain-segments.js','text/javascript'],
   '/brain-segments.css': ['brain-segments.css','text/css'],
   '/segments.js': ['segments.js','text/javascript'],
@@ -179,6 +182,7 @@ export async function handler(req, res) {
     if (await handleStaffingCast(req, res, {query, transaction})) return;
     if (await handleStaffing(req, res, {query, transaction})) return;
     if (await handleOperations(req, res, {query, transaction, readMeEventos})) return;
+    if (await handleRecordActivity(req, res, {query, json})) return;
     if (await handleCommercialWorkspace(req, res, stages, readKommoIncoming)) return;
     if (await handleIntegration(req, res)) return;
     if (req.method === 'GET' && req.url === '/api/commercial-history') {
@@ -270,10 +274,17 @@ export async function handler(req, res) {
       if (error) { json(res, 400, {error}); return; }
     }
     const cols = writableFields(fields[table], body, Boolean(id));
+    let originOverride;
+    if (table === 'deals' && Object.hasOwn(body, 'lead_origin_override')) {
+      originOverride = normalizeLeadOriginOverride(body.lead_origin_override);
+      if (originOverride === undefined) return json(res,400,{error:'Informe uma origem válida com até 100 caracteres.'});
+      cols.push('lead_origin_override');
+    }
     const values = cols.map(key => {
       if (key === 'contact' || key === 'company') return body[key] ? Number(body[key]) : null;
       if (key === 'amount') return Number(body[key] ?? 0);
       if (key === 'follow_up_on') return body[key] || null;
+      if (key === 'lead_origin_override') return originOverride;
       return String(body[key] ?? '').trim();
     });
     if (cols.some((key, index) => (key === 'company' || key === 'contact') && values[index] !== null &&

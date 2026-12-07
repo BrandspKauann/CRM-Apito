@@ -372,7 +372,7 @@ window.CommercialWorkspace = (() => {
     run(load);
   }
 
-  function attachProfile(group,{table,record,apiFetch}) {
+  function attachProfile(group,{table,record,apiFetch,onActivity}) {
     if (!group || !record?.id || !['contacts','companies'].includes(table)) return;
     const endpoint = base+'/'+table+'/'+record.id;
     const panel = document.createElement('details');
@@ -442,6 +442,7 @@ window.CommercialWorkspace = (() => {
           notes.insertAdjacentHTML('afterbegin',noteRow(saved));
           input.value='';
           status.textContent='Nota registrada.';
+          onActivity?.();
         }
       } catch (error) {
         status.textContent=error.message;

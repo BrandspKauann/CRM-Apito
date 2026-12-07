@@ -162,7 +162,7 @@ const RecordRelationships = (() => {
     const editor = dialog.querySelector('form');
     const baseline = new URLSearchParams(new FormData(editor)).toString();
     function go(target, path) {
-      if (editor.querySelector('[type=submit]').disabled) return;
+      if (editor.querySelector('#record-save').disabled || dialog.querySelector('[data-saving=true]')) return;
       const current = new URLSearchParams(new FormData(editor)).toString();
       if (current !== baseline && !window.confirm('Descartar as alterações desta ficha para abrir outra?')) return;
       openRecord(target.table, target.id, path);
@@ -249,6 +249,7 @@ const RecordRelationships = (() => {
       const back = button('‹  Voltar para ' + parent.name, 'rel-back', () => go(parent, trail.slice(0, -1)));
       fields.prepend(back);
     }
+    return {navigate};
   }
   return { mount, websiteDomain };
 })();
