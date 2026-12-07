@@ -36,7 +36,7 @@ const operationViews = {
 const pageAnchors = {
   dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
   partnerList: '#parceiros', casting: '#casting', staffing: '#escalas', whatsapp: '#whatsapp', automations: '#automacoes',
-  segments: '#segmentacao-de-contatos', nfse: '#notas-fiscais'
+  segments: '#segmentacao-de-contatos', nfse: '#notas-fiscais', deals: '#negocios'
 };
 const singular = { companies: 'empresa', contacts: 'contato', deals: 'oportunidade' };
 const labels = {
@@ -59,6 +59,7 @@ const iconPaths = {
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+  drop: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   check: '<path d="m5 12 4 4L19 6"/>'
 };
 // Solid silhouettes and a second ink for the navigation emblems.
@@ -716,7 +717,7 @@ const followUpFilters = {
 const followUpOrder = { overdue: 0, today: 1, unscheduled: 2, future: 3, closed: 4 };
 const dayFormatter = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 let pipelineFocus = 'all';
-let boardView = 'contacts';
+let boardView = 'deals';
 const boardPages = new Map();
 const boardPageSize = 15;
 const portfolioColumns = ['Entrada','Em negociação','Orçamento enviado','Perda','Ganho','Clientes','Finalizado sem desfecho','Orçamento aprovado'];
@@ -861,7 +862,7 @@ function renderPipelineFilters(board, counts) {
       Object.entries(followUpFilters).map(([value, label]) =>
         '<label><input type="radio" name="pipeline-focus" value="' + value + '">' +
         '<span>' + label + ' <b data-count></b></span></label>').join('');
-    board.before(filters);
+    board.previousElementSibling.append(filters);
     filters.onchange = event => {
       pipelineFocus = event.target.value;
       renderRows();
@@ -875,10 +876,18 @@ function renderPipelineFilters(board, counts) {
 function recordButton(row, table, variant = '', status) {
   const target = 'type="button" data-table="' + table + '" data-id="' + esc(row.id) + '"';
   if (variant === 'deal') {
+    const contact = linked('contacts', row.contact);
+    const separator = row.name.indexOf(' · ');
+    const nameIncludesContact = separator > 0 && contact !== '' &&
+      normalizeSearch(row.name.slice(0, separator)) === normalizeSearch(contact);
+    const title = nameIncludesContact ? row.name.slice(0, separator) : row.name;
+    const relationship = dealContactLabel(row);
+    const detail = nameIncludesContact ? row.name.slice(separator + 3) : relationship || 'Vínculo pendente';
     return '<button ' + target + ' class="record deal-card"><span class="deal-card-top">' +
-      '<strong>' + esc(row.name) + '</strong>' + icon('chevron', 16) + '</span>' +
-      '<span class="deal-card-contact">' + esc(dealContactLabel(row) || 'Vínculo pendente') +
-      '</span><span class="deal-card-bottom"><b>' + money(row.amount) + '</b></span>' +
+      '<strong>' + esc(title) + '</strong>' + icon('chevron', 16) + '</span>' +
+      '<span class="deal-card-contact"' + (nameIncludesContact && relationship ? ' title="' + esc(relationship) + '"' : '') +
+      '>' + esc(detail) + '</span><span class="deal-card-bottom"><b>' +
+      (row.amount == null || row.amount === '' ? 'A definir' : money(row.amount)) + '</b></span>' +
       followUpLine(row, status) + '</button>';
   }
   if (variant === 'recent') {
@@ -934,16 +943,21 @@ function renderRows() {
     }
     renderPipelineFilters(target, counts);
     target.innerHTML = data.stages.map(stage => {
-      const current = byStage.get(stageLabel(stage)).sort((a, b) => followUpOrder[a.status] - followUpOrder[b.status] ||
+      const label = stageLabel(stage);
+      const current = byStage.get(label).sort((a, b) => followUpOrder[a.status] - followUpOrder[b.status] ||
         String(a.row.follow_up_on || '').localeCompare(String(b.row.follow_up_on || '')) || b.row.id - a.row.id);
       const total = current.reduce((sum, item) => sum + Number(item.row.amount || 0), 0);
+      const empty = term || pipelineFocus !== 'all'
+        ? '<p class="stage-empty">Nenhum resultado nesta etapa.</p>'
+        : '<p class="stage-drop-empty">' + icon('drop', 29) + '<span>' +
+          (label === 'Perda' ? 'Arraste uma oportunidade para registrar a perda.' : 'Arraste uma oportunidade para esta etapa.') +
+          '</span></p>';
       return '<article class="stage-column" data-stage="' + esc(stage) + '"><div class="stage-column-header"><div class="stage-column-title">' +
-        '<span class="stage-dot ' + stageTone(stage) + '"></span><h2>' + esc(stageLabel(stage)) +
-        '</h2><span class="stage-count">' + current.length + '</span></div><small>' + money(total) +
-        '</small></div><div class="stage-column-body">' +
-        (current.map(({ row, status }) => recordButton(row, 'deals', 'deal', status)).join('') ||
-          '<p class="stage-empty">' + (search || pipelineFocus !== 'all' ? 'Nenhum resultado nesta etapa.' : 'Nenhuma oportunidade nesta etapa.') +
-          '</p>') + '</div></article>';
+        '<span class="stage-dot ' + stageTone(stage) + '"></span><h2>' + esc(label) +
+        '</h2><span class="stage-count" title="Total nesta etapa: ' + esc(money(total)) + '">' +
+        current.length.toLocaleString('pt-BR') + '</span></div></div><div class="stage-column-body">' +
+        (current.map(({ row, status }) => recordButton(row, 'deals', 'deal', status)).join('') || empty) +
+        '</div></article>';
     }).join('');
     return;
   }
@@ -979,7 +993,6 @@ function draw() {
     companies: 'Organize as empresas com quem você se relaciona.',
     segments: 'Combine regras para criar listas de contatos e consultar quem atende aos critérios.',
     contacts: 'Consulte telefones, e-mails e empresas vinculadas.',
-    deals: 'Acompanhe cada oportunidade até o fechamento.',
     commercialPipelines: 'Organize as oportunidades por processo de venda.',
     commercialTasks: 'Acompanhe retornos, reuniões e prazos da equipe.',
     commercialInbox: 'Revise novas entradas antes de criar uma oportunidade.',
@@ -994,7 +1007,7 @@ function draw() {
     staffing: 'Organize as vagas, os convites e as confirmações de cada evento.',
     automations: 'Crie fluxos para etapas e segmentos de negócios.',
     integrations: 'Acompanhe o status e reconecte os serviços usados pelo CRM.'
-  })[page];
+  })[page] || '';
   $('#create').innerHTML = icon('plus', 18) + '<span>' +
     (page === 'companies' ? 'Nova empresa' : page === 'contacts' ? 'Novo contato' :
       page === 'dashboard' ? 'Novo negócio' : 'Nova oportunidade') +
@@ -1006,6 +1019,8 @@ function draw() {
   $('.heading-actions').hidden = periodHost.hidden && $('#create').hidden;
   $('#alert').textContent = '';
   $('#content').className = page === 'integrations' ? 'integrations-view' : 'records-view';
+  const opportunities = page === 'deals' && boardView === 'deals';
+  $('#content').classList.toggle('opportunity-view', opportunities);
   document.title = pages[page] + ' | CRM Apito de Mestre';
   if (page === 'leadOrigins') {
     LeadOrigins.mount($('#content'), {apiFetch});
@@ -1073,8 +1088,16 @@ function draw() {
     $('#rows').classList.toggle('portfolio', boardView !== 'deals');
     $('#search').placeholder = boardView === 'contacts' ? 'Buscar nome, empresa, e-mail ou telefone' :
       boardView === 'companies' ? 'Buscar empresa, cidade ou domínio' : 'Buscar oportunidade';
-    $('.records-hint').textContent = boardView === 'companies' ? 'Histórico dos contatos vinculados' :
-      boardView === 'contacts' ? 'Histórico comercial por contato' : 'Acompanhamento das oportunidades';
+    if (opportunities) {
+      $('.records-hint').hidden = true;
+      const board = $('#rows');
+      board.tabIndex = 0;
+      board.setAttribute('role', 'region');
+      board.setAttribute('aria-label', 'Quadro de oportunidades');
+      $('.search-box .sr-only').textContent = 'Buscar oportunidade';
+    } else {
+      $('.records-hint').textContent = boardView === 'companies' ? 'Histórico dos contatos vinculados' : 'Histórico comercial por contato';
+    }
     if (boardView !== 'deals' && data.historyUnavailable) $('#alert').textContent =
       'O histórico importado está indisponível. O quadro considera apenas os negócios deste CRM.';
   }
