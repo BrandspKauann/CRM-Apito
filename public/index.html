@@ -38,6 +38,7 @@
   <script src="/nfse-issue.js" defer></script>
   <script src="/nfse.js" defer></script>
   <script src="/automation-flows.js" defer></script>
+  <script src="/dialog-dismiss.js" defer></script>
   <script src="/record-dialog.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
@@ -149,7 +150,7 @@
         <div class="dialog-head">
           <h2 id="modalTitle" tabindex="-1"></h2>
           <div class="record-heading-actions">
-            <details class="record-menu" hidden>
+            <details class="record-menu" data-dismiss-outside hidden>
               <summary aria-label="Mais ações da ficha" title="Mais ações da ficha">···</summary>
               <div class="record-menu-body"></div>
             </details>

@@ -1303,14 +1303,15 @@ window.AutomationFlows = (() => {
       const feedback = el('p','af-inline-error');
       feedback.setAttribute('role','alert');
       const actions = el('div','af-dialog-actions');
-      actions.append(button('Cancelar',() => dialog.close()));
+      const cancel = button('Cancelar',() => dialog.close());
+      actions.append(cancel);
       dialog.append(header,paragraph,content,feedback,actions);
       dialog.addEventListener('close',() => dialog.remove(),{once:true});
       const show = () => {
         panel.append(dialog);
         dialog.showModal();
       };
-      return {dialog,content,actions,feedback,show};
+      return {dialog,content,actions,feedback,cancel,show};
     }
 
     async function smtpDialog(onSaved=() => {}) {
@@ -1360,9 +1361,11 @@ window.AutomationFlows = (() => {
         box.content.append(form);
         box.actions.append(save);
         box.dialog.addEventListener('close',() => {password.value = '';},{once:true});
+        box.dialog.addEventListener('cancel',event => { if (save.disabled) event.preventDefault(); });
         form.addEventListener('submit',async event => {
           event.preventDefault();
-          save.disabled = true;
+          if (save.disabled) return;
+          save.disabled = box.cancel.disabled = true;
           box.feedback.textContent = '';
           try {
             const result = await api('/smtp','PUT',{
@@ -1378,7 +1381,7 @@ window.AutomationFlows = (() => {
           } catch (error) {
             if (box.dialog.open) box.feedback.textContent = error.message;
           } finally {
-            save.disabled = false;
+            save.disabled = box.cancel.disabled = false;
           }
         });
       } catch (error) {

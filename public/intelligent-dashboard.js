@@ -24,6 +24,10 @@ window.IntelligentDashboard = (() => {
     building:'<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M9 7h1m4 0h1m-6 4h1m4 0h1m-6 4h1m4 0h1m-5 6v-3h4v3"/>',
     integrations:'<path d="M5 9h5V6a2 2 0 0 1 4 0v3h5v4h-2a2 2 0 0 0 0 4h2v4H5v-4h2a2 2 0 0 0 0-4H5Z"/>',
     database:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+    activity:'<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+    check:'<path d="m5 12 4 4L19 6"/>',
+    attention:'<path d="M12 8v5m0 3h.01"/><path d="M10.3 4.8 3 17.6c-.6 1 .1 2.4 1.4 2.4h15.2c1.3 0 2-1.4 1.4-2.4L13.7 4.8a2 2 0 0 0-3.4 0Z"/>',
+    wallet:'<path d="M20 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h15v-4m1-8h-6a4 4 0 1 0 0 8h6Z"/><path d="M15 12h.01M3 8h15"/>',
     arrow:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
     chevron:'<path d="m6 9 6 6 6-6"/>',
   };
@@ -305,12 +309,18 @@ window.IntelligentDashboard = (() => {
 
   function insightsCard(insights) {
     if (!insights?.length) return null;
-    const section = panel('Destaques do período');
+    const section = panel('Destaques do período', 'activity');
     section.classList.add('idash-insights');
     const list = el('ul', 'idash-insight-list');
     for (const insight of insights) {
-      const item = el('li', '', typeof insight === 'string' ? insight : insight.text);
-      if (typeof insight === 'object' && ['positive','negative','warning','attention'].includes(insight.tone)) item.dataset.tone = insight.tone;
+      const item = el('li');
+      const tone = typeof insight === 'object' ? insight.tone : null;
+      const symbol = tone === 'positive' ? 'check' :
+        ['negative','warning','attention'].includes(tone) ? 'attention' : 'activity';
+      if (tone) item.dataset.tone = tone;
+      const mark = el('span', 'idash-insight-mark');
+      mark.append(glyph(symbol));
+      item.append(mark, el('span', '', typeof insight === 'string' ? insight : insight.text));
       list.append(item);
     }
     section.append(list);
@@ -323,7 +333,7 @@ window.IntelligentDashboard = (() => {
     unconfigured: ['Não conectada', 'warning']
   };
   const sourceSummaryLabels = {
-    kommo: {},
+    kommo: {won:'Negócios ganhos', leads:'Novos leads'},
     crm: {crm_leads:'Entradas', crm_opportunities:'Oportunidades'},
     meeventos: {me_budgets:'Orçamentos', me_approved:'Aprovados'},
     operations: {scheduled_events:'Eventos confirmados ou concluídos', net_cash:'Saldo realizado'},
@@ -331,6 +341,27 @@ window.IntelligentDashboard = (() => {
     'google-search-console': {clicks:'Cliques', impressions:'Impressões'},
     'google-ads': {cost:'Investimento', conversions:'Conversões', cpa:'Custo por conversão'}
   };
+  const providerLogos = {
+    kommo:'kommo.png',
+    meeventos:'meeventos.png',
+    'google-analytics':'google-analytics.svg',
+    'google-search-console':'google-search-console.png',
+    'google-ads':'google-ads.svg'
+  };
+
+  function providerMark(id) {
+    const mark = el('span', 'idash-provider-icon');
+    if (Object.hasOwn(providerLogos, id)) {
+      const logo = el('img');
+      logo.alt = '';
+      logo.src = '/integration-icons/' + providerLogos[id];
+      logo.width = logo.height = 24;
+      mark.append(logo);
+    } else {
+      mark.append(glyph(id === 'crm' ? 'database' : id === 'operations' ? 'wallet' : 'bars'));
+    }
+    return mark;
+  }
 
   function sourceMetrics({metrics = [], currency}) {
     return currency ? metrics.map(metric => ({...metric, currency:metric.currency || currency})) : metrics;
@@ -338,14 +369,13 @@ window.IntelligentDashboard = (() => {
 
   function sourceSummary(source, metrics) {
     const labels = sourceSummaryLabels[source.id];
-    const selected = labels ? metrics.filter(metric => Object.hasOwn(labels, metric.id)) : metrics.slice(0, 2);
-    if (!selected.length || sourceStatus[source.status]) return null;
+    const available = metrics.filter(metric => number(metric.value) !== null);
+    const preferred = labels ? available.filter(metric => Object.hasOwn(labels, metric.id)) : [];
+    const selected = preferred.length ? preferred : available.slice(0, 2);
+    if (!selected.length) return null;
     const list = el('dl', 'idash-source-summary');
     for (const metric of selected) {
-      const pair = el('div');
-      pair.append(el('dt', 'idash-metric-label', labels?.[metric.id] || metric.label),
-        el('dd', 'idash-metric-value', format(metric.value, metric)));
-      list.append(pair);
+      list.append(metricCard({...metric, label:labels?.[metric.id] || metric.label, note:null}, true));
     }
     return list;
   }
@@ -354,6 +384,7 @@ window.IntelligentDashboard = (() => {
     const details = el('details', 'idash-source-details');
     const summary = el('summary', '', label);
     summary.setAttribute('aria-label', label + ' de ' + name);
+    summary.append(glyph('chevron'));
     const body = el('div', 'idash-source-detail-body');
     body.append(...content);
     details.append(summary, body);
@@ -362,18 +393,22 @@ window.IntelligentDashboard = (() => {
 
   function sourceCard(source, {navigate, retry}) {
     const box = el('article', 'idash-source');
+    box.dataset.source = source.id;
     const heading = el('header', 'idash-source-title');
-    heading.append(el('h3', '', source.label));
-    if (sourceStatus[source.status]) {
-      const [label, tone] = sourceStatus[source.status];
-      const status = el('span', 'idash-source-status', label);
-      status.dataset.tone = tone;
-      heading.append(status);
-    }
+    heading.append(providerMark(source.id), el('h3', '', source.label));
     box.append(heading);
     const metrics = sourceMetrics(source);
-    const preview = sourceSummary(source, metrics);
+    const preview = Object.hasOwn(sourceStatus, source.status) ? null : sourceSummary(source, metrics);
     if (preview) box.append(preview);
+    else {
+      const [label, tone] = sourceStatus[source.status] || sourceStatus.empty;
+      const state = el('div', 'idash-source-state');
+      const status = el('span', 'idash-source-status', label);
+      status.dataset.tone = tone;
+      state.append(status);
+      if (source.note) state.append(el('p', 'idash-note', source.note));
+      box.append(state);
+    }
 
     const content = [];
     const current = dateRange(source.period);
@@ -384,18 +419,21 @@ window.IntelligentDashboard = (() => {
       content.push(range);
     }
     if (metrics.length) content.push(metricsList(metrics, true));
-    if (source.note) content.push(el('p', 'idash-note idash-source-note', source.note));
-    if (content.length) box.append(sourceDetails('Ver detalhes', source.label, ...content));
-    if (source.status === 'error') box.append(button('Tentar novamente', retry, 'idash-action'));
+    if (source.note && preview) content.push(el('p', 'idash-note idash-source-note', source.note));
+    const controls = el('div', 'idash-source-controls');
+    if (content.length) controls.append(sourceDetails('Ver detalhes', source.label, ...content));
+    if (source.status === 'error') controls.append(button('Tentar novamente', retry, 'idash-action'));
     if (source.status === 'unconfigured' && typeof navigate === 'function') {
-      box.append(button('Abrir Integrações', () => navigate('integrations'), 'idash-action'));
+      controls.append(button('Abrir Integrações', () => navigate('integrations'), 'idash-action'));
     }
+    if (controls.childElementCount) box.append(controls);
     return box;
   }
 
-  function sourceSection(title, sources, notes, actions) {
+  function sourceSection(title, icon, sources, notes, actions) {
     if (!sources?.length && !notes?.length) return null;
-    const section = panel(title);
+    const section = panel(title, icon);
+    section.classList.add('idash-source-panel');
     if (sources?.length) {
       const grid = el('div', 'idash-source-grid');
       grid.append(...sources.map(source => sourceCard(source, actions)));
@@ -550,33 +588,22 @@ window.IntelligentDashboard = (() => {
 
   function integrationStrip(integrations, navigate) {
     if (!integrations?.length) return null;
-    const section = panel('Integrações', 'integrations');
+    const section = panel('Integrações', 'integrations', typeof navigate === 'function'
+      ? {label:'Gerenciar integrações', run:() => navigate('integrations')} : null);
     section.classList.add('idash-executive-card', 'idash-integrations-strip');
-    const providers = {
-      kommo:'kommo.png',
-      meeventos:'meeventos.png',
-    };
     const statuses = {connected:'Conectado', configured:'Configurado', unconfigured:'Sem conexão', unknown:'Sem verificação'};
     const list = el('ul', 'idash-provider-list');
     for (const entry of integrations) {
       const wrapper = el('li');
-      const provider = button('', () => navigate?.('integrations'), 'idash-provider');
-      const mark = el('span', 'idash-provider-icon');
-      if (Object.hasOwn(providers, entry.id)) {
-        const logo = el('img');
-        logo.alt = '';
-        logo.src = '/integration-icons/' + providers[entry.id];
-        logo.width = logo.height = 24;
-        mark.append(logo);
-      } else {
-        mark.append(glyph('database'));
-      }
-      const name = el('span');
+      const provider = typeof navigate === 'function' ?
+        button('', () => navigate('integrations'), 'idash-provider') : el('div', 'idash-provider');
+      const name = el('span', 'idash-provider-copy');
       name.append(el('strong', '', entry.label));
       const status = el('small', 'idash-provider-status', statuses[entry.status] || statuses.unknown);
       status.dataset.status = entry.status;
       name.append(status);
-      provider.append(mark, name);
+      provider.append(providerMark(entry.id), name);
+      if (typeof navigate === 'function') provider.append(glyph('arrow', 'idash-provider-arrow'));
       wrapper.append(provider);
       list.append(wrapper);
     }
@@ -624,9 +651,9 @@ window.IntelligentDashboard = (() => {
     if (integrations) sections.push(integrations);
     const highlights = insightsCard(report.insights);
     if (highlights) sections.push(highlights);
-    const breakdown = sourceSection('Vendas por origem', commercial.sources, commercial.notes, actions);
+    const breakdown = sourceSection('Vendas por origem', 'funnel', commercial.sources, commercial.notes, actions);
     if (breakdown) sections.push(breakdown);
-    const channels = sourceSection('Marketing', marketing.sources, marketing.notes, actions);
+    const channels = sourceSection('Marketing', 'bars', marketing.sources, marketing.notes, actions);
     if (channels) sections.push(channels);
     output.replaceChildren(...sections);
   }

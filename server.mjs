@@ -54,6 +54,7 @@ const assets = {
   '/relationships.css': ['relationships.css', 'text/css'],
   '/record-dialog.css': ['record-dialog.css', 'text/css'],
   '/record-dialog.js': ['record-dialog.js', 'text/javascript'],
+  '/dialog-dismiss.js': ['dialog-dismiss.js', 'text/javascript'],
   '/brain-segments.js': ['brain-segments.js','text/javascript'],
   '/brain-segments.css': ['brain-segments.css','text/css'],
   '/segments.js': ['segments.js','text/javascript'],
