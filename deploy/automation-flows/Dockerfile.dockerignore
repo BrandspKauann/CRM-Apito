@@ -5,8 +5,11 @@
 !automation-whatsapp.mjs
 !commercial-history.mjs
 !whatsapp-outbox.mjs
+!website-lead-notifications.mjs
+!lead-notification-evolution.mjs
 !deploy/
 !deploy/automation-flows/
 !deploy/automation-flows/package.json
 !deploy/automation-flows/package-lock.json
 !deploy/automation-flows/worker.mjs
+!deploy/automation-flows/lead-notifications-worker.mjs

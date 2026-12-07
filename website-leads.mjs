@@ -1,5 +1,6 @@
 import {createHash, timingSafeEqual} from 'node:crypto';
-import {websiteAttribution} from './lead-origins.mjs';
+import {originForAttribution, websiteAttribution} from './lead-origins.mjs';
+import {queueWebsiteLeadNotification} from './website-lead-notifications.mjs';
 
 const endpoint = '/api/website-leads';
 const siteRef = /^[a-z0-9-]{20,80}$/i;
@@ -36,6 +37,13 @@ async function registerLead(transaction, lead) {
       [lead.title,contact.id,contact.company,pipeline.stage,lead.notes]);
     await query('INSERT INTO crm.commercial_deal_pipelines(deal_id,pipeline_id) VALUES($1,$2)',[deal.id,pipeline.id]);
     await query("UPDATE crm.commercial_inbox SET status='converted',converted_deal_id=$1 WHERE id=$2",[deal.id,inbox.id]);
+    if (process.env.CRM_LEAD_WHATSAPP_ENABLED === 'true') {
+      await queueWebsiteLeadNotification(query, {
+        id:inbox.id, dealId:deal.id, name:lead.name, phone:lead.phone, service:lead.service,
+        attendees:lead.attendees, attendance:lead.attendance, attribution:lead.attribution,
+        origin:originForAttribution(lead.attribution),
+      });
+    }
     return {id:inbox.id,dealId:deal.id,stage:pipeline.stage,created:true};
   });
 }
@@ -67,7 +75,7 @@ export async function handleWebsiteLeads(req,res,{transaction,readJson,json}) {
   ].filter(Boolean).join('\n');
   const result = await registerLead(transaction,{
     reference:'site:'+reference.toLowerCase(), name, phone, notes,
-    title:service ? (name+' · '+service).slice(0,200) : name,
+    title:service ? (name+' · '+service).slice(0,200) : name, service, attendees, attendance,
     attribution:websiteAttribution(body?.attribution)
   });
   return send(result.created ? 201 : 200,result);

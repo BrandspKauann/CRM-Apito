@@ -1,0 +1,22 @@
+services:
+  lead-notifications:
+    build:
+      context: ../..
+      dockerfile: deploy/automation-flows/Dockerfile
+    command: ["node", "deploy/automation-flows/lead-notifications-worker.mjs"]
+    secrets:
+      - database_url
+      - lead_whatsapp
+    networks:
+      - backend
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    stop_grace_period: 40s
+
+secrets:
+  lead_whatsapp:
+    file: ${APITO_LEAD_WHATSAPP_SECRET_FILE:?Configure o arquivo privado do WhatsApp de avisos internos}

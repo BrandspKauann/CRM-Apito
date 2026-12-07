@@ -50,6 +50,14 @@ Para enviar códigos, configure `CRM_AUTH_SMTP_USERNAME` e `CRM_AUTH_SMTP_PASSWO
 
 As rotas de dados e integrações exigem sessão válida. Os tokens Kommo e MeEventos ficam criptografados no PostgreSQL. Mantenha `CRM_ENCRYPTION_KEY` estável para poder lê-los após novas implantações.
 
+### Avisos internos de novos leads
+
+Os envios do formulário de contato podem gerar um aviso no grupo **Central Suporte - Apito**. O serviço usa a instância Evolution `central-suporte-apito` da conta do Kauann no Central Suporte. A migração [022](migrations/022_website_lead_notifications.sql) cria a fila exclusiva de avisos. Cada novo lead é registrado na fila na mesma transação que cria a oportunidade, quando `CRM_LEAD_WHATSAPP_ENABLED=true`. As entradas anteriores ficam no histórico do CRM.
+
+Na VPS, indique em `APITO_LEAD_WHATSAPP_SECRET_FILE` o caminho de um JSON privado com `instanceToken`, `groupId` e `enabled`. Use o token autorizado da instância do Central Suporte e o ID confirmado do grupo. A partir de `deploy/automation-flows`, suba apenas o serviço de avisos com `docker compose -f compose.yaml -f compose.lead-notifications.yaml up -d --build --no-deps lead-notifications`. Comece com `"enabled": false` e confira nos logs do serviço a conexão e o grupo. Para ativar os avisos, habilite o cadastro na fila no CRM e altere o arquivo privado para `"enabled": true`, reiniciando apenas o serviço `lead-notifications`.
+
+O aviso inclui o conteúdo do formulário e os dados de origem registrados pelo CRM. O serviço mantém os itens na fila se a instância ou o grupo estiverem indisponíveis. Uma resposta incerta após a tentativa fica para conferência, sem envio automático duplicado.
+
 O papel `brain_crm` é a identidade própria do CRM no destino. Os grupos sem login `brain_readonly` e `brain_editor` permitem conceder acesso ao cadastro central e às fontes autorizadas a outros consumidores, sem expor as tabelas operacionais ou as configurações privadas do CRM. Não compartilhe a credencial do CRM com esses sistemas. A origem `anselmo`, o papel legado `crm_web_vps` e sua configuração ficam preservados para um retorno controlado, sem manter duas fontes graváveis em paralelo.
 
 Os arquivos estáticos em `public/` não contêm dados do CRM nem segredos. O acesso aos dados é negado quando a configuração de autenticação ou do banco está ausente. A publicação no GitHub, por si só, não significa que o CRM está online; confirme o status de implantação e teste o login e a leitura do banco após cada deploy.
