@@ -31,7 +31,14 @@ Para gerar os dois segredos independentemente: `node -e "console.log(require('no
 
 ## Notas fiscais
 
-Em **Gestão → Notas fiscais**, a equipe fiscal pode preparar e salvar rascunhos de NFS-e, copiar os dados e abrir o Emissor Nacional. A emissão é concluída no portal. Use a [migração 020](migrations/020_nfse_drafts.sql) para habilitar o armazenamento dos rascunhos. As contas atuais de administração e contato da Apito têm acesso. A variável privada `CRM_NFSE_USERS` permite autorizar contas adicionais, separadas por vírgulas.
+Em **Gestão → Notas fiscais**, a equipe fiscal pode salvar rascunhos, emitir diretamente e baixar o XML da nota autorizada. Também pode copiar os dados e abrir o Emissor Nacional para emissão manual. As contas atuais de administração e contato da Apito têm acesso. A variável privada `CRM_NFSE_USERS` autoriza contas adicionais, separadas por vírgulas.
+
+Para configurar a emissão direta, aplique as migrações [020](migrations/020_nfse_drafts.sql) e [021](migrations/021_nfse_issuance.sql). Confirme com a equipe fiscal a habilitação do emitente, seu município, a inscrição municipal quando aplicável e a série e numeração inicial da DPS. Reserve uma série para o CRM para evitar colisões com outros emissores. Defina essas opções conforme o `.env.example`. O CRM usa a [API nacional SEFIN](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/apis-prod-restrita-e-producao) com leiaute DPS 1.01. Comece com `CRM_NFSE_ENV=homologacao` e valide a autorização e o XML antes de configurar `producao`. Até a configuração, o CRM permite usar os rascunhos e o portal.
+
+- **A1 no servidor.** Selecione `CRM_NFSE_TRANSPORT=a1` e configure `CRM_NFSE_CERT_PFX_BASE64` e `CRM_NFSE_CERT_PASSWORD` em variáveis privadas do servidor. Converta o arquivo PFX em Base64 localmente.
+- **A3 no Windows ou A1 instalado no Windows.** Selecione `CRM_NFSE_TRANSPORT=windows` e defina `CRM_NFSE_WORKER_TOKEN` com um segredo aleatório de pelo menos 32 caracteres. Instale o certificado ou o driver do token no computador fiscal. Baixe o conector em **Notas fiscais** e abra-o com PowerShell 7.4 ou superior. Use `pwsh -File .\nfse-connector.ps1 -ListCertificates` para listar os certificados e `pwsh -File .\nfse-connector.ps1 -Environment homologacao -CertificateThumbprint IMPRESSAO_DIGITAL` para iniciar o conector. Informe o segredo quando o programa solicitar. Mantenha a sessão aberta para transmitir as notas da fila e confirme o PIN no computador quando o driver pedir.
+
+No CRM, salve o rascunho, revise os dados fiscais e confirme o envio no ambiente indicado. Se a resposta ficar pendente, consulte a situação antes de reenviar. O CRM reutiliza a DPS assinada nas tentativas elegíveis e preserva o XML quando o Emissor Nacional autoriza a nota.
 
 ## Segurança e operação
 

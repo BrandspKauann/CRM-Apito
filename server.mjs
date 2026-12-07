@@ -20,7 +20,7 @@ import {leadOrigins} from './lead-origins.mjs';
 import {handleWebsiteLeads} from './website-leads.mjs';
 import {financeDashboardMonth, financeDashboardSql, buildFinanceDashboard} from './finance-dashboard.mjs';
 import {FinanceBalanceError, readFinanceBalance, saveFinanceBalance} from './finance-balance.mjs';
-import {handleNfse} from './nfse.mjs';
+import {handleNfse, handleNfseConnector} from './nfse.mjs';
 import {handleWhatsApp} from './whatsapp-api.mjs';
 import {dashboardCommercial} from './dashboard-commercial.mjs';
 import {dashboardMarketing} from './dashboard-marketing.mjs';
@@ -44,7 +44,9 @@ const assets = {
   '/finance-dashboard.js': ['finance-dashboard.js', 'text/javascript'],
   '/finance-dashboard.css': ['finance-dashboard.css', 'text/css'],
   '/nfse.js': ['nfse.js', 'text/javascript'],
+  '/nfse-issue.js': ['nfse-issue.js', 'text/javascript'],
   '/nfse.css': ['nfse.css', 'text/css'],
+  '/nfse-connector.ps1': ['nfse-connector.ps1', 'text/plain'],
   '/whatsapp.js': ['whatsapp.js', 'text/javascript'],
   '/whatsapp.css': ['whatsapp.css', 'text/css'],
   '/pipeline.css': ['pipeline.css', 'text/css'],
@@ -147,8 +149,9 @@ export async function handler(req, res) {
     }
     if (await handleStaffingInvite(req, res, {query, transaction})) return;
     if (await handleWebsiteLeads(req, res, {transaction, readJson, json})) return;
+    if (await handleNfseConnector(req, res, {query, transaction, readJson, json})) return;
     if (!await requireAuth(req, res)) return;
-    if (await handleNfse(req, res, {query, json, sameOrigin, readJson, username:authenticatedUsername})) return;
+    if (await handleNfse(req, res, {query, transaction, json, sameOrigin, readJson, username:authenticatedUsername})) return;
     if (await handleAutomationFlows(req, res, {
       query, transaction, json, sameOrigin, readJson, username: authenticatedUsername, stages
     })) return;

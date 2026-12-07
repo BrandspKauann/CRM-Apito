@@ -28,9 +28,18 @@ window.Nfse = (() => {
           <div>
             <h2 id="nfse-issuer-heading">Emissor Nacional de NFS-e</h2>
             <p class="nfse-issuer-document">CNPJ do prestador <strong data-nfse-issuer></strong></p>
-            <p class="nfse-muted">Conclua a emissão no portal oficial. Confira as datas e o local do evento, o ISS e as retenções aplicáveis.</p>
+            <p class="nfse-muted">Use o portal para emissão manual. Confira as datas e o local do evento, o ISS e as retenções aplicáveis.</p>
           </div>
           <a class="nfse-button nfse-portal" data-nfse-portal target="_blank" rel="noopener noreferrer">Abrir Emissor Nacional</a>
+        </section>
+        <section class="nfse-card nfse-issuance" aria-labelledby="nfse-issuance-heading">
+          <h2 id="nfse-issuance-heading">Emissão direta pelo CRM</h2>
+          <p class="nfse-muted" data-issuance-status role="status"></p>
+          <div class="nfse-actions">
+            <button type="button" class="nfse-button nfse-primary" data-issue-start>Emitir NFS-e</button>
+            <a class="nfse-button" href="/nfse-connector.ps1" download="nfse-connector.ps1">Baixar conector Windows para A1 ou A3</a>
+          </div>
+          <div data-issue-list class="nfse-issue-list"></div>
         </section>
         <div class="nfse-layout">
           <section class="nfse-card" aria-labelledby="nfse-editor-heading">
@@ -86,9 +95,20 @@ window.Nfse = (() => {
     const retry = pick('[data-nfse-retry]');
     const copy = pick('[data-nfse-copy]');
     const portal = pick('[data-nfse-portal]');
+    const issueStart = pick('[data-issue-start]');
+    const issueList = pick('[data-issue-list]');
     let defaults, selected, baseline;
-    let drafts = [];
+    let drafts = [], issues = [];
+    let issuance = {};
     let busy = false;
+    const issueForm = NfseIssueForm.mount({host:root,submit:async (draft, fiscal)=>{
+      const data = await request(endpoint+'/'+encodeURIComponent(draft.id)+'/issue',{
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({confirm:true,revision:draft.revision,environment:issuance.environment,fiscal}),
+      });
+      recordIssue(data.issue);
+      return data.issue;
+    }});
 
     function formValues() {
       return Object.fromEntries([...fields, 'amount'].map(key => [key, form.elements[key].value.trim()]));
@@ -100,7 +120,8 @@ window.Nfse = (() => {
 
     function setBusy(value) {
       busy = value;
-      for (const control of root.querySelectorAll('button, fieldset')) control.disabled = value;
+      for (const control of root.querySelectorAll('.nfse-workspace button, .nfse-form fieldset, [data-nfse-retry]')) control.disabled = value;
+      if (!value) renderIssuance();
     }
 
     async function request(path, options) {
@@ -140,6 +161,81 @@ window.Nfse = (() => {
       }
     }
 
+    function recordIssue(issue) {
+      issues = [issue,...issues.filter(item=>item.draftId!==issue.draftId || item.environment!==issue.environment)];
+      renderIssuance();
+    }
+
+    async function reconcile(issue, button) {
+      button.disabled = true;
+      try {
+        const data = await request(endpoint+'/'+encodeURIComponent(issue.draftId)+'/reconcile',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({environment:issue.environment}),
+        });
+        recordIssue(data.issue);
+      } catch (error) {
+        pick('[data-issuance-status]').textContent = error.message;
+        button.disabled = false;
+      }
+    }
+
+    function renderIssuance() {
+      const currentIssues = selected ? issues.filter(item=>item.draftId===selected.id) : [];
+      const active = currentIssues.find(item=>item.environment===issuance.environment);
+      const prod = currentIssues.find(item=>item.environment==='producao');
+      const prodLocked = prod && ['queued','submitting','pending','authorized'].includes(prod.status);
+      const retry = active?.status==='pending' && active.canRetry && !active.busy;
+      const ready = !active || retry || (active.status==='rejected' && selected.revision>active.revision);
+      const target = issuance.environment==='producao' ? 'Produção' : 'Homologação';
+      const mode = issuance.mode==='windows' ? 'certificado pelo conector Windows' : 'certificado A1 do servidor';
+      pick('[data-issuance-status]').textContent = issuance.available
+        ? target+' · '+mode+'. '+(selected ? 'Revise os dados fiscais antes de transmitir.' : 'Salve um rascunho para emitir.')
+        : (issuance.reason || 'A emissão oficial ainda precisa ser configurada.')+' Use um certificado A1 no servidor ou conecte um A1 ou A3 no Windows.';
+      issueStart.textContent = retry ? 'Reenviar a mesma DPS' : issuance.environment==='homologacao' ? 'Enviar nota de teste' : 'Emitir NFS-e';
+      issueStart.disabled = busy || !issuance.available || !selected || !ready || (prodLocked && !retry);
+      issueStart.onclick = () => {
+        if (JSON.stringify(formValues()) !== baseline && !retry) {
+          feedback.textContent = 'Salve as alterações do rascunho antes de emitir.';
+          return;
+        }
+        issueForm.open(selected,{environment:issuance.environment,retry,amount:currency.format(selected.amountCents/100)});
+      };
+      form.querySelector('[type=submit]').disabled = busy || Boolean(prodLocked);
+      issueList.replaceChildren();
+      for (const issue of currentIssues) {
+        const row = document.createElement('div');
+        const summary = document.createElement('p');
+        const state = issue.environment==='producao' ? 'Produção' : 'Homologação';
+        row.className = 'nfse-issue-state';
+        summary.textContent = state+' · '+(issue.status==='authorized' ? 'NFS-e nº '+issue.number+' autorizada' : issue.message);
+        row.append(summary);
+        if (issue.status==='authorized') {
+          const link = document.createElement('a');
+          link.className = 'nfse-button';
+          link.href = endpoint+'/'+encodeURIComponent(issue.draftId)+'/xml?environment='+encodeURIComponent(issue.environment);
+          link.textContent = 'Baixar XML autorizado';
+          row.append(link);
+        }
+        if (['pending','submitting','queued'].includes(issue.status)) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'nfse-button';
+          button.textContent = 'Consultar resultado';
+          button.disabled = !issuance.available || busy || issue.busy || issuance.environment!==issue.environment;
+          button.onclick = ()=>void reconcile(issue,button);
+          row.append(button);
+        }
+        if (issue.status==='rejected' && selected.revision===issue.revision) {
+          const hint = document.createElement('p');
+          hint.className = 'nfse-muted';
+          hint.textContent = 'Revise e salve o rascunho antes de fazer um novo envio.';
+          row.append(hint);
+        }
+        issueList.append(row);
+      }
+    }
+
     function openDraft(draft, message = '') {
       selected = draft;
       for (const key of fields) form.elements[key].value = draft?.[key] ?? defaults[key] ?? '';
@@ -149,6 +245,7 @@ window.Nfse = (() => {
       pick('#nfse-editor-heading').textContent = draft ? 'Editar rascunho' : 'Preparar nota fiscal';
       feedback.textContent = message;
       drawDrafts();
+      renderIssuance();
     }
 
     async function load() {
@@ -163,6 +260,8 @@ window.Nfse = (() => {
         if (url.origin !== 'https://www.nfse.gov.br') throw Error('Endereço do Emissor Nacional inválido.');
         defaults = data.defaults;
         drafts = data.drafts;
+        issues = data.issues ?? [];
+        issuance = data.issuance ?? {};
         portal.href = url.href;
         pick('[data-nfse-issuer]').textContent = taxIdText(defaults.issuerTaxId);
         status.textContent = '';
@@ -171,6 +270,7 @@ window.Nfse = (() => {
         if (firstLoad) openDraft(null);
         else {
           drawDrafts();
+          renderIssuance();
           feedback.textContent = 'Lista atualizada.';
         }
       } catch (error) {

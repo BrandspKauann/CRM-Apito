@@ -102,6 +102,21 @@
 .nfse .nfse-draft:is(:hover, [aria-pressed="true"]) { border-color: #b98b9c; background: #fdf7f9; }
 .nfse .nfse-draft span { color: var(--nfse-muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
 
+.nfse-issuance { display: grid; gap: 10px; }
+.nfse-issue-list { display: grid; gap: 8px; }
+.nfse-issue-list:empty { display: none; }
+.nfse-issue-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-block-start: 9px; border-top: 1px solid var(--nfse-line); }
+.nfse .nfse-issue-dialog { width: min(730px, calc(100% - 24px)); }
+.nfse .nfse-issue-dialog form { display: grid; gap: 11px; padding: clamp(14px, 3vw, 24px); }
+.nfse-issue-dialog [data-issue-details] { display: grid; gap: 13px; }
+.nfse-issue-dialog details { padding: 8px; border: 1px solid var(--nfse-line); border-radius: 8px; }
+.nfse-issue-dialog details summary { cursor: pointer; font-weight: 650; }
+.nfse-issue-dialog details .nfse-fields { margin-block-start: 10px; }
+.nfse .nfse-issue-confirm { display: flex; align-items: center; gap: 9px; }
+.nfse .nfse-issue-confirm input { width: 18px; min-height: 18px; flex: none; accent-color: var(--accent); }
+.nfse [data-issue-feedback] { color: var(--nfse-wine); }
+.nfse [data-issue-feedback]:empty { display: none; }
+
 @container (max-width: 735px) {
   .nfse-layout { grid-template-columns: minmax(0, 1fr); }
 }
