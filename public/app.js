@@ -1848,53 +1848,150 @@ $('#main-nav').onclick = event => {
 };
 $('#create').onclick = () => { if (data) form(page === 'dashboard' ? 'deals' : page); };
 const movesInProgress = new Set();
-let gesture = null;
-function endGesture() {
-  if (!gesture) return;
-  gesture.card.classList.remove('dragging');
-  gesture.column?.classList.remove('drop-target');
-  gesture = null;
-}
+const reduceDragMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const content = $('#content');
+let gesture = null;
+let deferredDealBoard = null;
+
+function renderDealBoard(board = deferredDealBoard) {
+  if (!board?.isConnected) return false;
+  if (gesture) {
+    deferredDealBoard = board;
+    return false;
+  }
+  deferredDealBoard = null;
+  renderRows();
+  return true;
+}
+
+function positionDealPreview(drag) {
+  drag.preview.style.transform = `translate3d(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px, 0)`;
+}
+
+function liftDealCard(drag) {
+  const bounds = drag.card.getBoundingClientRect();
+  drag.offsetX = drag.startX - bounds.left;
+  drag.offsetY = drag.startY - bounds.top;
+  const preview = document.createElement('div');
+  preview.className = 'deal-drag-preview';
+  preview.setAttribute('aria-hidden', 'true');
+  preview.inert = true;
+  preview.style.width = bounds.width + 'px';
+  preview.style.setProperty('--drag-grab-x', drag.offsetX + 'px');
+  preview.style.setProperty('--drag-grab-y', drag.offsetY + 'px');
+  const copy = drag.card.cloneNode(true);
+  copy.removeAttribute('data-id');
+  copy.removeAttribute('data-table');
+  preview.append(copy);
+  if (typeof preview.showPopover === 'function') preview.setAttribute('popover', 'manual');
+  content.append(preview);
+  drag.preview = preview;
+  positionDealPreview(drag);
+  if (preview.hasAttribute('popover')) preview.showPopover();
+  drag.card.classList.add('dragging');
+}
+
+function dropColumn(drag) {
+  const column = document.elementFromPoint(drag.x, drag.y)?.closest('[data-stage]');
+  return column?.parentElement === drag.board ? column : null;
+}
+
+function paintDealDrag(drag) {
+  drag.frame = 0;
+  positionDealPreview(drag);
+  const bounds = drag.board.getBoundingClientRect();
+  const scrollLeft = drag.board.scrollLeft;
+  if (drag.x >= bounds.left && drag.x <= bounds.right && drag.y >= bounds.top && drag.y <= bounds.bottom) {
+    if (drag.x > bounds.right - 40) drag.board.scrollLeft += 24;
+    else if (drag.x < bounds.left + 40) drag.board.scrollLeft -= 24;
+  }
+  const column = dropColumn(drag);
+  if (column !== drag.column) {
+    drag.column?.classList.remove('drop-target');
+    drag.column = column;
+    column?.classList.add('drop-target');
+  }
+  if (drag.board.scrollLeft !== scrollLeft) drag.frame = requestAnimationFrame(() => paintDealDrag(drag));
+}
+
+function releaseDealDrag(drag) {
+  gesture = null;
+  cancelAnimationFrame(drag.frame);
+  drag.column?.classList.remove('drop-target');
+}
+
+async function settleDealPreview(drag, destination) {
+  if (!drag.preview) return;
+  const bounds = destination?.getBoundingClientRect();
+  destination?.classList.add('deal-card-landing');
+  try {
+    if (drag.preview.isConnected && !reduceDragMotion.matches) {
+      drag.preview.classList.add('is-settling');
+      const frames = bounds
+        ? [{ transform: drag.preview.style.transform }, { transform: `translate3d(${bounds.left}px, ${bounds.top}px, 0)` }]
+        : [{ opacity: 1 }, { opacity: 0 }];
+      await drag.preview.animate(frames, { duration: 190, easing: 'cubic-bezier(.2,.75,.3,1)', fill: 'forwards' }).finished;
+    }
+  } finally {
+    drag.preview.remove();
+    drag.card.classList.remove('dragging');
+    destination?.classList.remove('deal-card-landing');
+    if (!content.querySelector('.deal-drag-preview')) renderDealBoard();
+  }
+}
 content.addEventListener('pointerdown', event => {
   const card = event.target.closest('.deal-card');
-  if (!card || !event.isPrimary || event.button !== 0 || movesInProgress.has(Number(card.dataset.id))) return;
-  gesture = { card, pointer: event.pointerId, x: event.clientX, y: event.clientY, moving: false, column: null };
+  const board = card?.closest('.board');
+  if (!board || gesture || card.classList.contains('dragging') ||
+      !event.isPrimary || event.button !== 0 || movesInProgress.has(Number(card.dataset.id))) return;
+  gesture = { card, board, pointer: event.pointerId, startX: event.clientX, startY: event.clientY,
+    x: event.clientX, y: event.clientY, frame: 0, column: null, preview: null };
   card.setPointerCapture(event.pointerId);
 });
-function dropColumn(event) {
-  return document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-stage]');
-}
 content.addEventListener('pointermove', event => {
-  if (!gesture || gesture.pointer !== event.pointerId) return;
-  if (!gesture.moving && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 7) return;
-  gesture.moving = true;
-  gesture.card.classList.add('dragging');
-  const board = gesture.card.closest('.board');
-  const bounds = board.getBoundingClientRect();
-  if (event.clientX > bounds.right - 40) board.scrollLeft += 28;
-  if (event.clientX < bounds.left + 40) board.scrollLeft -= 28;
-  gesture.column?.classList.remove('drop-target');
-  gesture.column = dropColumn(event);
-  gesture.column?.classList.add('drop-target');
+  const drag = gesture;
+  if (!drag || drag.pointer !== event.pointerId) return;
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  if (!drag.preview) {
+    if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 7) return;
+    liftDealCard(drag);
+  }
+  if (!drag.frame) drag.frame = requestAnimationFrame(() => paintDealDrag(drag));
 });
-content.addEventListener('lostpointercapture', endGesture);
-content.addEventListener('pointercancel', endGesture);
+function cancelDealDrag(event) {
+  if (gesture?.pointer !== event.pointerId) return;
+  const drag = gesture;
+  releaseDealDrag(drag);
+  void settleDealPreview(drag, drag.card);
+}
+document.addEventListener('lostpointercapture', cancelDealDrag);
+content.addEventListener('pointercancel', cancelDealDrag);
 content.addEventListener('pointerup', async event => {
-  if (!gesture || gesture.pointer !== event.pointerId) return;
-  const { card, moving } = gesture;
-  const column = dropColumn(event);
-  endGesture();
-  if (!moving) return;
+  const drag = gesture;
+  if (!drag || drag.pointer !== event.pointerId) return;
+  releaseDealDrag(drag);
+  if (!drag.preview) {
+    // Let the normal click handler open the focused card before refreshing the board.
+    if (deferredDealBoard) setTimeout(() => renderDealBoard(), 0);
+    return;
+  }
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  positionDealPreview(drag);
   // The browser dispatches a click immediately after pointerup, including after a drag.
   const suppress = click => { click.preventDefault(); click.stopImmediatePropagation(); };
-  card.addEventListener('click', suppress, { once: true, capture: true });
-  setTimeout(() => card.removeEventListener('click', suppress, true), 0);
-  if (!column) return;
-  const deal = data.deals.find(item => item.id === Number(card.dataset.id));
-  const stage = column.dataset.stage;
-  if (!deal || deal.stage === stage || movesInProgress.has(deal.id)) return;
+  drag.card.addEventListener('click', suppress, { once: true, capture: true });
+  setTimeout(() => drag.card.removeEventListener('click', suppress, true), 0);
+  const column = dropColumn(drag);
+  const deal = data.deals.find(item => item.id === Number(drag.card.dataset.id));
+  const stage = column?.dataset.stage;
+  if (!stage || !deal || deal.stage === stage) {
+    await settleDealPreview(drag, drag.card);
+    return;
+  }
   if (!deal.contact && !deal.company) {
+    void settleDealPreview(drag, drag.card);
     form('deals',deal.id);
     $('#fields .opportunity-picker input[type=search]')?.focus();
     return;
@@ -1905,10 +2002,30 @@ content.addEventListener('pointerup', async event => {
     const res = await apiFetch('/api/deals/' + deal.id, { method: 'PATCH',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stage }) });
     if (!res.ok) throw Error((await res.json()).error || 'Não foi possível mover o negócio.');
-    await refresh();
   } catch (error) {
     $('#alert').textContent = error.message;
-  } finally { movesInProgress.delete(deal.id); }
+    await settleDealPreview(drag, drag.card);
+    movesInProgress.delete(deal.id);
+    return;
+  }
+
+  const updatedDeal = data.deals.find(item => item.id === deal.id);
+  if (updatedDeal) updatedDeal.stage = stage;
+  let destination;
+  if (renderDealBoard(drag.board)) {
+    destination = drag.board.querySelector('.deal-card[data-id="' + deal.id + '"]');
+  }
+  try {
+    await settleDealPreview(drag, destination);
+    if (movesInProgress.size === 1) {
+      await refresh(false);
+      renderDealBoard(drag.board);
+    }
+  } catch (error) {
+    $('#alert').textContent = error.message;
+  } finally {
+    movesInProgress.delete(deal.id);
+  }
 });
 $('#content').addEventListener('click', async event => {
   const view = event.target.closest('[data-board-view]');
