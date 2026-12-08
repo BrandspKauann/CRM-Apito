@@ -28,7 +28,11 @@ export async function handleKommoSyncWorker(req,res,{query,transaction}) {
   }
   try {
     const {origin,readKommo}=await openKommoIncrementalReader();
-    const result=await runKommoIncremental({query,transaction,origin,readKommo,budgetMs:8500});
+    const day=86400;
+    const result=await runKommoIncremental({
+      query,transaction,origin,readKommo,budgetMs:12000,
+      windowByKind:{companies:7*day,tasks:7*day,contacts:2*day,leads:2*day,events:4*3600},
+    });
     response(res,200,result);
   } catch (error) {
     console.error('Falha na sincronização incremental da Kommo:',error.code || error.name);

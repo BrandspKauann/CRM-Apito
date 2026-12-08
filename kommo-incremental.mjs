@@ -226,7 +226,7 @@ async function report(query,account,cutoff,counters,forcedStatus) {
 
 export async function runKommoIncremental({
   query,transaction,origin,readKommo,
-  budgetMs=10000,pageSize=250,windowSeconds=day,overlapSeconds=900,initialOverlapSeconds=day,now=Date.now,
+  budgetMs=10000,pageSize=250,windowSeconds=day,windowByKind={},overlapSeconds=900,initialOverlapSeconds=day,now=Date.now,
 }) {
   const deadline=performance.now()+Math.min(budgetMs,20000);
   const cutoff=Math.floor(now()/1000)-settlementSeconds;
@@ -244,7 +244,7 @@ export async function runKommoIncremental({
     while (counters.processed<maxRequests && deadline-performance.now()>1200) {
       const stream=await nextStream(query,account,cutoff);
       if (!stream || deadline-performance.now()<750) break;
-      const window=makeWindow(stream,cutoff,overlapSeconds,windowSeconds);
+      const window=makeWindow(stream,cutoff,overlapSeconds,windowByKind[stream.kind] ?? windowSeconds);
       const limit=Math.min(pageSize,lists[stream.kind].limit ?? pageSize);
       const timeout=Math.min(7000,Math.max(1,Math.floor(deadline-performance.now()-600)));
       let progress;

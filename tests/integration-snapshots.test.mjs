@@ -75,6 +75,45 @@ test('preserva campanhas na leitura ao vivo e arquiva só métricas agregadas', 
   assert.equal(JSON.stringify(capture).includes(campaign),false);
 });
 
+test('salva dias finais do Search Console e valores normalizados do Ads', async () => {
+  const calls = [];
+  let captures;
+  await dashboardMarketing({period,previous,buckets:[]},{
+    configured: provider => provider !== 'google-analytics',
+    open: async provider => async body => {
+      calls.push(provider);
+      if (provider === 'google-search-console') {
+        if (body.dataState === 'all') {
+          return {
+            metadata:{firstIncompleteDate:'2026-10-30'},
+            rows:[
+              {keys:['2026-10-28'],clicks:2,impressions:10,position:2},
+              {keys:['2026-10-29'],clicks:4,impressions:30,position:4},
+              {keys:['2026-10-30'],clicks:1,impressions:100,position:1},
+            ],
+          };
+        }
+        return {rows:[{keys:['2026-09-28'],clicks:1,impressions:20,position:6}]};
+      }
+      if (body.query.includes('time_zone')) {
+        return {results:[{customer:{timeZone:'America/Sao_Paulo',currencyCode:'BRL'}}]};
+      }
+      return {results:[{
+        segments:{date:'2026-10-10'},metrics:{costMicros:'2500000',clicks:'5',impressions:'50',conversions:'2'},
+      }]};
+    },
+    query: async (_sql,[batch]) => { captures=JSON.parse(batch); },
+  });
+  assert.equal(calls.filter(provider=>provider==='google-search-console').length,2);
+  assert.equal(calls.filter(provider=>provider==='google-ads').length,2);
+  const search=captures.filter(row=>row.provider==='google-search-console');
+  assert.deepEqual(search.map(row=>row.period_end),['2026-10-29','2026-09-28']);
+  assert.deepEqual(search[0].payload.metrics,{clicks:6,impressions:40,ctr:15,position:3.5});
+  const ads=captures.find(row=>row.provider==='google-ads');
+  assert.equal(ads.payload.currency,'BRL');
+  assert.deepEqual(ads.payload.metrics,{cost:2.5,conversions:2,clicks:5,impressions:50,ctr:10,cpc:.5,cpa:1.25});
+});
+
 const modulePath=process.env.CRM_TEST_PGLITE_MODULE;
 test('atualiza o mesmo intervalo e libera apenas leitura sanitizada para o MCP',{
   skip:!modulePath && 'Defina CRM_TEST_PGLITE_MODULE para usar PostgreSQL isolado.',
