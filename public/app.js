@@ -1215,8 +1215,10 @@ function draw() {
     const eventId = page === 'operations' ? pageContextId?.eventId : undefined;
     ApitoOperations.render(host, {
       view: operationViews[page], apiFetch, data, directory, navigate: changePage,
+      openCompany: id => form('companies', id),
       dealId: page === 'operations' && !eventId ? pageContextId : undefined,
-      eventId
+      eventId, focusFinance: pageContextId?.focusFinance,
+      inventoryId: page === 'inventoryList' ? pageContextId?.inventoryId : undefined
     });
     return;
   }

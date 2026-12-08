@@ -23,7 +23,6 @@ window.ApitoOperations = (() => {
   };
   const resourceLabels = {
     inventory:{one:'item',many:'Itens em estoque',add:'Novo item',import:true,search:'Nome, código ou categoria'},
-    partners:{one:'parceiro ou fornecedor',many:'Parceiros e fornecedores',add:'Novo parceiro ou fornecedor',search:'Nome, categoria ou cidade'},
     catalog:{one:'produto ou serviço',many:'Produtos e serviços',add:'Novo produto ou serviço',import:true,search:'Nome ou categoria'}
   };
   const states = ['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'].map(code=>[code,code]);
@@ -44,14 +43,26 @@ window.ApitoOperations = (() => {
     node.addEventListener('click',onClick);
     return node;
   }
-  const venueIconPaths = {
+  const operationIconPaths = {
     search:'<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
     location:'<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/>',
-    plus:'<path d="M12 5v14M5 12h14"/>'
+    plus:'<path d="M12 5v14M5 12h14"/>',
+    building:'<path d="M3 21h18M5 21V10h4m6 2h4v9M9 21V4h6v17M11 8h2m-2 4h2m-2 4h2"/>',
+    chevron:'<path d="m9 6 6 6-6 6"/>',
+    phone:'<path d="M5 3h4l2 5-3 2a13 13 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2Z"/>',
+    mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
+    tag:'<path d="M20 4h-7l-9 9a2 2 0 0 0 0 2.8L8.2 20a2 2 0 0 0 2.8 0l9-9V4Z"/><circle cx="16" cy="8" r="1"/>',
+    layers:'<path d="m12 3 9 5-9 5-9-5 9-5Zm9 9-9 5-9-5m18 4-9 5-9-5"/>',
+    source:'<circle cx="5" cy="12" r="2"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="19" r="2"/><path d="m7 11 9-5M7 13l9 5"/>',
+    calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+    box:'<path d="m12 3 9 5v8l-9 5-9-5V8l9-5Zm0 9 9-4m-9 4L3 8m9 4v9"/>',
+    coins:'<ellipse cx="9" cy="11" rx="6" ry="3"/><path d="M3 11v6c0 1.7 2.7 3 6 3s6-1.3 6-3v-6M3 14c0 1.7 2.7 3 6 3s6-1.3 6-3m-5-8c0-1.7 2.7-3 6-3s6 1.3 6 3-2.7 3-6 3m6-3v6c0 1.5-2 2.7-5 3m5-6c0 1.5-2 2.7-5 3"/>',
+    edit:'<path d="m13 6 5 5M4 20l4-.8L20 7a2.8 2.8 0 0 0-4-4L4.8 15.8 4 20Z"/>',
+    link:'<path d="m10 13 4-4m-6 8-1 1a3.5 3.5 0 0 1-5-5l5-5a3.5 3.5 0 0 1 5 0m0 8a3.5 3.5 0 0 0 5 0l5-5a3.5 3.5 0 0 0-5-5l-1 1"/>'
   };
-  function venueIcon(name) {
+  function operationIcon(name,className='ops-venue-icon') {
     const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
-    svg.setAttribute('class','ops-venue-icon');
+    svg.setAttribute('class',className);
     svg.setAttribute('viewBox','0 0 24 24');
     svg.setAttribute('aria-hidden','true');
     svg.setAttribute('fill','none');
@@ -59,8 +70,14 @@ window.ApitoOperations = (() => {
     svg.setAttribute('stroke-width','1.7');
     svg.setAttribute('stroke-linecap','round');
     svg.setAttribute('stroke-linejoin','round');
-    svg.innerHTML = venueIconPaths[name];
+    svg.innerHTML = operationIconPaths[name];
     return svg;
+  }
+  function partnerIcon(name) { return operationIcon(name,'ops-partner-icon'); }
+  function partnerButton(label,icon,action,primary=false) {
+    const control=button(label,action,primary);
+    control.prepend(partnerIcon(icon));
+    return control;
   }
 
   function pill(text,tone = '') {
@@ -102,7 +119,7 @@ window.ApitoOperations = (() => {
     return value ? day.format(new Date(value.slice(0,10)+'T12:00:00')) : '';
   }
 
-  function render(host,{apiFetch,view,navigate,data={},directory,dealId,eventId}={}) {
+  function render(host,{apiFetch,view,navigate,openCompany,data={},directory,dealId,eventId,inventoryId,focusFinance=true}={}) {
     const requested = String(view || '').split(':')[1];
     const directList = ['venues','inventory','partners'].includes(requested);
     const root = el('section',null,'ops');
@@ -124,7 +141,8 @@ window.ApitoOperations = (() => {
     const contactById=directory?.contacts || new Map(contacts.map(row=>[Number(row.id),row]));
     const dealById=new Map(deals.map(row=>[Number(row.id),row]));
     let active = Object.hasOwn(navigation,requested) ? requested : 'events';
-    let records, selected, selectedVenue, editing, saving=false, filter='', search='', stockHistory, proposal=false;
+    let records, selected, selectedVenue, selectedPartner, partnerDetails, editing, saving=false, filter='', search='', stockHistory, proposal=false;
+    let partnerOrder='asc';
     const tabButtons = new Map(Object.entries(navigation).map(([key,label]) => [key,button(label,()=>switchView(key))]));
     tabs.append(...tabButtons.values());
     indicateView();
@@ -148,7 +166,7 @@ window.ApitoOperations = (() => {
       if (saving || (key===active && !editing && !selected && !stockHistory)) return;
       active=key;
       selected=eventId;
-      editing=null; filter=''; search=''; stockHistory=null; proposal=false;
+      editing=null; filter=''; search=''; stockHistory=null; partnerDetails=null; proposal=false;
       indicateView();
       setNotice();
       if (records) draw();
@@ -159,19 +177,23 @@ window.ApitoOperations = (() => {
         throw Error('Os cadastros de operação estão indisponíveis.');
       }
       records=values;
+      partnerDetails=null;
     }
     async function start() {
       setNotice('Carregando operação…');
       try {
         await load();
         if (eventId != null) selected=records.events.find(event=>same(event.id,eventId))?.id;
+        if (inventoryId != null && active==='inventory' && records.inventory.some(row=>same(row.id,inventoryId))) {
+          editing={type:'resource',id:inventoryId};
+        }
         if (dealId != null && !selected && !editing && ['events','budgets'].includes(active)) {
           selected=records.events.find(event=>same(event.deal_id,dealId))?.id;
           if (!selected) editing={type:'event',mode:{deal_id:dealId,name:dealById.get(Number(dealId))?.name}};
         }
         setNotice();
         draw();
-        if (eventId != null && selected && root.isConnected) {
+        if (focusFinance && eventId != null && selected && root.isConnected) {
           const financeHeading=content.querySelector('.ops-event-finance h2');
           financeHeading?.focus({preventScroll:true});
           financeHeading?.scrollIntoView({block:'start'});
@@ -338,11 +360,10 @@ window.ApitoOperations = (() => {
           ? [...states,[row.state,row.state]] : states}),
         fieldSpec('postal_code','CEP','text',{maxLength:24,placeholder:'00000-000'}),
         fieldSpec('capacity','Capacidade','number',{step:1,min:1,max:2147483647}),{...notesField,maxLength:3000}];
-      if (key==='partners') return [nameField,categoryField,
-        fieldSpec('company_id','Empresa da base','lookup',{rows:companies}),
-        fieldSpec('city','Cidade','text',{maxLength:100}),
+      if (key==='partners') return [{...nameField,maxLength:180},{...categoryField,maxLength:120},
+        fieldSpec('city','Cidade','text',{maxLength:140}),
         fieldSpec('email','E-mail','email',{maxLength:254}),
-        fieldSpec('phone','Telefone','tel',{maxLength:50}),notesField];
+        fieldSpec('phone','Telefone','tel',{maxLength:60}),{...notesField,maxLength:3000}];
       if (key==='inventory') return [nameField,fieldSpec('code','Código','text',{maxLength:100}),
         categoryField,fieldSpec('unit','Unidade','text',{defaultValue:'un',maxLength:35}),
         fieldSpec('minimum','Estoque mínimo','number',{defaultValue:0,step:'0.001'}),
@@ -504,7 +525,7 @@ window.ApitoOperations = (() => {
       title.append(el('h3',row.name));
       if (row.source_id) title.append(pill('MeEventos'));
       const address = el('div',null,'ops-venue-address');
-      address.append(venueIcon('location'));
+      address.append(operationIcon('location'));
       const lines = el('div');
       for (const line of venueAddress(row)) lines.append(el('p',line));
       if (!lines.childElementCount) lines.append(el('p','Endereço não informado.'));
@@ -523,7 +544,7 @@ window.ApitoOperations = (() => {
       const filters = el('div',null,'ops-filters ops-venue-filters');
       const query = buildField(fieldSpec('filter_query','Buscar','search',{placeholder:'Buscar por nome ou endereço'}),search);
       const searchBox = el('div',null,'ops-venue-search');
-      searchBox.append(venueIcon('search'),query.input);
+      searchBox.append(operationIcon('search'),query.input);
       query.field.append(searchBox);
       const availableStates = Array.from(new Set(records.venues.map(row=>row.state).filter(Boolean))).sort();
       const uf = buildField(fieldSpec('group_filter','UF','select',{
@@ -544,7 +565,7 @@ window.ApitoOperations = (() => {
       split.append(results,details);
       const footer = el('div',null,'ops-venue-footer');
       const create = button('Criar local',()=>openVenueEditor(),true);
-      create.prepend(venueIcon('plus'));
+      create.prepend(operationIcon('plus'));
       footer.append(button('Importar do MeEventos',()=>mutate('/import/venues','POST',{},value=>value.inserted
         ? number.format(value.inserted)+' registrados nesta importação.'
         : 'Os registros disponíveis já constam neste cadastro.')),create);
@@ -583,6 +604,342 @@ window.ApitoOperations = (() => {
       uf.input.addEventListener('change',()=>{filter=uf.input.value;fill();});
       fill();
       content.append(section);
+    }
+
+    const partnerUses = [
+      ['events','calendar','Parceiro principal do evento','Vinculado como parceiro principal em eventos.','evento','eventos'],
+      ['inventory','box','Fornecedor de item de estoque','Vinculado a itens do estoque.','item','itens'],
+      ['expenses','coins','Parceiro financeiro','Vinculado a lançamentos financeiros de eventos.','lançamento','lançamentos']
+    ];
+    const partnerActiveStatuses=['draft','quoted','confirmed'];
+
+    function partnerMatches(row,term,category) {
+      return (!category || row.category===category) &&
+        (!term || [row.name,row.category,row.city].some(value=>normalize(value).includes(term)));
+    }
+    function partnerMetadata(row) {
+      const lines=String(row.notes || '').split(/\r?\n/);
+      const originLine=lines.findIndex(line=>/^Origem: MeEventos\. Tipo: (Fornecedor|Parceiro)\.$/i.test(line.trim()));
+      const type=originLine<0?'':lines[originLine].trim().match(/Tipo: (Fornecedor|Parceiro)/i)[1];
+      return {source:type?'MeEventos':'',type,notes:lines.filter((_,index)=>index!==originLine).join('\n').trim()};
+    }
+    function partnerMark(icon) {
+      const mark=el('span',null,'ops-partner-mark');
+      mark.append(partnerIcon(icon));
+      return mark;
+    }
+    function focusSelectedPartner() {
+      content.querySelector('.ops-partner-option[aria-pressed="true"]')?.focus({preventScroll:true});
+    }
+    function renderPartners() {
+      const layout=el('div',null,'ops-partners');
+      const sidebar=el('section',null,'ops-partner-sidebar');
+      const details=el('section',null,'ops-partner-details');
+      sidebar.setAttribute('aria-label','Cadastros de parceiros e fornecedores');
+      details.setAttribute('aria-label','Ficha do parceiro ou fornecedor');
+      const add=partnerButton('Novo parceiro ou fornecedor','plus',()=>openPartnerEditor(),true);
+      const filters=el('div',null,'ops-partner-filters');
+      const searchBox=el('div',null,'ops-partner-search');
+      const query=el('input');
+      query.type='search';
+      query.setAttribute('aria-label','Buscar parceiro, categoria ou cidade');
+      query.placeholder='Buscar parceiro, categoria ou cidade';
+      query.value=search;
+      searchBox.append(partnerIcon('search'),query);
+      const category=el('select');
+      category.setAttribute('aria-label','Categoria');
+      category.add(new Option('Todas as categorias',''));
+      const alphabetical=new Intl.Collator('pt-BR',{sensitivity:'base',numeric:true});
+      const categories=[...new Set(records.partners.map(row=>row.category).filter(Boolean))].sort(alphabetical.compare);
+      for (const name of categories) category.add(new Option(name,name));
+      category.value=filter;
+      filters.append(searchBox,category);
+
+      const meta=el('div',null,'ops-partner-meta');
+      const count=el('p');
+      count.setAttribute('aria-live','polite');
+      const sort=el('select');
+      sort.setAttribute('aria-label','Ordenar por nome');
+      sort.add(new Option('Ordenar por: Nome (A–Z)','asc'));
+      sort.add(new Option('Ordenar por: Nome (Z–A)','desc'));
+      sort.value=partnerOrder;
+      meta.append(count,sort);
+      const list=el('div',null,'ops-partner-list');
+      list.setAttribute('role','group');
+      list.setAttribute('aria-label','Selecionar parceiro ou fornecedor');
+      sidebar.append(add,filters,meta,list);
+      layout.append(sidebar,details);
+      content.append(layout);
+
+      function show(row) {
+        if (!row) {
+          selectedPartner=null;
+          details.replaceChildren(el('p','Selecione um parceiro ou fornecedor para consultar a ficha.','ops-empty'));
+          return;
+        }
+        selectedPartner=row.id;
+        renderPartnerDetails(details,row);
+        if (!same(partnerDetails?.id,row.id)) void loadPartnerDetails(details,row);
+      }
+      function fill(resetScroll) {
+        const term=normalize(search);
+        const rows=records.partners.filter(row=>partnerMatches(row,term,filter))
+          .sort((a,b)=>(partnerOrder==='asc'?1:-1)*alphabetical.compare(a.name,b.name));
+        const chosen=rows.find(row=>same(row.id,selectedPartner)) || rows[0];
+        count.textContent=number.format(rows.length)+' '+(rows.length===1?'registro':'registros');
+        list.replaceChildren(...rows.map(row=>{
+          const entry=el('button',null,'ops-partner-option');
+          entry.type='button';
+          entry.setAttribute('aria-label',row.name);
+          entry.setAttribute('aria-pressed',String(same(row.id,chosen?.id)));
+          const info=el('span',null,'ops-partner-option-info');
+          info.append(el('strong',row.name));
+          const description=[row.category,partnerMetadata(row).type].filter(Boolean).join(' · ');
+          if (description) info.append(el('span',description));
+          const phone=el('span',row.phone || 'Telefone não informado','ops-partner-phone');
+          phone.prepend(partnerIcon('phone'));
+          info.append(phone);
+          entry.append(partnerMark('building'),info,partnerIcon('chevron'));
+          entry.addEventListener('click',()=>{
+            list.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false');
+            entry.setAttribute('aria-pressed','true');
+            show(row);
+            if (details.offsetTop>sidebar.offsetTop) {
+              details.querySelector('h2')?.focus({preventScroll:true});
+              details.scrollIntoView({block:'start'});
+            }
+          });
+          return entry;
+        }));
+        if (!rows.length) list.append(el('p',search || filter
+          ? 'Nenhum parceiro ou fornecedor encontrado para esses filtros.' : 'Nenhum parceiro ou fornecedor cadastrado.','ops-empty'));
+        if (resetScroll) list.scrollTop=0;
+        else {
+          const checked=list.querySelector('[aria-pressed="true"]');
+          if (checked) list.scrollTop=checked.getBoundingClientRect().top-list.getBoundingClientRect().top;
+        }
+        show(chosen);
+      }
+      query.addEventListener('input',()=>{search=query.value;fill(true);});
+      category.addEventListener('change',()=>{filter=category.value;fill(true);});
+      sort.addEventListener('change',()=>{partnerOrder=sort.value;fill(true);});
+      fill(false);
+    }
+
+    async function loadPartnerDetails(panel,row) {
+      const request={id:row.id};
+      partnerDetails=request;
+      try {
+        request.data=await api('/partners/'+row.id);
+      } catch (error) {
+        request.error=error.message;
+      }
+      if (panel.isConnected && partnerDetails===request && same(selectedPartner,row.id)) renderPartnerDetails(panel,row);
+    }
+
+    function renderPartnerDetails(panel,row) {
+      const current=same(partnerDetails?.id,row.id)?partnerDetails:null;
+      const details=current?.data;
+      const partner={...row,...details?.partner};
+      const company=companyById.get(Number(partner.company_id));
+      const companyName=partner.company_name || company?.name;
+      const metadata=partnerMetadata(partner);
+      const nameFocused=panel.querySelector('h2')===document.activeElement;
+      const header=el('header',null,'ops-partner-header');
+      const title=el('div',null,'ops-partner-title');
+      const name=el('h2',partner.name);
+      name.tabIndex=-1;
+      title.append(name);
+      if (partner.category) {
+        const category=pill(partner.category);
+        category.prepend(partnerIcon('tag'));
+        title.append(category);
+      }
+      header.append(partnerMark('building'),title,partnerButton('Editar cadastro','edit',()=>openPartnerEditor(partner)));
+      const body=el('div',null,'ops-partner-body');
+      const fields=el('dl',null,'ops-partner-fields');
+      let companyValue=companyName || (partner.company_id?'Empresa vinculada':'Sem vínculo');
+      if (company && openCompany) {
+        companyValue=partnerButton(companyName,'building',()=>openCompany(Number(company.id)));
+        companyValue.classList.add('ops-partner-company');
+      }
+      const roles=[details?.inventory.length && 'Fornecedor',details?.events.length && 'Parceiro de eventos'].filter(Boolean);
+      for (const [icon,label,value] of [
+        ['tag','Categoria',partner.category],['layers','Tipo',metadata.type || roles.join(' · ')],
+        ['phone','Telefone',partner.phone],['mail','E-mail',partner.email],['location','Cidade',partner.city],
+        ['source','Origem',metadata.source],['building','Empresa do CRM vinculada',companyValue]
+      ]) {
+        const field=el('div');
+        const term=el('dt',label);
+        term.prepend(partnerIcon(icon));
+        const description=el('dd');
+        description.append(value || '—');
+        field.append(term,description);
+        fields.append(field);
+      }
+      body.append(fields);
+      if (metadata.notes) {
+        const notes=el('details',null,'ops-partner-notes');
+        notes.append(el('summary','Observações'),el('p',metadata.notes));
+        body.append(notes);
+      }
+      const usage=el('section',null,'ops-partner-uses');
+      usage.append(el('h3','Usos no sistema'));
+      if (details) {
+        for (const [key,icon,label,description,singular,plural] of partnerUses) {
+          const total=details[key].length;
+          const entry=el('button',null,'ops-partner-use');
+          entry.type='button';
+          const copy=el('span',null,'ops-partner-use-copy');
+          copy.append(el('strong',label),el('span',description));
+          entry.append(partnerMark(icon),copy,pill(number.format(total)+' '+(total===1?singular:plural),
+            total && key!=='inventory'?'confirmed':''),partnerIcon('chevron'));
+          entry.addEventListener('click',()=>openPartnerUses(partner,key,label,details[key]));
+          usage.append(entry);
+        }
+      } else if (current?.error) {
+        const error=el('p',current.error,'ops-partner-status');
+        error.setAttribute('role','status');
+        usage.append(error,button('Tentar novamente',()=>{
+          void loadPartnerDetails(panel,row);
+          renderPartnerDetails(panel,row);
+        }));
+      } else {
+        const status=el('p','Carregando vínculos…','ops-partner-status');
+        status.setAttribute('role','status');
+        usage.append(status);
+      }
+      body.append(usage);
+      const footer=el('footer',null,'ops-partner-footer');
+      footer.append(partnerButton('Vincular empresa do CRM','link',()=>openPartnerLink(partner,'company')),
+        partnerButton('Selecionar para evento','calendar',()=>openPartnerLink(partner,'events'),true));
+      panel.replaceChildren(header,body,footer);
+      if (nameFocused) name.focus({preventScroll:true});
+    }
+
+    function showPartnerDialog(dialog,panel,focus) {
+      dialog.append(panel);
+      root.append(dialog);
+      dialog.showModal();
+      (focus && !focus.disabled ? focus : panel.querySelector('button'))?.focus();
+    }
+
+    function openPartnerEditor(row) {
+      const {dialog,heading,close}=operationDialog(row?'Editar cadastro':'Novo parceiro ou fornecedor','partner','editor');
+      const status=el('p',null,'ops-partner-status ops-wide');
+      status.setAttribute('role','status');
+      const edit=editor(null,resourceFields('partners',row),row,'Salvar cadastro',payload=>
+        saveOperationDialog(dialog,status,()=>mutate('/partners'+(row?'/'+row.id:''),row?'PUT':'POST',
+          payload,row?'Cadastro atualizado.':'Cadastro criado.',value=>{
+            selectedPartner=value.id;
+            if (!partnerMatches(payload,normalize(search),filter)) search=filter='';
+            dialog.close();
+          }),focusSelectedPartner),close);
+      const form=edit.panel.querySelector('form');
+      form.insertBefore(status,form.lastElementChild);
+      edit.panel.prepend(heading);
+      showPartnerDialog(dialog,edit.panel,edit.values.name.input);
+    }
+
+    function openPartnerLink(row,key) {
+      const companyLink=key==='company';
+      const eventLink=key==='events';
+      const title=companyLink?'Vincular empresa do CRM':eventLink?'Selecionar para evento':'Vincular item de estoque';
+      const options=companyLink ? companies : eventLink
+        ? records.events.filter(event=>partnerActiveStatuses.includes(event.status)) : records.inventory;
+      const {dialog,heading,close}=operationDialog(title,'partner','link');
+      const panel=card();
+      panel.classList.add('ops-editor');
+      const form=el('form');
+      const context=el('p',row.name,'ops-partner-dialog-context');
+      const field=companyLink ? buildField(fieldSpec('partner_company','Empresa do CRM','lookup',{
+        required:true,rows:companies,placeholder:'Digite o nome da empresa'
+      }),row.company_id) : buildField(fieldSpec('partner_target',eventLink?'Evento ativo':'Item de estoque','select',{
+        required:true,numeric:true,options:options.map(item=>[item.id,[item.name,
+          eventLink?(item.starts_at && dateTime.format(new Date(item.starts_at))):item.code].filter(Boolean).join(' · ')])
+      }));
+      const message=el('p',null,'ops-partner-link-context');
+      const status=el('p',null,'ops-partner-status');
+      status.setAttribute('role','status');
+      const actions=el('div',null,'ops-form-actions');
+      const save=el('button','Confirmar vínculo','ops-button ops-primary');
+      save.type='submit';
+      field.input.disabled=save.disabled=!options.length;
+      actions.append(button('Cancelar',close),save);
+      if (companyLink && row.company_id) {
+        actions.prepend(button('Desvincular empresa',()=>writeLink(null)));
+      }
+      form.append(field.field,message,status,actions);
+      panel.append(heading,context,form);
+
+      function describeLink() {
+        if (!options.length) {
+          message.textContent=eventLink?'Nenhum evento ativo disponível.':companyLink?'Nenhuma empresa cadastrada.':'Nenhum item de estoque cadastrado.';
+          return;
+        }
+        if (companyLink) {
+          message.textContent=row.company_id?'Selecionar outra empresa substitui o vínculo atual.':'Selecione uma empresa nos resultados da busca.';
+          return;
+        }
+        const target=options.find(item=>same(item.id,field.value()));
+        const linked=same(target?.partner_id,row.id);
+        save.disabled=!target || linked;
+        const previous=nameOf(records.partners,target?.partner_id);
+        message.textContent=linked?'Este cadastro já está vinculado.':target?.partner_id
+          ? 'O vínculo com '+(previous || 'o parceiro atual')+' será substituído.' : '';
+      }
+      function writeLink(companyId) {
+        const target=companyLink?null:options.find(item=>same(item.id,field.value()));
+        if (!companyLink && (!target || same(target.partner_id,row.id))) return;
+        const url=companyLink?'/partners/'+row.id+'/company':'/'+key+'/'+target.id+'/partner';
+        const payload=companyLink?{company_id:companyId,previous_company_id:row.company_id ?? null}
+          : {partner_id:row.id,previous_partner_id:target.partner_id ?? null};
+        void saveOperationDialog(dialog,status,()=>mutate(url,'PATCH',payload,
+          companyLink && companyId==null?'Empresa desvinculada.':'Vínculo atualizado.',()=>dialog.close()),focusSelectedPartner);
+      }
+      field.input.addEventListener('change',describeLink);
+      form.addEventListener('submit',event=>{
+        event.preventDefault();
+        const chosen=field.value();
+        if (companyLink && !chosen) return;
+        writeLink(chosen);
+      });
+      describeLink();
+      showPartnerDialog(dialog,panel,field.input);
+    }
+
+    function openPartnerUses(row,key,title,items) {
+      const {dialog,heading,close}=operationDialog(title,'partner','uses');
+      const panel=card();
+      panel.classList.add('ops-editor');
+      const list=el('div',null,'ops-partner-usage-list');
+      if (!items.length) list.append(el('p','Nenhum vínculo registrado.','ops-empty'));
+      for (const item of items) {
+        const line=el('div',null,'ops-row');
+        const text=el('div',null,'ops-row-main');
+        text.append(el('strong',key==='expenses'?item.description:item.name));
+        const caption=key==='events'?[statuses[item.status],item.starts_at && dateTime.format(new Date(item.starts_at))]
+          : key==='inventory'?[item.code,item.category]:[item.event_name,calendarDate(item.occurred_on),shownMoney(item.amount)];
+        const supporting=caption.filter(Boolean).join(' · ');
+        if (supporting) text.append(el('p',supporting));
+        const view=button(key==='inventory'?'Abrir item':'Abrir evento',()=>{
+          dialog.close();
+          if (key==='inventory') navigate('inventoryList',{inventoryId:item.id});
+          else navigate('operations',{eventId:item.event_id ?? item.id,focusFinance:key==='expenses'});
+        });
+        line.append(text,view);
+        list.append(line);
+      }
+      const actions=el('div',null,'ops-form-actions');
+      actions.append(button('Fechar',close));
+      if (key!=='expenses') {
+        actions.append(button(key==='events'?'Selecionar para evento':'Vincular item de estoque',()=>{
+          dialog.close();
+          openPartnerLink(row,key);
+        },true));
+      }
+      panel.append(heading,el('p',row.name,'ops-partner-dialog-context'),list,actions);
+      showPartnerDialog(dialog,panel);
     }
 
     function renderResource() {
@@ -630,8 +987,7 @@ window.ApitoOperations = (() => {
         count.textContent=number.format(rows.length)+' '+(rows.length===1?'registro':'registros');
         list.replaceChildren(...rows.map(row=>resourceRow(key,row)));
         if (!rows.length) {
-          const empty = key === 'partners' ? 'Nenhum parceiro ou fornecedor cadastrado.' : 'Nenhum cadastro ainda.';
-          list.append(el('p',term || filter?'Nenhum resultado para esses filtros.':empty,'ops-empty'));
+          list.append(el('p',term || filter?'Nenhum resultado para esses filtros.':'Nenhum cadastro ainda.','ops-empty'));
         }
       };
       searchControl.input.addEventListener('input',()=>{search=searchControl.input.value;fill();});
@@ -652,7 +1008,6 @@ window.ApitoOperations = (() => {
       const details={
         inventory:[row.code,row.category,number.format(Number(row.quantity)-Number(row.reserved))+' '+(row.unit || 'un')+' livres',
           number.format(row.reserved)+' reservados',nameOf(records.partners,row.partner_id)],
-        partners:[row.category,row.city,row.email,row.phone],
         catalog:[row.category,row.unit,shownMoney(row.price)]
       }[key].filter(Boolean);
       if (details.length) main.append(el('p',details.join(' · ')));
@@ -1306,6 +1661,7 @@ window.ApitoOperations = (() => {
         else if (editing?.type==='event') renderEventEditor(null);
         else renderEventList();
       } else if (active==='venues') renderVenues();
+      else if (active==='partners') renderPartners();
       else renderResource();
     }
     return start();

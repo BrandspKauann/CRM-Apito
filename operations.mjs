@@ -85,7 +85,8 @@ const entities={
   partners:{
     table:'operation_partners',
     values:body=>({
-      name:field(body.name,'nome',180,true),company_id:identifier(body.company_id),
+      name:field(body.name,'nome',180,true),
+      ...(Object.hasOwn(body,'company_id') ? {company_id:identifier(body.company_id)} : {}),
       category:field(body.category,'categoria',120),email:field(body.email,'e-mail',254),
       phone:field(body.phone,'telefone',60),city:field(body.city,'cidade',140),
       notes:field(body.notes,'observações',3000),
@@ -205,6 +206,39 @@ async function overview(query) {
   return Object.fromEntries([...names,'events','staffing'].map((name,index)=>[name,rows[index].rows]));
 }
 
+async function partnerDetails(query,id) {
+  const {rows:[result]}=await query(`SELECT p.*,c.name AS company_name,
+    coalesce((
+      SELECT jsonb_agg(to_jsonb(use) ORDER BY use.starts_at DESC NULLS LAST,use.id DESC)
+      FROM (
+        SELECT e.id,e.name,e.status,e.starts_at,e.ends_at,v.name AS venue_name
+        FROM crm.operation_events e LEFT JOIN crm.operation_venues v ON v.id=e.venue_id
+        WHERE e.partner_id=p.id
+      ) use
+    ),'[]'::jsonb) AS events,
+    coalesce((
+      SELECT jsonb_agg(to_jsonb(item) ORDER BY lower(item.name),item.id)
+      FROM (
+        SELECT i.id,i.name,i.code,i.category,i.quantity::text,i.reserved::text,i.unit
+        FROM crm.operation_inventory i WHERE i.partner_id=p.id
+      ) item
+    ),'[]'::jsonb) AS inventory,
+    coalesce((
+      SELECT jsonb_agg(to_jsonb(entry) ORDER BY entry.occurred_on DESC NULLS LAST,entry.id DESC)
+      FROM (
+        SELECT x.id,x.event_id,e.name AS event_name,x.description,x.category,x.kind,x.status,
+          x.amount::text,x.occurred_on
+        FROM crm.operation_expenses x JOIN crm.operation_events e ON e.id=x.event_id
+        WHERE x.partner_id=p.id
+      ) entry
+    ),'[]'::jsonb) AS expenses
+    FROM crm.operation_partners p LEFT JOIN brain.companies c ON c.id=p.company_id
+    WHERE p.id=$1`,[id]);
+  if (!result) throw new OperationsError(404,'Parceiro ou fornecedor não encontrado.');
+  const {events,inventory,expenses,...partner}=result;
+  return {partner,events,inventory,expenses};
+}
+
 async function insert(query,table,values,ignoreConflict=false) {
   const columns=Object.keys(values);
   const vars=columns.map((_,index)=>'$'+(index+1));
@@ -244,6 +278,26 @@ async function linkEventVenue(query,id,body) {
     await update(query,entities.events.table,id,{venue_id:venueId});
   }
   return {id,venue_id:venueId};
+}
+
+async function linkPartnerReference(query,resource,id,body) {
+  const {table}=entities[resource];
+  const key=resource==='partners' ? 'company_id' : 'partner_id';
+  const target=body[key]===null ? null : identifier(body[key],true);
+  const previous=body['previous_'+key]===null ? null : identifier(body['previous_'+key],true);
+  const {rows:[record]}=await query(`SELECT ${key}${resource==='events'?',status':''}
+    FROM crm.${table} WHERE id=$1 FOR UPDATE`,[id]);
+  if (!record) throw new OperationsError(404,'Registro não encontrado.');
+  if (resource==='events' && !['draft','quoted','confirmed'].includes(record.status)) {
+    throw new OperationsError(409,'O evento não está ativo.');
+  }
+  if (record[key]!==target) {
+    if (record[key]!==previous) {
+      throw new OperationsError(409,'O vínculo foi alterado. Atualize a página e tente novamente.');
+    }
+    await update(query,table,id,{[key]:target});
+  }
+  return {id,[key]:target};
 }
 
 async function saveEvent(query,id,values) {
@@ -587,6 +641,17 @@ export async function handleOperations(req,res,{query,transaction,readMeEventos,
       return true;
     }
 
+    const partnerLink=/^\/api\/operations\/(?:(events|inventory)\/(\d+)\/partner|partners\/(\d+)\/company)$/.exec(path);
+    if (partnerLink) {
+      if (method!=='PATCH') throw new OperationsError(405,'Método inválido.');
+      if (!allowWrite(req)) throw new OperationsError(403,'Origem ou formato inválido.');
+      const resource=partnerLink[1] ?? 'partners';
+      const id=identifier(partnerLink[2] ?? partnerLink[3],true),body=await bodyOf(req);
+      const linked=await transaction(client=>linkPartnerReference(client.query.bind(client),resource,id,body));
+      reply(res,200,linked);
+      return true;
+    }
+
     const movementEdit=/^\/api\/operations\/inventory\/(\d+)\/movements\/(\d+)$/.exec(path);
     if (movementEdit) {
       if (method!=='PATCH') throw new OperationsError(405,'Método inválido.');
@@ -613,6 +678,11 @@ export async function handleOperations(req,res,{query,transaction,readMeEventos,
     const source=/^\/api\/operations\/import\/(venues|inventory|catalog)$/.exec(path);
     if (!(entity || relation || movement || staffing || source)) {
       throw new OperationsError(404,'Recurso de operação não encontrado.');
+    }
+
+    if (entity?.[1]==='partners' && entity[2] && method==='GET') {
+      reply(res,200,await partnerDetails(query,identifier(entity[2],true)));
+      return true;
     }
 
     if (movement && method==='GET') {
