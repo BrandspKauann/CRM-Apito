@@ -5,7 +5,7 @@ const lists = {
   contacts:{with:'leads,catalog_elements'},
   companies:{with:'contacts,leads,catalog_elements'},
   tasks:{},
-  events:{limit:100},
+  events:{},
 };
 const kinds=Object.keys(lists);
 const day=86400;
@@ -87,7 +87,7 @@ function inspectPage(result,account,stream,window,limit) {
   const {payload}=result;
   const rows=Array.isArray(payload) ? payload : payload?._embedded?.[stream.kind] ?? payload?.[stream.kind];
   const next=payload?._links?.next;
-  if (!Array.isArray(rows) || rows.length>limit || (next && rows.length<limit) ||
+  if (!Array.isArray(rows) || rows.length>limit || (stream.kind!=='events' && next && rows.length<limit) ||
       (payload._page!=null && Number(payload._page)!==stream.next_page)) {
     throw invalidPage();
   }
@@ -115,7 +115,8 @@ function inspectPage(result,account,stream,window,limit) {
     ids.add(id);
     if (!event) lastId=id;
   }
-  return {rows,full:next || rows.length===limit,lastId};
+  const legacyEventLimit=stream.kind==='events' && limit>100 && rows.length===100;
+  return {rows,full:next || rows.length===limit || legacyEventLimit,lastId};
 }
 
 function nextCheckpoint(stream,window,page) {
@@ -245,7 +246,7 @@ export async function runKommoIncremental({
       const stream=await nextStream(query,account,cutoff);
       if (!stream || deadline-performance.now()<750) break;
       const window=makeWindow(stream,cutoff,overlapSeconds,windowByKind[stream.kind] ?? windowSeconds);
-      const limit=Math.min(pageSize,lists[stream.kind].limit ?? pageSize);
+      const limit=pageSize;
       const timeout=Math.min(7000,Math.max(1,Math.floor(deadline-performance.now()-600)));
       let progress;
       counters.processed++;

@@ -78,7 +78,7 @@ test('sincroniza quatro cadastros integrais e eventos sem apagar conteúdo mais 
   assert.deepEqual(stored.find(row=>row.source_id==='2').payload,data.leads[1]);
   assert.deepEqual(stored.find(row=>row.source_id==='event-1').payload,data.events[0]);
   assert.match(requests.find(row=>row.kind==='leads').with,/contacts/);
-  assert.equal(requests.find(row=>row.kind==='events').limit,100);
+  assert.equal(requests.find(row=>row.kind==='events').limit,250);
   const sameVersion={id:1,account_id:account,updated_at:horizon-5,_embedded:{companies:[{id:99}]}};
   const second=await run(readLists({leads:[sameVersion,data.leads[1]]}),{now:()=>(horizon+125)*1000});
   assert.equal(second.changed,1);

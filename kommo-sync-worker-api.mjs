@@ -30,8 +30,8 @@ export async function handleKommoSyncWorker(req,res,{query,transaction}) {
     const {origin,readKommo}=await openKommoIncrementalReader();
     const day=86400;
     const result=await runKommoIncremental({
-      query,transaction,origin,readKommo,budgetMs:12000,
-      windowByKind:{companies:7*day,tasks:7*day,contacts:2*day,leads:2*day,events:4*3600},
+      query,transaction,origin,readKommo,budgetMs:16000,
+      windowByKind:{companies:7*day,tasks:7*day,contacts:2*day,leads:2*day,events:6*3600},
     });
     response(res,200,result);
   } catch (error) {
