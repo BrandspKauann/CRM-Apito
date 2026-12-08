@@ -600,9 +600,6 @@ window.ApitoOperations = (() => {
           ? number.format(value.inserted)+' registrados nesta importação.'
           : 'Os registros disponíveis já constam neste cadastro.'
       )));
-      if (key==='inventory' && records.inventory.length) {
-        actions.append(button('Registrar movimentação',()=>openMovementDialog()));
-      }
       actions.append(add);
       const top=el('div',null,'ops-toolbar');
       if (!directList) top.append(el('h2',labels.many));
@@ -662,7 +659,7 @@ window.ApitoOperations = (() => {
       const description=key==='catalog' ? row.description : row.notes;
       if (description) main.append(el('p',description,'ops-row-note'));
       const actions=el('div',null,'ops-actions');
-      if (key==='inventory') actions.append(button('Movimentações',()=>openStock(row.id)));
+      if (key==='inventory') actions.append(button('Movimentações',()=>openMovementDialog(row.id)));
       actions.append(button('Editar',()=>openEditor('resource',row.id)));
       line.append(main,actions);
       return line;
@@ -676,7 +673,7 @@ window.ApitoOperations = (() => {
       if (stock && result.stock) Object.assign(stock,result.stock);
     }
 
-    async function openStock(id,defaults,returnTo) {
+    async function openStock(id,returnTo) {
       setNotice();
       const history={id,loading:true,items:[],reservations:[],returnTo};
       stockHistory=history;
@@ -693,7 +690,6 @@ window.ApitoOperations = (() => {
         if (stockHistory===history && root.isConnected) {
           history.loading=false;
           draw();
-          if (defaults && !history.error) openMovementDialog(id,defaults);
         }
       }
     }
@@ -724,7 +720,7 @@ window.ApitoOperations = (() => {
       ]));
       const list=el('div',null,'ops-list');
       if (stockHistory.loading) list.append(el('p','Carregando movimentações…','ops-empty'));
-      else if (stockHistory.error) list.append(el('p',stockHistory.error,'ops-empty'),button('Recarregar movimentações',()=>openStock(stock.id,null,returnTo)));
+      else if (stockHistory.error) list.append(el('p',stockHistory.error,'ops-empty'),button('Recarregar movimentações',()=>openStock(stock.id,returnTo)));
       else if (!stockHistory.items.length) list.append(el('p','Nenhuma movimentação registrada.','ops-empty'));
       else for (const entry of stockHistory.items) {
         const line=el('article',null,'ops-row');
@@ -765,7 +761,7 @@ window.ApitoOperations = (() => {
       if (root.isConnected && !editing) draw();
     }
 
-    function openMovementDialog(inventoryId,initial={}) {
+    function openMovementDialog(inventoryId,initial={},returnTo) {
       if (saving) return;
       setNotice();
       const correcting=initial.id!=null;
@@ -809,13 +805,43 @@ window.ApitoOperations = (() => {
       balanceNote.setAttribute('role','status');
       const status=el('p',null,'ops-stock-save-status');
       status.setAttribute('role','status');
-      const actions=el('div',null,'ops-form-actions ops-stock-actions');
+      const footer=el('footer',null,'ops-stock-actions');
+      const extra=el('div',null,'ops-stock-extra');
+      const showHistory=button('Histórico de movimentações',()=>{
+        const id=item.value();
+        if (saving || !id) return;
+        dialog.close();
+        if (returnTo) {
+          active='inventory';
+          indicateView();
+        }
+        void openStock(id,returnTo || stockHistory?.returnTo);
+      });
+      showHistory.className='ops-stock-link';
+      showHistory.hidden=correcting;
+      if (!correcting) {
+        note.field.hidden=true;
+        note.field.id='ops-stock-notes';
+        const showNotes=button('Observações',()=>{
+          note.field.hidden=!note.field.hidden;
+          showNotes.setAttribute('aria-expanded',String(!note.field.hidden));
+          if (!note.field.hidden) note.input.focus();
+        });
+        showNotes.className='ops-stock-link';
+        showNotes.setAttribute('aria-expanded','false');
+        showNotes.setAttribute('aria-controls',note.field.id);
+        extra.append(showHistory,showNotes);
+      }
+      const actions=el('div',null,'ops-form-actions');
+      const cancel=button('Cancelar',close);
+      cancel.classList.add('ops-stock-cancel');
       const submit=el('button',correcting?'Salvar alterações':'Registrar movimentação','ops-button ops-primary');
       submit.type='submit';
-      actions.append(button('Cancelar',close),submit);
-      fields.append(item.field,kind.field,event.field,amount.field,note.field);
+      actions.append(cancel,submit);
+      footer.append(extra,actions);
+      fields.append(item.field,kind.field,event.field,amount.field);
       grid.append(fields,summary);
-      form.append(grid,status,actions);
+      form.append(grid,note.field,status,footer);
       panel.append(heading,form);
       dialog.append(panel);
 
@@ -855,8 +881,10 @@ window.ApitoOperations = (() => {
         summary.append(balanceNote);
         const held=reservations?.find(row=>same(row.event_id,selectedEvent?.id))?.quantity;
         balanceNote.textContent=loadError || (pending?'Consultando saldo…':!currentStock?'Selecione um item para consultar o saldo.':
-          selectedEvent && ['reserve','release','consume'].includes(selectedKind)
+          selectedEvent && thousandths(held)>0 && ['reserve','release','consume'].includes(selectedKind)
             ? 'Reserva deste evento: '+unitAmount(thousandths(held)) : '');
+        showHistory.hidden=correcting || same(stockHistory?.id,item.input.value);
+        showHistory.disabled=!item.value();
 
         available=null;
         if (currentStock && !pending && !loadError) {
@@ -932,7 +960,7 @@ window.ApitoOperations = (() => {
         if (!saved && !correcting && dialog.open) void loadBalance(true);
         if (!saved || !history || stockHistory!==history) return;
         if (same(history.id,id)) await refreshStockHistory(id);
-        else await openStock(id,null,history.returnTo);
+        else await openStock(id,history.returnTo);
       });
       updateEvents();
       root.append(dialog);
@@ -1168,10 +1196,7 @@ window.ApitoOperations = (() => {
         controls.append(button('Editar',()=>openEditor('item',row.id)));
         if (row.inventory_id && records.inventory.some(item=>same(item.id,row.inventory_id))) {
           controls.append(button('Reservar no estoque',()=>{
-            const returnView=active;
-            active='inventory';
-            indicateView();
-            openStock(row.inventory_id,{kind:'reserve',quantity:row.quantity,event_id:event.id},[returnView,event.id]);
+            openMovementDialog(row.inventory_id,{kind:'reserve',quantity:row.quantity,event_id:event.id},[active,event.id]);
           }));
         }
         controls.append(button('Remover',()=>deleteLine(event,'items',row.id,'o item')));
