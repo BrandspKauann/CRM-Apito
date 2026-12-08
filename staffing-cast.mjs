@@ -1,7 +1,24 @@
 // Register after authentication. Assignment and invitation records keep their contact IDs.
 const path = '/api/casting';
-const membersSql = 'SELECT m.id,m.contact_id,c.name,m.role,c.email,c.phone,m.active' +
-  ' FROM crm.staffing_cast m JOIN brain.contacts c ON c.id=m.contact_id';
+const memberFields = 'm.id,m.contact_id,c.name,m.role,c.email,c.phone,m.active';
+const castContacts = 'FROM crm.staffing_cast m JOIN brain.contacts c ON c.id=m.contact_id';
+const membersSql = `SELECT ${memberFields} ${castContacts}`;
+const rosterSql = `
+  WITH month AS (
+    SELECT date_trunc('month',statement_timestamp() AT TIME ZONE 'America/Sao_Paulo') AS start_local
+  ), scheduled AS (
+    SELECT DISTINCT a.contact_id FROM crm.staffing_assignments a
+    JOIN crm.staffing_roles r ON r.id=a.role_id
+    JOIN crm.staffing_events e ON e.id=r.event_id
+    CROSS JOIN month
+    WHERE a.status='confirmed'
+      AND e.starts_at<((month.start_local+interval '1 month') AT TIME ZONE 'America/Sao_Paulo')
+      AND e.ends_at>(month.start_local AT TIME ZONE 'America/Sao_Paulo')
+  )
+  SELECT ${memberFields},scheduled.contact_id IS NOT NULL AS scheduled_this_month,
+    m.active AND scheduled.contact_id IS NULL AS available_this_month
+  ${castContacts} LEFT JOIN scheduled ON scheduled.contact_id=m.contact_id
+  ORDER BY m.active DESC,lower(c.name),m.id`;
 
 class CastError extends Error {
   constructor(status, message) {
@@ -169,6 +186,21 @@ async function updateMember(transaction, id, body) {
   });
 }
 
+async function listCast(query) {
+  const {rows: members}=await query(rosterSql);
+  const metrics={active:0,roles:0,scheduled_this_month:0,available_this_month:0};
+  const activeRoles=new Set();
+  for (const member of members) {
+    if (!member.active) continue;
+    metrics.active++;
+    activeRoles.add(normalizedName(member.role));
+    if (member.scheduled_this_month) metrics.scheduled_this_month++;
+    if (member.available_this_month) metrics.available_this_month++;
+  }
+  metrics.roles=activeRoles.size;
+  return {members,metrics};
+}
+
 function reply(res, status, value) {
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}).end(JSON.stringify(value));
 }
@@ -178,8 +210,7 @@ export async function handleStaffingCast(req, res, {query, transaction}) {
   if (requestPath !== path && !requestPath.startsWith(path + '/')) return false;
   try {
     if (requestPath === path && req.method === 'GET') {
-      const {rows: members} = await query(membersSql + ' ORDER BY m.active DESC,lower(c.name),m.id');
-      reply(res, 200, {members});
+      reply(res, 200, await listCast(query));
       return true;
     }
     const memberPath = /^\/api\/casting\/(\d+)$/.exec(requestPath);

@@ -1224,6 +1224,7 @@ function draw() {
   }
   if (page === 'casting') {
     StaffingCast.mount($('#content'), {apiFetch, navigate: changePage, data, directory,
+      openContact: id => form('contacts', id),
       onSaved: () => { void refresh(false).catch(() => {}); }});
     return;
   }
