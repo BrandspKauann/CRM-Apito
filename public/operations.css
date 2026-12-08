@@ -296,9 +296,9 @@
   border-radius: 0;
   background: white;
 }
-.ops-venue-dialog-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
-.ops-venue-dialog-heading h2 { font-size: clamp(22px, 3vw, 30px); }
-.ops-venue-dialog .ops-venue-close { min-height: 34px; min-width: 34px; padding: 0; font-size: 24px; border-color: transparent; }
+.ops-dialog-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
+.ops-dialog-heading h2 { font-size: clamp(22px, 3vw, 30px); }
+.ops-dialog-heading .ops-dialog-close { min-height: 34px; min-width: 34px; padding: 0; font-size: 24px; border-color: transparent; }
 .ops-venue-dialog .ops-form { padding: 0; }
 .ops-venue-error { color: var(--ops-maroon); font-size: 13px; }
 .ops-venue-error:empty { display: none; }
@@ -316,6 +316,55 @@
   .ops-venue-filters { grid-template-columns: minmax(0, 1fr) minmax(85px, .46fr); }
   .ops-venue-list { max-height: 290px; }
   .ops-venue-option { padding-inline: 7px; }
+}
+
+.ops-stock-dialog { width: min(820px, calc(100% - 28px)); max-height: 88dvh; color: var(--ink); }
+.ops-stock-dialog::backdrop { background: rgb(25 20 23 / 35%); }
+.ops-stock-dialog .ops-editor {
+  margin: 0;
+  padding: clamp(17px, 3vw, 30px);
+  border: 0;
+  border-radius: 0;
+  background: white;
+}
+.ops-stock-dialog .ops-dialog-heading h2 { font-size: clamp(23px, 3vw, 35px); }
+.ops-stock-dialog .ops-stock-form { padding: 0; }
+.ops-stock-form-grid { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); align-items: start; gap: clamp(14px, 2.6vw, 25px); }
+.ops-stock-fields { display: grid; gap: 11px; min-width: 0; }
+.ops-stock-fields :is(input,select) { width: 100%; min-height: 42px; }
+.ops-stock-fields select:disabled { opacity: 1; background: var(--ops-soft); }
+.ops-stock-quantity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  min-width: 0;
+  border: 1px solid var(--ops-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ops-stock-quantity:focus-within { outline: 2px solid var(--ops-maroon); outline-offset: 1px; }
+.ops-stock-quantity:has(input[aria-invalid]) { border-color: #a51f34; }
+.ops-stock-quantity input { border: 0; border-radius: 0; outline: 0 !important; }
+.ops-stock-quantity > span { display: flex; align-items: center; padding-inline: 12px; background: var(--ops-soft); color: var(--ops-muted); }
+.ops-stock-quantity > span:empty { display: none; }
+.ops-stock-shortage, .ops-stock-save-status { color: #a51f34; font-size: 13px; font-weight: 620; }
+.ops-stock-shortage:empty, .ops-stock-save-status:empty, .ops-stock-balance-note:empty { display: none; }
+.ops-stock-use { justify-self: start; color: var(--ops-maroon); font-size: 13px; font-weight: 650; text-decoration: underline; }
+.ops-stock-use[hidden] { display: none; }
+.ops-stock-summary { min-width: 0; padding: clamp(16px, 2.5vw, 26px); background: var(--ops-soft); border-radius: 12px; }
+.ops-stock-summary h3 { font-size: clamp(18px, 2.1vw, 23px); }
+.ops-stock-summary .ops-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0; margin: 17px 0 0; }
+.ops-stock-summary .ops-metric { display: flex; flex-direction: column-reverse; gap: 5px; border: 0; background: transparent; padding: 8px; text-align: center; }
+.ops-stock-summary .ops-metric + .ops-metric { border-inline-start: 1px solid var(--ops-border); border-radius: 0; }
+.ops-stock-summary .ops-metric dt { color: var(--ink); font-size: 13px; }
+.ops-stock-summary .ops-metric dd { margin: 0; font-size: clamp(21px, 3.2vw, 35px); line-height: 1.1; letter-spacing: -.04em; font-weight: 760; }
+.ops-stock-balance-note { margin-top: 12px; color: var(--ops-muted); font-size: 13px; overflow-wrap: anywhere; }
+.ops-stock-save-status { margin-top: 12px; }
+.ops-stock-actions { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--ops-border); }
+.ops-stock-dialog .ops-button:disabled { cursor: default; color: var(--ops-muted); background: var(--ops-soft); border-color: var(--ops-border); }
+@media (max-width: 680px) {
+  .ops-stock-form-grid { grid-template-columns: minmax(0,1fr); }
+  .ops-stock-summary .ops-metrics { margin-top: 8px; }
 }
 
 @media print {

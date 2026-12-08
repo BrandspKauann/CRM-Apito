@@ -14,6 +14,7 @@ window.ApitoOperations = (() => {
   const nameOf = (rows,id) => rows.find(row => same(row.id,id))?.name;
   const statuses = {draft:'Rascunho',quoted:'Em negociação',confirmed:'Confirmado',completed:'Concluído',cancelled:'Cancelado'};
   const movements = {entry:'Entrada',exit:'Saída',reserve:'Reserva',release:'Liberar reserva',consume:'Baixa da reserva'};
+  const movementEffects = {entry:[1,0],exit:[-1,0],reserve:[0,1],release:[0,-1],consume:[-1,-1]};
   const expenseKinds = {expense:'Despesa',revenue:'Receita'};
   const expenseStatuses = {planned:'Previsto',realized:'Realizado'};
   const navigation = {
@@ -366,15 +367,15 @@ window.ApitoOperations = (() => {
       return [row.address,city,row.postal_code ? 'CEP '+row.postal_code : ''].filter(Boolean);
     }
 
-    function venueDialog(title,kind) {
-      const dialog = el('dialog',null,'ops-venue-dialog ops-venue-'+kind+'-dialog');
-      const heading = el('header',null,'ops-venue-dialog-heading');
+    function operationDialog(title,area,kind) {
+      const dialog = el('dialog',null,'ops-'+area+'-dialog ops-'+area+'-'+kind+'-dialog');
+      const heading = el('header',null,'ops-dialog-heading');
       const label = el('h2',title);
-      label.id='ops-venue-'+kind+'-title';
+      label.id='ops-'+area+'-'+kind+'-title';
       dialog.setAttribute('aria-labelledby',label.id);
       const close = () => { if (!saving) dialog.close(); };
       const closeButton = button('×',close);
-      closeButton.classList.add('ops-venue-close');
+      closeButton.classList.add('ops-dialog-close');
       closeButton.setAttribute('aria-label','Fechar janela');
       heading.append(label,closeButton);
       dialog.addEventListener('cancel',event=>{if (saving) event.preventDefault();});
@@ -382,13 +383,13 @@ window.ApitoOperations = (() => {
       return {dialog,heading,close};
     }
 
-    async function saveVenueDialog(dialog, status, write) {
+    async function saveOperationDialog(dialog, status, write, onSaved) {
       if (saving) return false;
       status.textContent = 'Salvando…';
       const controls = [...dialog.querySelectorAll('input,select,textarea,button')].filter(control=>!control.disabled);
       controls.forEach(control=>control.disabled=true);
       const saved = await write();
-      if (saved) content.querySelector('.ops-venue-option[aria-pressed="true"]')?.focus({preventScroll:true});
+      if (saved) onSaved?.();
       else if (dialog.open) {
         status.textContent = notice.textContent;
         setNotice();
@@ -398,19 +399,23 @@ window.ApitoOperations = (() => {
       return saved;
     }
 
+    function focusSelectedVenue() {
+      content.querySelector('.ops-venue-option[aria-pressed="true"]')?.focus({preventScroll:true});
+    }
+
     function openVenueEditor(row) {
       if (saving) return;
       setNotice();
-      const {dialog,heading,close} = venueDialog(row ? 'Editar local' : 'Criar local','editor');
+      const {dialog,heading,close} = operationDialog(row ? 'Editar local' : 'Criar local','venue','editor');
       const status = el('p',null,'ops-venue-error ops-wide');
       status.setAttribute('role','status');
       const edit = editor(null,resourceFields('venues',row),row,'Salvar local',payload=>
-        saveVenueDialog(dialog,status,()=>mutate('/venues'+(row?'/'+row.id:''),row?'PUT':'POST',payload,
+        saveOperationDialog(dialog,status,()=>mutate('/venues'+(row?'/'+row.id:''),row?'PUT':'POST',payload,
           row ? 'Local atualizado.' : 'Local cadastrado.', value => {
             selectedVenue = value.id;
             if (!venueMatches(payload,normalize(search),filter)) search=filter='';
             dialog.close();
-          })),close);
+          }),focusSelectedVenue),close);
       const form = edit.panel.querySelector('form');
       form.insertBefore(status,form.lastElementChild);
       edit.panel.prepend(heading);
@@ -423,7 +428,7 @@ window.ApitoOperations = (() => {
     function openVenueLink(row) {
       if (saving) return;
       setNotice();
-      const {dialog,heading,close} = venueDialog('Vincular local ao evento','link');
+      const {dialog,heading,close} = operationDialog('Vincular local ao evento','venue','link');
       const panel = card();
       panel.classList.add('ops-editor');
       const form = el('form',null,'ops-venue-link-form');
@@ -479,9 +484,9 @@ window.ApitoOperations = (() => {
         event.preventDefault();
         const item = currentEvent();
         if (!item || same(item.venue_id,row.id)) return;
-        void saveVenueDialog(dialog,status,()=>mutate('/events/'+item.id+'/venue','PATCH',
+        void saveOperationDialog(dialog,status,()=>mutate('/events/'+item.id+'/venue','PATCH',
           {venue_id:row.id,previous_venue_id:item.venue_id ?? null},
-          'Local vinculado a '+item.name+'.',()=>dialog.close()));
+          'Local vinculado a '+item.name+'.',()=>dialog.close()),focusSelectedVenue);
       });
       describeEvent();
       root.append(dialog);
@@ -595,6 +600,9 @@ window.ApitoOperations = (() => {
           ? number.format(value.inserted)+' registrados nesta importação.'
           : 'Os registros disponíveis já constam neste cadastro.'
       )));
+      if (key==='inventory' && records.inventory.length) {
+        actions.append(button('Registrar movimentação',()=>openMovementDialog()));
+      }
       actions.append(add);
       const top=el('div',null,'ops-toolbar');
       if (!directList) top.append(el('h2',labels.many));
@@ -660,27 +668,36 @@ window.ApitoOperations = (() => {
       return line;
     }
 
+    function applyStockHistory(history,result) {
+      history.items=result.items || [];
+      history.reservations=result.reservations || [];
+      history.error=null;
+      const stock=records.inventory.find(row=>same(row.id,history.id));
+      if (stock && result.stock) Object.assign(stock,result.stock);
+    }
+
     async function openStock(id,defaults,returnTo) {
       setNotice();
-      const history={id,loading:true,items:[],returnTo};
+      const history={id,loading:true,items:[],reservations:[],returnTo};
       stockHistory=history;
-      editing=defaults ? {type:'movement',mode:defaults} : null;
+      editing=null;
       draw();
       try {
         const result=await api('/inventory/'+id+'/movements');
+        if (stockHistory!==history || !root.isConnected) return;
+        applyStockHistory(history,result);
+      } catch (error) {
         if (stockHistory!==history) return;
-        history.items=result.items || [];
-      } catch (err) {
-        if (stockHistory!==history) return;
-        history.error=err.message;
+        history.error=error.message;
       } finally {
-        if (stockHistory===history) {
+        if (stockHistory===history && root.isConnected) {
           history.loading=false;
           draw();
-          if (defaults) content.querySelector('#ops-input-kind')?.focus();
+          if (defaults && !history.error) openMovementDialog(id,defaults);
         }
       }
     }
+
     function renderStockHistory() {
       const stock=records.inventory.find(row=>same(row.id,stockHistory.id));
       if (!stock) {
@@ -696,7 +713,7 @@ window.ApitoOperations = (() => {
         if (returnTo) switchView(...returnTo);
         else {stockHistory=null;editing=null;setNotice();draw();}
       }),el('h2',stock.name));
-      const create=button('Registrar movimentação',()=>openEditor('movement'),true);
+      const create=button('Registrar movimentação',()=>openMovementDialog(stock.id),true);
       create.disabled=stockHistory.loading;
       top.append(label,create);
       section.append(top,metrics([
@@ -705,26 +722,6 @@ window.ApitoOperations = (() => {
         ['Reservado',number.format(stock.reserved)+' '+stock.unit],
         ['Estoque mínimo',number.format(stock.minimum)+' '+stock.unit]
       ]));
-      if (editing?.type==='movement' && !stockHistory.loading) {
-        let lastPayload,requestId;
-        const details=editor('Nova movimentação',[
-          fieldSpec('kind','Tipo','select',{options:Object.entries(movements),defaultValue:'entry',empty:false}),
-          fieldSpec('quantity','Quantidade','number',{required:true,min:'0.001',step:'0.001'}),
-          fieldSpec('event_id','Evento','select',{options:optionsFor(records.events),numeric:true,placeholder:'Sem evento'}),
-          notesField
-        ],editing.mode,'Registrar',async payload=>{
-          const serialized=JSON.stringify(payload);
-          if (serialized!==lastPayload) requestId=window.crypto.randomUUID();
-          lastPayload=serialized;
-          const saved=await mutate('/inventory/'+stock.id+'/movements','POST',{...payload,request_id:requestId},
-            'Movimentação registrada.',()=>{editing=null;});
-          if (saved && !editing && stockHistory && same(stockHistory.id,stock.id)) refreshStockHistory(stock.id);
-        },closeEditor);
-        const useEvent=()=>{details.values.event_id.input.required=['reserve','release','consume'].includes(details.values.kind.input.value);};
-        details.values.kind.input.addEventListener('change',useEvent);
-        useEvent();
-        section.append(details.panel);
-      }
       const list=el('div',null,'ops-list');
       if (stockHistory.loading) list.append(el('p','Carregando movimentações…','ops-empty'));
       else if (stockHistory.error) list.append(el('p',stockHistory.error,'ops-empty'),button('Recarregar movimentações',()=>openStock(stock.id,null,returnTo)));
@@ -732,29 +729,216 @@ window.ApitoOperations = (() => {
       else for (const entry of stockHistory.items) {
         const line=el('article',null,'ops-row');
         const description=el('div',null,'ops-row-main');
-        description.append(el('h3',movements[entry.kind] || 'Movimentação'));
+        const title=el('div',null,'ops-row-heading');
+        title.append(el('h3',movements[entry.kind] || 'Movimentação'));
+        if (entry.edited_at) {
+          const edited=pill('Editada');
+          edited.title=[entry.edited_by,'em '+dateTime.format(new Date(entry.edited_at))].filter(Boolean).join(' ');
+          title.append(edited);
+        }
+        description.append(title);
         const event=entry.event_name || nameOf(records.events,entry.event_id);
         const timestamp=entry.created_at || entry.occurred_at;
         const detail=[timestamp?dateTime.format(new Date(timestamp)):'',event,entry.notes].filter(Boolean).join(' · ');
         if (detail) description.append(el('p',detail));
-        line.append(description,el('strong',number.format(entry.quantity)+' '+stock.unit,'ops-value'));
+        const actions=el('div',null,'ops-actions');
+        actions.append(el('strong',number.format(entry.quantity)+' '+stock.unit,'ops-value'),
+          button('Editar movimentação',()=>openMovementDialog(stock.id,entry)));
+        line.append(description,actions);
         list.append(line);
       }
       section.append(list);
       content.append(section);
     }
+
     async function refreshStockHistory(id) {
+      const history=stockHistory;
+      if (!history || !same(history.id,id)) return;
       try {
         const result=await api('/inventory/'+id+'/movements');
-        if (!stockHistory || !same(stockHistory.id,id)) return;
-        stockHistory.items=result.items || [];
-        stockHistory.error=null;
-        if (!editing) draw();
-      } catch (err) {
-        if (!stockHistory || !same(stockHistory.id,id)) return;
-        stockHistory.error=err.message;
-        if (!editing) draw();
+        if (stockHistory!==history || !root.isConnected) return;
+        applyStockHistory(history,result);
+      } catch (error) {
+        if (stockHistory!==history) return;
+        history.error=error.message;
       }
+      if (root.isConnected && !editing) draw();
+    }
+
+    function openMovementDialog(inventoryId,initial={}) {
+      if (saving) return;
+      setNotice();
+      const correcting=initial.id!=null;
+      const title=correcting?'Editar movimentação':'Registrar movimentação';
+      const {dialog,heading,close}=operationDialog(title,'stock','movement');
+      const panel=card();
+      panel.classList.add('ops-editor');
+      const form=el('form',null,'ops-stock-form');
+      const grid=el('div',null,'ops-stock-form-grid');
+      const fields=el('div',null,'ops-stock-fields');
+      const summary=el('section',null,'ops-stock-summary');
+      const item=buildField(fieldSpec('inventory_id','Item','select',
+        {options:optionsFor(records.inventory),numeric:true,required:true,placeholder:'Selecione um item'}),inventoryId);
+      item.input.disabled=correcting;
+      const kind=buildField(fieldSpec('kind','Tipo','select',
+        {options:Object.entries(movements),defaultValue:'entry',empty:false}),initial.kind);
+      const event=buildField(fieldSpec('event_id','Evento','select',
+        {options:optionsFor(records.events),numeric:true,placeholder:'Sem evento'}),initial.event_id);
+      const amount=buildField(fieldSpec('quantity','Quantidade','number',
+        {required:true,min:'0.001',step:'0.001',max:99999999999.999}),initial.quantity);
+      const note=buildField({...notesField,maxLength:1000},initial.notes);
+      const quantityBox=el('div',null,'ops-stock-quantity');
+      const unit=el('span');
+      unit.setAttribute('aria-hidden','true');
+      quantityBox.append(amount.input,unit);
+      amount.field.append(quantityBox);
+      const shortage=el('p',null,'ops-stock-shortage');
+      shortage.id='ops-stock-quantity-message';
+      shortage.setAttribute('role','status');
+      amount.input.setAttribute('aria-describedby',shortage.id);
+      const useAvailable=button('',()=>{
+        if (available==null || available<=0) return;
+        amount.input.value=String(available/1000);
+        updateForm();
+        amount.input.focus();
+      });
+      useAvailable.className='ops-stock-use';
+      useAvailable.hidden=true;
+      amount.field.append(shortage,useAvailable);
+      const balanceNote=el('p',null,'ops-stock-balance-note');
+      balanceNote.setAttribute('role','status');
+      const status=el('p',null,'ops-stock-save-status');
+      status.setAttribute('role','status');
+      const actions=el('div',null,'ops-form-actions ops-stock-actions');
+      const submit=el('button',correcting?'Salvar alterações':'Registrar movimentação','ops-button ops-primary');
+      submit.type='submit';
+      actions.append(button('Cancelar',close),submit);
+      fields.append(item.field,kind.field,event.field,amount.field,note.field);
+      grid.append(fields,summary);
+      form.append(grid,status,actions);
+      panel.append(heading,form);
+      dialog.append(panel);
+
+      let currentStock,reservations,available;
+      let pending=false, loadError='', loadId=0, lastPayload, requestId;
+      const thousandths=value=>Math.round(Number(value || 0)*1000);
+      const currentEvent=()=>records.events.find(row=>same(row.id,event.input.value));
+
+      function updateEvents() {
+        const eventId=event.input.value;
+        const reserve=kind.input.value==='reserve';
+        const requiresEvent=['reserve','release','consume'].includes(kind.input.value);
+        const eligible=records.events.filter(row=>!reserve || !['completed','cancelled'].includes(row.status) ||
+          correcting && initial.kind==='reserve' && same(row.id,initial.event_id));
+        event.input.replaceChildren(new Option(requiresEvent?'Selecione o evento':'Sem evento',''),
+          ...eligible.map(row=>new Option(row.name,String(row.id))));
+        event.input.value=eligible.some(row=>same(row.id,eventId))?eventId:'';
+        event.input.required=requiresEvent;
+      }
+
+      function updateForm() {
+        const selectedKind=kind.input.value;
+        const selectedEvent=currentEvent();
+        const activeUnit=currentStock?.unit || '';
+        const shownUnit=activeUnit==='un'?'un.':activeUnit;
+        const unitAmount=value=>number.format(value/1000)+(shownUnit?' '+shownUnit:'');
+        const longAmount=value=>activeUnit==='un'
+          ? number.format(value/1000)+(value===1000?' unidade':' unidades') : unitAmount(value);
+        const stockTotal=currentStock?thousandths(currentStock.quantity):null;
+        const stockReserved=currentStock?thousandths(currentStock.reserved):null;
+        unit.textContent=shownUnit;
+        summary.replaceChildren(el('h3','Saldo do item'));
+        if (currentStock) summary.append(metrics([
+          ['Livres',unitAmount(stockTotal-stockReserved)],
+          ['Reservadas',unitAmount(stockReserved)]
+        ]));
+        summary.append(balanceNote);
+        const held=reservations?.find(row=>same(row.event_id,selectedEvent?.id))?.quantity;
+        balanceNote.textContent=loadError || (pending?'Consultando saldo…':!currentStock?'Selecione um item para consultar o saldo.':
+          selectedEvent && ['reserve','release','consume'].includes(selectedKind)
+            ? 'Reserva deste evento: '+unitAmount(thousandths(held)) : '');
+
+        available=null;
+        if (currentStock && !pending && !loadError) {
+          const [stockEffect,reserveEffect]=correcting?movementEffects[initial.kind]:[0,0];
+          const previous=correcting?thousandths(initial.quantity):0;
+          const baseTotal=stockTotal-stockEffect*previous;
+          const baseReserved=stockReserved-reserveEffect*previous;
+          if (selectedKind==='reserve' || selectedKind==='exit') available=Math.max(0,baseTotal-baseReserved);
+          if (selectedEvent && (selectedKind==='release' || selectedKind==='consume')) {
+            const priorHeld=thousandths(held)-(same(selectedEvent.id,initial.event_id)?reserveEffect*previous:0);
+            available=Math.max(0,Math.min(priorHeld,baseReserved,selectedKind==='consume'?baseTotal:Infinity));
+          }
+        }
+        const entered=thousandths(amount.input.valueAsNumber);
+        const missing=available!=null && entered>available?entered-available:0;
+        const operation={exit:'esta saída',reserve:'esta reserva',release:'esta liberação',consume:'esta baixa'}[selectedKind];
+        const deficit=missing ? (missing===1000?'Falta ':'Faltam ')+longAmount(missing)+' para '+operation+'.' : '';
+        shortage.textContent=deficit;
+        if (deficit) amount.input.setAttribute('aria-invalid','true');
+        else amount.input.removeAttribute('aria-invalid');
+        useAvailable.hidden=!deficit || !available;
+        useAvailable.textContent=available?'Usar '+longAmount(available):'';
+        submit.textContent=correcting?'Salvar alterações':selectedKind==='reserve'?'Confirmar reserva':'Registrar movimentação';
+        submit.disabled=saving || !currentStock || pending || Boolean(loadError || deficit) ||
+          !amount.input.validity.valid || event.input.required && !selectedEvent;
+      }
+
+      async function loadBalance(force=false) {
+        const sequence=++loadId;
+        const id=Number(item.input.value);
+        currentStock=records.inventory.find(row=>same(row.id,id));
+        reservations=[];
+        pending=Boolean(currentStock);
+        loadError='';
+        updateForm();
+        if (!currentStock) return;
+        try {
+          const snapshot=!force && stockHistory && same(stockHistory.id,id) && !stockHistory.loading && !stockHistory.error
+            ? {stock:currentStock,reservations:stockHistory.reservations}
+            : await api('/inventory/'+id+'/movements');
+          if (loadId!==sequence || !dialog.open) return;
+          currentStock=snapshot.stock ? {...currentStock,...snapshot.stock} : currentStock;
+          reservations=snapshot.reservations || [];
+        } catch (error) {
+          if (loadId!==sequence || !dialog.open) return;
+          loadError=error.message;
+        } finally {
+          if (loadId===sequence && dialog.open) {
+            pending=false;
+            updateForm();
+          }
+        }
+      }
+
+      item.input.addEventListener('change',()=>void loadBalance());
+      kind.input.addEventListener('change',()=>{updateEvents();updateForm();});
+      event.input.addEventListener('change',updateForm);
+      amount.input.addEventListener('input',updateForm);
+      form.addEventListener('submit',async submitEvent=>{
+        submitEvent.preventDefault();
+        if (submit.disabled || saving) return;
+        const id=item.value();
+        const payload={kind:kind.value(),quantity:amount.value(),event_id:event.value(),notes:note.value()};
+        const serialized=JSON.stringify(payload);
+        if (!correcting && serialized!==lastPayload) requestId=window.crypto.randomUUID();
+        lastPayload=serialized;
+        const history=stockHistory;
+        const saved=await saveOperationDialog(dialog,status,()=>mutate(
+          '/inventory/'+id+'/movements'+(correcting?'/'+initial.id:''),
+          correcting?'PATCH':'POST',
+          correcting?{...payload,revision:initial.revision}:{...payload,request_id:requestId},
+          correcting?'Movimentação atualizada.':'Movimentação registrada.',()=>dialog.close()));
+        if (!saved && !correcting && dialog.open) void loadBalance(true);
+        if (!saved || !history || stockHistory!==history) return;
+        if (same(history.id,id)) await refreshStockHistory(id);
+        else await openStock(id,null,history.returnTo);
+      });
+      updateEvents();
+      root.append(dialog);
+      dialog.showModal();
+      void loadBalance();
+      (correcting?amount.input:inventoryId?kind.input:item.input).focus();
     }
 
     function eventFields() {

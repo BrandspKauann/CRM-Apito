@@ -190,7 +190,7 @@ export async function handler(req, res) {
     if (await handleBrainSegments(req,res)) return;
     if (await handleStaffingCast(req, res, {query, transaction})) return;
     if (await handleStaffing(req, res, {query, transaction})) return;
-    if (await handleOperations(req, res, {query, transaction, readMeEventos})) return;
+    if (await handleOperations(req, res, {query, transaction, readMeEventos, authenticatedUsername})) return;
     if (await handleRecordActivity(req, res, {query, json})) return;
     if (await handleCommercialWorkspace(req, res, stages, readKommoIncoming)) return;
     if (await handleIntegration(req, res)) return;

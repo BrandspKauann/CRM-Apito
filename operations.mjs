@@ -67,7 +67,10 @@ function quantity(value,label,options) {
 }
 
 const eventStatuses=['draft','quoted','confirmed','completed','cancelled'];
-const movementKinds=['entry','exit','reserve','release','consume'];
+const movementDirections={
+  entry:[1,0],exit:[-1,0],reserve:[0,1],release:[0,-1],consume:[-1,-1],
+};
+const movementKinds=Object.keys(movementDirections);
 
 const entities={
   venues:{
@@ -286,9 +289,15 @@ async function stockMovement(query,id,{kind,quantity:amount,event_id,notes,reque
   const {rows:[stock]}=await query('SELECT id FROM crm.operation_inventory WHERE id=$1 FOR UPDATE',[id]);
   if (!stock) throw new OperationsError(404,'Item de estoque não encontrado.');
 
-  const {rows:[previous]}=await query(`SELECT id,inventory_id=$2 AND event_id IS NOT DISTINCT FROM $3::integer
-    AND kind=$4 AND quantity=$5 AND notes=$6 AS same_request
-    FROM crm.operation_movements WHERE request_id=$1`,[request_id,id,event_id,kind,amount,notes]);
+  const {rows:[previous]}=await query(`SELECT m.id,m.inventory_id=$2 AND
+    CASE WHEN m.revision=0 THEN
+      m.event_id IS NOT DISTINCT FROM $3::integer AND m.kind=$4 AND m.quantity=$5 AND m.notes=$6
+    ELSE (edit.previous_values->>'event_id')::integer IS NOT DISTINCT FROM $3::integer
+      AND edit.previous_values->>'kind'=$4 AND (edit.previous_values->>'quantity')::numeric=$5
+      AND edit.previous_values->>'notes'=$6 END AS same_request
+    FROM crm.operation_movements m
+    LEFT JOIN crm.operation_movement_edits edit ON edit.movement_id=m.id AND edit.revision=1
+    WHERE m.request_id=$1`,[request_id,id,event_id,kind,amount,notes]);
   if (previous) {
     if (!previous.same_request) throw new OperationsError(409,'Já existe uma movimentação com essa referência.');
     return {id:previous.id};
@@ -303,9 +312,7 @@ async function stockMovement(query,id,{kind,quantity:amount,event_id,notes,reque
     if (!held.enough) throw new OperationsError(409,'O evento tem uma reserva menor que a quantidade informada.');
   }
 
-  const [stockDirection,reserveDirection]={
-    entry:[1,0],exit:[-1,0],reserve:[0,1],release:[0,-1],consume:[-1,-1],
-  }[kind];
+  const [stockDirection,reserveDirection]=movementDirections[kind];
   const changed=await query(`UPDATE crm.operation_inventory
     SET quantity=quantity+$2::numeric*$3::integer,reserved=reserved+$2::numeric*$4::integer
     WHERE id=$1 AND reserved+$2::numeric*$4::integer BETWEEN 0 AND quantity+$2::numeric*$3::integer`,
@@ -314,17 +321,142 @@ async function stockMovement(query,id,{kind,quantity:amount,event_id,notes,reque
   return insert(query,'operation_movements',{inventory_id:id,event_id,kind,quantity:amount,notes,request_id});
 }
 
-function movementValues(body) {
+function movementFields(body) {
   const kind=select(body.kind,movementKinds,'um tipo de movimento');
+  return {
+    kind,event_id:identifier(body.event_id,!['entry','exit'].includes(kind)),
+    notes:field(body.notes,'observações',1000),
+    quantity:quantity(body.quantity,'quantidade',{positive:true,fallback:null}) ?? invalid('Informe a quantidade.'),
+  };
+}
+
+function movementValues(body) {
+  const values=movementFields(body);
   const request_id=body.request_id ?? randomUUID();
   if (typeof request_id!=='string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(request_id)) {
     invalid('A referência da movimentação é inválida.');
   }
-  return {
-    kind,event_id:identifier(body.event_id,!['entry','exit'].includes(kind)),request_id,
-    notes:field(body.notes,'observações',1000),
-    quantity:quantity(body.quantity,'quantidade',{positive:true,fallback:null}) ?? invalid('Informe a quantidade.'),
-  };
+  return {...values,request_id};
+}
+
+function movementIdentifier(value) {
+  if (!/^[1-9]\d{0,18}$/.test(value) || BigInt(value)>9223372036854775807n) {
+    invalid('Selecione uma movimentação válida.');
+  }
+  return value;
+}
+
+function thousandths(value) {
+  const [units,fraction='']=String(value).split('.');
+  return BigInt(units)*1000n+BigInt(fraction.padEnd(3,'0'));
+}
+
+function stockQuantity(value) {
+  return String(value/1000n)+'.'+String(value%1000n).padStart(3,'0');
+}
+
+function inventoryAfterEdit(stock,history,movementId,values,events) {
+  // Preserve an opening quantity registered directly on the item before it had a ledger.
+  let quantity=thousandths(stock.quantity);
+  let reserveDrift=thousandths(stock.reserved);
+  for (const movement of history) {
+    const amount=thousandths(movement.quantity);
+    const [stockDirection,reserveDirection]=movementDirections[movement.kind];
+    quantity-=amount*BigInt(stockDirection);
+    reserveDrift-=amount*BigInt(reserveDirection);
+  }
+  if (quantity<0n || reserveDrift!==0n) {
+    throw new OperationsError(409,'O saldo atual não corresponde ao histórico deste item. Confira as movimentações.');
+  }
+
+  let reserved=0n;
+  const heldByEvent=new Map();
+  for (const movement of history) {
+    const next=movement.id===movementId ? values : movement;
+    const amount=thousandths(next.quantity);
+    const [stockDirection,reserveDirection]=movementDirections[next.kind];
+    const reserveChange=amount*BigInt(reserveDirection);
+    quantity+=amount*BigInt(stockDirection);
+    reserved+=reserveChange;
+    if (reserveDirection) {
+      const held=(heldByEvent.get(next.event_id) ?? 0n)+reserveChange;
+      if (held<0n) throw new OperationsError(409,'A alteração deixaria uma movimentação sem reserva suficiente para o evento.');
+      heldByEvent.set(next.event_id,held);
+    }
+    if (reserved>quantity) throw new OperationsError(409,'A alteração deixaria saldo insuficiente no histórico deste item.');
+    if (quantity>99999999999999n) throw new OperationsError(400,'A alteração excederia o saldo máximo do item.');
+  }
+  for (const [id,event] of events) {
+    if (['completed','cancelled'].includes(event.status) && (heldByEvent.get(id) ?? 0n)>0n) {
+      throw new OperationsError(409,'A alteração deixaria uma reserva em aberto para um evento encerrado.');
+    }
+  }
+  return {quantity:stockQuantity(quantity),reserved:stockQuantity(reserved)};
+}
+
+async function editStockMovement(query,inventoryId,movementId,values,revision,author) {
+  async function loadMovement() {
+    const {rows:[movement]}=await query(`SELECT kind,quantity,event_id,notes,revision
+      FROM crm.operation_movements WHERE inventory_id=$1 AND id=$2`,[inventoryId,movementId]);
+    if (!movement) throw new OperationsError(404,'Movimentação não encontrada neste item.');
+    if (movement.revision!==revision) {
+      throw new OperationsError(409,'A movimentação foi atualizada. Recarregue o histórico e tente novamente.');
+    }
+    return movement;
+  }
+
+  const snapshot=await loadMovement();
+  const eventIds=[...new Set([snapshot.event_id,values.event_id].filter(id=>id!==null))].sort((a,b)=>a-b);
+  const events=new Map();
+  // Event mutations and stock creation both acquire the event lock before the inventory lock.
+  for (const id of eventIds) events.set(id,await loadEvent(query,id));
+  const {rows:[stock]}=await query('SELECT quantity,reserved FROM crm.operation_inventory WHERE id=$1 FOR UPDATE',[inventoryId]);
+  if (!stock) throw new OperationsError(404,'Item de estoque não encontrado.');
+
+  const {revision:currentRevision,...current}=await loadMovement();
+  if (values.kind===current.kind && values.notes===current.notes && values.event_id===current.event_id &&
+      thousandths(values.quantity)===thousandths(current.quantity)) {
+    return {id:movementId,revision:currentRevision};
+  }
+  const {rows:history}=await query(`SELECT id::text,kind,quantity,event_id
+    FROM crm.operation_movements WHERE inventory_id=$1 ORDER BY operation_movements.id`,[inventoryId]);
+  const totals=inventoryAfterEdit(stock,history,movementId,values,events);
+  const {rows:[updated]}=await query(`UPDATE crm.operation_movements SET
+    kind=$3,quantity=$4,event_id=$5,notes=$6,revision=revision+1
+    WHERE inventory_id=$1 AND id=$2 RETURNING id::text,revision`,[
+    inventoryId,movementId,values.kind,values.quantity,values.event_id,values.notes
+  ]);
+  await update(query,entities.inventory.table,inventoryId,totals);
+  await query(`INSERT INTO crm.operation_movement_edits
+    (movement_id,revision,edited_by,previous_values,new_values) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb)`,[
+    movementId,updated.revision,author,JSON.stringify(current),JSON.stringify(values)
+  ]);
+  return updated;
+}
+
+async function stockHistory(query,id) {
+  // Read the item, visible rows and all reservations from the same snapshot.
+  const {rows:[result]}=await query(`SELECT
+    jsonb_build_object('id',s.id,'quantity',s.quantity::text,'reserved',s.reserved::text,'unit',s.unit) AS stock,
+    coalesce((
+      SELECT jsonb_agg(to_jsonb(history) ORDER BY history.id::bigint DESC) FROM (
+        SELECT m.id::text,m.event_id,e.name AS event_name,m.kind,m.quantity::text,m.notes,m.created_at,
+          m.revision,edit.edited_at,edit.edited_by
+        FROM crm.operation_movements m LEFT JOIN crm.operation_events e ON e.id=m.event_id
+        LEFT JOIN crm.operation_movement_edits edit ON edit.movement_id=m.id AND edit.revision=m.revision
+        WHERE m.inventory_id=s.id ORDER BY m.id DESC LIMIT 200
+      ) history
+    ),'[]'::jsonb) AS items,
+    coalesce((
+      SELECT jsonb_agg(to_jsonb(balance) ORDER BY balance.event_id) FROM (
+        SELECT event_id,sum(CASE WHEN kind='reserve' THEN quantity ELSE -quantity END)::text AS quantity
+        FROM crm.operation_movements WHERE inventory_id=s.id AND kind IN ('reserve','release','consume')
+        GROUP BY event_id HAVING sum(CASE WHEN kind='reserve' THEN quantity ELSE -quantity END)>0
+      ) balance
+    ),'[]'::jsonb) AS reservations
+    FROM crm.operation_inventory s WHERE s.id=$1`,[id]);
+  if (!result) throw new OperationsError(404,'Item de estoque não encontrado.');
+  return result;
 }
 
 async function createInventory(query,values,initial,ignoreConflict) {
@@ -434,7 +566,7 @@ function reply(res,status,data) {
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}).end(JSON.stringify(data));
 }
 
-export async function handleOperations(req,res,{query,transaction,readMeEventos}) {
+export async function handleOperations(req,res,{query,transaction,readMeEventos,authenticatedUsername}) {
   const path=req.url.split('?')[0],method=req.method;
   if (path!=='/api/operations' && !path.startsWith('/api/operations/')) return false;
 
@@ -455,6 +587,25 @@ export async function handleOperations(req,res,{query,transaction,readMeEventos}
       return true;
     }
 
+    const movementEdit=/^\/api\/operations\/inventory\/(\d+)\/movements\/(\d+)$/.exec(path);
+    if (movementEdit) {
+      if (method!=='PATCH') throw new OperationsError(405,'Método inválido.');
+      if (!allowWrite(req)) throw new OperationsError(403,'Origem ou formato inválido.');
+      const user=authenticatedUsername?.(req);
+      if (!user) throw new OperationsError(401,'Entre no CRM para editar movimentações.');
+      const inventoryId=identifier(movementEdit[1],true),movementId=movementIdentifier(movementEdit[2]);
+      const body=await bodyOf(req);
+      if (!Number.isInteger(body.revision) || body.revision<0 || body.revision>2147483647) {
+        invalid('Informe a revisão da movimentação.');
+      }
+      const values=movementFields(body);
+      const updated=await transaction(client=>editStockMovement(
+        client.query.bind(client),inventoryId,movementId,values,body.revision,user
+      ));
+      reply(res,200,updated);
+      return true;
+    }
+
     const entity=/^\/api\/operations\/(venues|partners|inventory|catalog|events)(?:\/(\d+))?$/.exec(path);
     const relation=/^\/api\/operations\/events\/(\d+)\/(items|expenses)(?:\/(\d+))?$/.exec(path);
     const movement=/^\/api\/operations\/inventory\/(\d+)\/movements$/.exec(path);
@@ -465,11 +616,7 @@ export async function handleOperations(req,res,{query,transaction,readMeEventos}
     }
 
     if (movement && method==='GET') {
-      const id=identifier(movement[1],true);
-      const {rows}=await query(`SELECT m.id,m.event_id,e.name AS event_name,m.kind,m.quantity,m.notes,m.created_at
-        FROM crm.operation_movements m LEFT JOIN crm.operation_events e ON e.id=m.event_id
-        WHERE m.inventory_id=$1 ORDER BY m.id DESC LIMIT 200`,[id]);
-      reply(res,200,{items:rows});
+      reply(res,200,await stockHistory(query,identifier(movement[1],true)));
       return true;
     }
 
