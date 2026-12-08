@@ -1,21 +1,42 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 // Only handleStaffingInvite is public. Mount handleStaffing after requireAuth.
+const confirmedAssignmentsSql = `
+  FROM crm.staffing_assignments confirmed
+  JOIN crm.staffing_roles confirmed_role ON confirmed_role.id=confirmed.role_id
+  JOIN crm.staffing_events confirmed_event ON confirmed_event.id=confirmed_role.event_id
+  WHERE confirmed.status='confirmed'`;
+
 const listSql = `
   SELECT e.id, e.name, e.starts_at, e.ends_at, e.location, e.group_url,
          r.id AS role_id, r.name AS role_name, r.capacity,
-         a.id AS assignment_id, a.contact_id, c.name AS contact_name, a.status
+         a.id AS assignment_id, a.contact_id, c.name AS contact_name,
+         c.phone AS contact_phone, c.email AS contact_email, a.status,
+         a.link_prepared_at, a.shared_at, a.responded_at,
+         a.invite_hash IS NOT NULL AS has_link,
+         a.invite_hash IS NOT NULL AND e.starts_at<=statement_timestamp() AS link_expired,
+         EXISTS (SELECT 1 ${confirmedAssignmentsSql}
+           AND confirmed.contact_id=a.contact_id AND confirmed.id<>a.id
+           AND confirmed_event.starts_at<e.ends_at AND confirmed_event.ends_at>e.starts_at
+         ) AS conflict
   FROM crm.staffing_events e
   LEFT JOIN crm.staffing_roles r ON r.event_id=e.id
   LEFT JOIN crm.staffing_assignments a ON a.role_id=r.id
   LEFT JOIN brain.contacts c ON c.id=a.contact_id
   ORDER BY e.starts_at DESC, e.id, r.id, a.id`;
 
+function inviteState(row) {
+  if (row.status!=='invited') return row.status;
+  if (!row.has_link) return 'not_prepared';
+  if (row.shared_at || !row.link_prepared_at) return 'pending';
+  return 'prepared';
+}
+
 function groupRows(rows) {
   const events = new Map();
   const roles = new Map();
   for (const row of rows) {
-    const {id,name,starts_at,ends_at,location,group_url,role_id,role_name,capacity,assignment_id,contact_id,contact_name,status} = row;
+    const {id,name,starts_at,ends_at,location,group_url,role_id,role_name,capacity,assignment_id} = row;
     if (!events.has(id)) events.set(id,{id,name,starts_at,ends_at,location,group_url,roles:[]});
     if (role_id === null) continue;
     if (!roles.has(role_id)) {
@@ -23,7 +44,14 @@ function groupRows(rows) {
       roles.set(role_id,role);
       events.get(id).roles.push(role);
     }
-    if (assignment_id !== null) roles.get(role_id).assignments.push({id:assignment_id,contact_id,contact_name,status});
+    if (assignment_id !== null) {
+      const {contact_id,contact_name,contact_phone,contact_email,status,link_prepared_at,shared_at,responded_at,
+        has_link,link_expired,conflict}=row;
+      roles.get(role_id).assignments.push({
+        id:assignment_id,contact_id,contact_name,contact_phone,contact_email,status,
+        link_prepared_at,shared_at,responded_at,has_link,link_expired,conflict,invite_state:inviteState(row),
+      });
+    }
   }
   return [...events.values()];
 }
@@ -86,6 +114,15 @@ async function createEvent(query, body) {
   return (await query(`INSERT INTO crm.staffing_events(name,starts_at,ends_at,location,group_url)
     VALUES($1,$2,$3,$4,$5) RETURNING id`,[name,new Date(start),new Date(end),location,link])).rows[0];
 }
+async function updateGroupLink(query,id,body) {
+  if (typeof body.group_url!=='string') throw new StaffingError(400,'Informe o link do grupo.');
+  const link=textField(body.group_url,600);
+  if (!validLink(link)) throw new StaffingError(400,'Informe um link de convite do WhatsApp.');
+  const {rows:[event]}=await query(`UPDATE crm.staffing_events SET group_url=$2
+    WHERE id=$1 RETURNING id,group_url`,[id,link]);
+  if (!event) throw new StaffingError(404,'Evento não encontrado.');
+  return event;
+}
 async function createRole(query, id, body) {
   const name=textField(body.name,120,true);
   if (!validId(body.capacity) || body.capacity>999) throw new StaffingError(400,'Informe de 1 a 999 vagas.');
@@ -108,7 +145,7 @@ async function lockAssignment(client,id) {
   if (!keys) throw new StaffingError(404,'Convite não encontrado.');
   await client.query('SELECT pg_advisory_xact_lock(1735611759,$1::integer)',[keys.role_id]);
   await client.query('SELECT pg_advisory_xact_lock(1735611760,$1::integer)',[keys.contact_id]);
-  const {rows:[slot]}=await client.query(`SELECT a.id,a.role_id,a.contact_id,a.status,a.invite_hash,
+  const {rows:[slot]}=await client.query(`SELECT a.id,a.role_id,a.contact_id,a.status,a.invite_hash,a.link_prepared_at,
     r.name AS role_name,r.capacity,e.name AS event_name,e.starts_at,e.ends_at,e.location,e.group_url,
     e.starts_at>clock_timestamp() AS upcoming
     FROM crm.staffing_assignments a JOIN crm.staffing_roles r ON r.id=a.role_id
@@ -119,11 +156,11 @@ async function lockAssignment(client,id) {
 async function checkAvailability(client,slot) {
   const count=await client.query("SELECT count(*)::int AS used FROM crm.staffing_assignments WHERE role_id=$1 AND status='confirmed'",[slot.role_id]);
   if (count.rows[0].used>=slot.capacity) throw new StaffingError(409,'Todas as vagas desta função estão preenchidas.');
-  const overlapping=await client.query(`SELECT 1 FROM crm.staffing_assignments a
-    JOIN crm.staffing_roles r ON r.id=a.role_id JOIN crm.staffing_events e ON e.id=r.event_id
-    WHERE a.contact_id=$1 AND a.status='confirmed' AND e.starts_at<$2 AND e.ends_at>$3 LIMIT 1`,
-    [slot.contact_id,slot.ends_at,slot.starts_at]);
-  if (overlapping.rowCount) throw new StaffingError(409,'Este contato já está confirmado nesse horário.');
+  const {rows:[overlap]}=await client.query(`SELECT 1 ${confirmedAssignmentsSql}
+    AND confirmed.contact_id=$1 AND confirmed.id<>$2
+    AND confirmed_event.starts_at<$3 AND confirmed_event.ends_at>$4 LIMIT 1`,
+    [slot.contact_id,slot.id,slot.ends_at,slot.starts_at]);
+  if (overlap) throw new StaffingError(409,'Este contato já está confirmado nesse horário.');
 }
 function expired() { return new StaffingError(410,'Este convite expirou.'); }
 async function updateStatus(client,slot,status,viaLink) {
@@ -132,7 +169,9 @@ async function updateStatus(client,slot,status,viaLink) {
   if (status==='confirmed') await checkAvailability(client,slot);
   const {rows:[changed]}=await client.query(`UPDATE crm.staffing_assignments SET status=$2,
     responded_at=CASE WHEN $2='invited' THEN NULL ELSE now() END,
-    invite_hash=CASE WHEN $3::boolean THEN invite_hash ELSE NULL END
+    invite_hash=CASE WHEN $3::boolean THEN invite_hash ELSE NULL END,
+    link_prepared_at=CASE WHEN $2='invited' THEN NULL ELSE link_prepared_at END,
+    shared_at=CASE WHEN $2='invited' THEN NULL ELSE shared_at END
     WHERE id=$1 AND (NOT $3 OR $4::timestamptz>clock_timestamp()) RETURNING id,status`,
     [slot.id,status,viaLink,slot.starts_at]);
   if (!changed) throw expired();
@@ -149,10 +188,33 @@ async function issueLink(transaction,id) {
     if (!slot.upcoming) throw expired();
     if (slot.status!=='invited') throw new StaffingError(409,'Só é possível gerar um link para um convite pendente.');
     const token=randomBytes(32).toString('hex');
-    const updated=await client.query(`UPDATE crm.staffing_assignments SET invite_hash=$2
-      WHERE id=$1 AND $3::timestamptz>clock_timestamp()`,[id,digest(token),slot.starts_at]);
-    if (!updated.rowCount) throw expired();
-    return {token};
+    const {rows:[updated]}=await client.query(`UPDATE crm.staffing_assignments
+      SET invite_hash=$2,link_prepared_at=clock_timestamp(),shared_at=NULL
+      WHERE id=$1 AND $3::timestamptz>clock_timestamp()
+      RETURNING link_prepared_at,shared_at`,[id,digest(token),slot.starts_at]);
+    if (!updated) throw expired();
+    return {token,...updated};
+  });
+}
+async function markShared(transaction,id,body) {
+  const expected=body.link_prepared_at==null ? body.link_prepared_at : instant(body.link_prepared_at);
+  if (Number.isNaN(expected)) throw new StaffingError(400,'Confira a data de preparação do convite.');
+  return transaction(async client => {
+    const slot=await lockAssignment(client,id);
+    if (!slot.upcoming) throw expired();
+    if (slot.status!=='invited' || !slot.invite_hash) {
+      throw new StaffingError(409,'Gere um link para um convite pendente antes de registrar o compartilhamento.');
+    }
+    const prepared=slot.link_prepared_at==null ? null : +new Date(slot.link_prepared_at);
+    if (expected!==undefined && expected!==prepared) {
+      throw new StaffingError(409,'O link do convite mudou. Atualize a escala antes de registrar o compartilhamento.');
+    }
+    const {rows:[updated]}=await client.query(`UPDATE crm.staffing_assignments
+      SET shared_at=COALESCE(shared_at,clock_timestamp())
+      WHERE id=$1 AND $2::timestamptz>clock_timestamp()
+      RETURNING id,link_prepared_at,shared_at`,[id,slot.starts_at]);
+    if (!updated) throw expired();
+    return updated;
   });
 }
 function inviteSummary(slot,status) {
@@ -211,11 +273,14 @@ export async function handleStaffing(req,res,{query,transaction}) {
     const invites=path.match(/^\/api\/staffing\/roles\/(\d+)\/assignments$/);
     const responses=path.match(/^\/api\/staffing\/assignments\/(\d+)$/);
     const links=path.match(/^\/api\/staffing\/assignments\/(\d+)\/link$/);
+    const shares=path.match(/^\/api\/staffing\/assignments\/(\d+)\/shared$/);
+    const groups=path.match(/^\/api\/staffing\/events\/(\d+)\/group$/);
     const isEvent=path==='/api/staffing/events';
-    if (!isEvent && !roles && !invites && !responses && !links) throw new StaffingError(404,'Rota de escala não encontrada.');
-    if (req.method!==(responses?'PATCH':'POST')) throw new StaffingError(405,'Método inválido.');
+    const entityRoute=roles || invites || responses || links || shares || groups;
+    if (!isEvent && !entityRoute) throw new StaffingError(404,'Rota de escala não encontrada.');
+    if (req.method!==(responses || groups ? 'PATCH' : 'POST')) throw new StaffingError(405,'Método inválido.');
     if (!allowedWrite(req)) throw new StaffingError(403,'Origem ou formato inválido.');
-    const id=Number((roles || invites || responses || links)?.[1]);
+    const id=Number(entityRoute?.[1]);
     if (!isEvent && !validId(id)) throw new StaffingError(400,'Identificador inválido.');
     const body=await bodyOf(req);
     let result;
@@ -223,8 +288,10 @@ export async function handleStaffing(req,res,{query,transaction}) {
     else if (roles) result=await createRole(query,id,body);
     else if (invites) result=await invite(query,id,body);
     else if (links) result=await issueLink(transaction,id);
+    else if (shares) result=await markShared(transaction,id,body);
+    else if (groups) result=await updateGroupLink(query,id,body);
     else result=await respond(transaction,id,body.status);
-    reply(res,responses?200:201,result);
+    reply(res,responses || shares || groups ? 200 : 201,result);
   } catch (error) {
     if (error instanceof StaffingError) reply(res,error.status,{error:error.message});
     else if (error.code==='23503') reply(res,404,{error:'Evento, função ou contato não encontrado.'});

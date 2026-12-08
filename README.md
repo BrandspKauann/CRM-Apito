@@ -14,6 +14,8 @@ O esquema base para instalações novas está em [`schema.sql`](schema.sql). Apl
 
 ## Configurar e executar
 
+Aplique a [migração de convites das escalas](migrations/028_staffing_invite_activity.sql) para registrar a preparação e o compartilhamento de links no quadro de escalas.
+
 Requer Node.js 24. Instale as dependências com `npm install`, crie um `.env` privado com base em `.env.example` e defina:
 
 - `CRM_VPS_CONNECTION`: configuração protegida de conexão por SSH com a VPS; prevalece sobre `DATABASE_URL`. Depois do corte validado, `database` aponta para `brain_apito`, `user` usa a identidade `brain_crm` e `searchPath` contém exatamente `crm,brain,public`. Use a conta SSH dedicada ao túnel restrito para o PostgreSQL e mantenha a verificação do fingerprint do servidor.

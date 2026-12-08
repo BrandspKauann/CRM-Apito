@@ -254,19 +254,3 @@ a.casting-contact:hover { color: var(--casting-accent); text-decoration: underli
   .casting-fields { grid-template-columns: minmax(0,1fr); }
   .casting-pagination { padding-inline: 6px; }
 }
-
-.staff-cast-picker {
-  display: grid;
-  grid-template-columns: minmax(0,1fr) auto;
-  gap: 8px;
-  align-items: end;
-  margin-top: 16px;
-}
-.staff-cast-picker .staff-primary { min-height: 40px; }
-.staff-cast-empty { padding-block-start: 10px; }
-.staff-legacy { margin-top: 12px; }
-.staff-legacy summary { color: var(--staff-accent); font-size: 13px; font-weight: 650; cursor: pointer; }
-.staff-legacy .staff-search { margin-top: 9px; }
-@media (max-width: 580px) {
-  .staff-cast-picker { grid-template-columns: minmax(0,1fr); }
-}
