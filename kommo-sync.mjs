@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {extendedStreams, extendPage} from './kommo-extended.mjs';
 import {importFileWindow} from './kommo-file-window.mjs';
+import {kommoRecordRevisionSql} from './kommo-incremental.mjs';
 
 const base = '/api/v4/';
 const entityKinds = ['contacts', 'leads', 'companies'];
@@ -195,7 +196,13 @@ async function enqueue(client, accountId, specs) {
 async function writePage(client, accountId, {records, edges, streams}) {
   if (records.length) await client.query(`INSERT INTO kommo_import.records(account_id,kind,source_id,payload)
     SELECT $1,r.kind,r.source_id,r.payload FROM jsonb_to_recordset($2::jsonb) AS r(kind text,source_id text,payload jsonb)
-    ON CONFLICT(account_id,kind,source_id) DO UPDATE SET payload=EXCLUDED.payload,synced_at=now()`,
+    ON CONFLICT(account_id,kind,source_id) DO UPDATE SET payload=EXCLUDED.payload,synced_at=now()
+    WHERE records.payload IS DISTINCT FROM EXCLUDED.payload AND (
+      EXCLUDED.kind NOT IN ('leads','contacts','companies','tasks','events')
+      OR (${kommoRecordRevisionSql('excluded')})>(${kommoRecordRevisionSql('records')})
+      OR ((${kommoRecordRevisionSql('excluded')})=(${kommoRecordRevisionSql('records')})
+        AND EXCLUDED.payload @> records.payload)
+    )`,
   [accountId,JSON.stringify(records)]);
   if (edges.length) await client.query(`INSERT INTO kommo_import.edges(account_id,from_kind,from_id,relation,to_kind,to_id,payload)
     SELECT $1,e.* FROM jsonb_to_recordset($2::jsonb) AS e(from_kind text,from_id text,relation text,to_kind text,to_id text,payload jsonb)

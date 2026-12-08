@@ -1365,7 +1365,7 @@ function renderCrmIntegration(integration, config = {connected: false, baseUrl: 
       </fieldset></form>
     </details>
     <p class="integration-feedback" role="status"></p>
-    ${id === 'kommo' ? '<div id="kommo-import-panel"></div>' : ''}
+    ${id === 'kommo' ? '<div id="kommo-sync-health"></div><div id="kommo-import-panel"></div>' : ''}
     <div class="integration-preview"></div>
   </article>`;
 }
@@ -1404,6 +1404,7 @@ async function drawIntegrations() {
     if (!grid.isConnected) return;
     grid.innerHTML = crmIntegrations.map(integration => renderCrmIntegration(integration, settings[integration.id])).join('') +
       googleIntegrations.map(integration => renderGoogleIntegration(integration, settings[integration.id])).join('');
+    if (settings.kommo?.connected) KommoImport.mountHealth(grid.querySelector('#kommo-sync-health'));
     for (const button of grid.querySelectorAll('[data-reconnect][data-has-config]')) {
       void checkSavedIntegration(button);
     }

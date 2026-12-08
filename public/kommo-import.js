@@ -141,5 +141,61 @@ const KommoImport = (() => {
     notice = '';
     remember(false);
   }
-  return { mount, resume, endSession };
+
+  function mountHealth(panel) {
+    const section = document.createElement('section');
+    section.className = 'kommo-import';
+    section.setAttribute('aria-label','Sincronização automática da Kommo');
+    const heading = document.createElement('h3');
+    heading.textContent = 'Sincronização automática';
+    const notice = document.createElement('p');
+    notice.setAttribute('role','status');
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Status por tipo de registro';
+    const list = document.createElement('ul');
+    details.append(summary,list);
+    const refresh = document.createElement('button');
+    refresh.type = 'button';
+    refresh.textContent = 'Atualizar status';
+    const buttons = document.createElement('div');
+    buttons.className = 'integration-actions';
+    buttons.append(refresh);
+    section.append(heading,notice,details,buttons);
+    panel.replaceChildren(section);
+    const date = new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+
+    async function load() {
+      refresh.disabled=true;
+      try {
+        const response=await apiFetch('/api/integrations/kommo/sync-health',{cache:'no-store'});
+        if (!response.ok) throw Error();
+        const {streams}=await response.json();
+        details.hidden=!streams.length;
+        const failing=streams.filter(stream=>stream.consecutive_failures>0).length;
+        const covered=streams.map(stream=>stream.covered_through).filter(Boolean).sort();
+        const lastRun=streams.map(stream=>stream.last_attempt_at).filter(Boolean).sort().at(-1);
+        notice.textContent=!streams.length || !lastRun ? 'Aguardando a primeira execução.' : [
+          'Última execução em '+date.format(new Date(lastRun))+'.',
+          covered.length===streams.length?'Dados verificados até '+date.format(new Date(covered[0]))+'.':'Verificando o período pendente.',
+          failing?failing+' '+(failing===1?'recurso aguarda':'recursos aguardam')+' nova tentativa.':''
+        ].filter(Boolean).join(' ');
+        list.replaceChildren(...streams.map(stream=>{
+          const item=document.createElement('li');
+          const since=stream.covered_through ? 'verificado até '+date.format(new Date(stream.covered_through)) : 'verificação inicial em andamento';
+          item.textContent=(streamLabels[stream.kind] || stream.kind)+' · '+since+
+            (stream.consecutive_failures>0?' · aguardando nova tentativa':'');
+          return item;
+        }));
+      } catch {
+        details.hidden=true;
+        notice.textContent='Não foi possível consultar o estado da sincronização.';
+      } finally {
+        refresh.disabled=false;
+      }
+    }
+    refresh.onclick=load;
+    void load();
+  }
+  return { mount, mountHealth, resume, endSession };
 })();

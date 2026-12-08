@@ -1,4 +1,5 @@
 import {openGoogleReporting} from './google-integrations.mjs';
+import {saveIntegrationSnapshot} from './integration-snapshots.mjs';
 
 const timeZone = 'America/Sao_Paulo';
 const fields = ['utm_source','utm_medium','utm_campaign','utm_content','utm_term'];
@@ -132,7 +133,18 @@ export async function leadOrigins(query, days, {traffic = analyticsTraffic} = {}
         COALESCE((SELECT json_agg(recent ORDER BY "createdAt" DESC,id DESC) FROM recent),'[]') AS recent
     `,[period.start,period.end]),
     Promise.resolve().then(() => traffic(period)).then(
-      result => ({available:true,...result}),
+      async result => {
+        const sessions = result.rows.map(row => row.sessions).filter(Number.isFinite);
+        await saveIntegrationSnapshot(query, {
+          provider: 'google-analytics', type: 'lead_origins', period,
+          report: {
+            leadEvents: result.leadEvents,
+            sampledSessions: sessions.reduce((total, value) => total + value, 0),
+            sampledRows: result.rows.length,
+          },
+        });
+        return {available:true,...result};
+      },
       () => ({available:false,rows:[],leadEvents:null})
     )
   ]);

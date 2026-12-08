@@ -28,6 +28,7 @@ import {dashboardCommercial} from './dashboard-commercial.mjs';
 import {dashboardMarketing} from './dashboard-marketing.mjs';
 import {followUpError, writableFields} from './follow-up.mjs';
 import {handleDeveloperManagement,handleDeveloperPublic} from './developer-api.mjs';
+import {handleKommoSyncHealth,handleKommoSyncWorker} from './kommo-sync-worker-api.mjs';
 
 const fields = {
   companies: ['name', 'city'],
@@ -166,8 +167,10 @@ export async function handler(req, res) {
     if (await handleStaffingInvite(req, res, {query, transaction})) return;
     if (await handleWebsiteLeads(req, res, {transaction, readJson, json})) return;
     if (await handleNfseConnector(req, res, {query, transaction, readJson, json})) return;
+    if (await handleKommoSyncWorker(req,res,{query,transaction})) return;
     if (await handleDeveloperPublic(req,res,{query,transaction,legacyUsers:legacyAccountUsernames()})) return;
     if (!await requireAuth(req, res)) return;
+    if (await handleKommoSyncHealth(req,res,query)) return;
     if (await handleDeveloperManagement(req,res,{query,transaction,sameOrigin,username:authenticatedUsername})) return;
     if (await handleTaskReminders(req, res, {
       query, json, sameOrigin, readJson, username:authenticatedUsername,

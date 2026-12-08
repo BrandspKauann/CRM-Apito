@@ -3,6 +3,11 @@ import {query} from './db.mjs';
 import {googleConfigured, googleProviders, googleReport} from './google-integrations.mjs';
 import {missingMessageScope} from './kommo-extended.mjs';
 import {advanceSync, syncStatus} from './kommo-sync.mjs';
+import {saveIntegrationSnapshot} from './integration-snapshots.mjs';
+
+const integrationDay=new Intl.DateTimeFormat('sv-SE',{
+  timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',
+});
 
 const key = Buffer.from(process.env.CRM_ENCRYPTION_KEY || '', 'hex');
 if (key.length !== 32 || !/^[a-f0-9]{64}$/i.test(process.env.CRM_ENCRYPTION_KEY || '')) {
@@ -45,11 +50,14 @@ function validUrl(provider, raw) {
   }
   throw Error('Informe a URL HTTPS da conta, sem o caminho da API');
 }
-async function request(provider, config, path, signal = AbortSignal.timeout(12000)) {
-  const response = await fetch(config.baseUrl + path, {
+function fetchIntegration(provider, config, path, signal) {
+  return fetch(config.baseUrl + path, {
     headers: {Authorization: provider === 'kommo' ? 'Bearer ' + unseal(config.token) : unseal(config.token), Accept: 'application/json'},
     redirect: 'error', signal,
   });
+}
+async function request(provider, config, path, signal = AbortSignal.timeout(12000)) {
+  const response = await fetchIntegration(provider, config, path, signal);
   if (!response.ok) throw Error(response.status === 401 || response.status === 403 ? 'Token recusado pelo serviço' : 'Serviço respondeu HTTP ' + response.status);
   return response.status === 204 ? {} : response.json();
 }
@@ -66,6 +74,30 @@ export async function readKommoIncoming() {
   if (!config) throw Error('Conecte a Kommo na aba Integrações.');
   const baseUrl = validUrl('kommo', config.baseUrl);
   return request('kommo', {...config, baseUrl}, '/api/v4/leads/unsorted?limit=30');
+}
+
+export async function openKommoIncrementalReader() {
+  const config = await getConfig('kommo');
+  if (!config) throw Error('Conecte a Kommo na aba Integrações.');
+  const origin = validUrl('kommo', config.baseUrl);
+  return {
+    origin,
+    async readKommo(path, {signal = AbortSignal.timeout(7000)} = {}) {
+      if (!/^\/api\/v4\/(leads|contacts|companies|tasks|events)\?[^\r\n#]+$/.test(path)) {
+        throw Error('Consulta incremental inválida.');
+      }
+      const response=await fetchIntegration('kommo',{...config,baseUrl:origin},path,signal);
+      if (!response.ok) {
+        const header=response.headers.get('retry-after');
+        const retryAfterMs=header && (/^\d+$/.test(header) ? Number(header)*1000 : Date.parse(header)-Date.now());
+        await response.body?.cancel();
+        throw Object.assign(Error('A Kommo recusou a consulta incremental.'),{
+          status:response.status,retryAfterMs:Number.isFinite(retryAfterMs) ? Math.max(0,retryAfterMs) : 0,
+        });
+      }
+      return {status:response.status,payload:response.status===204 ? null : await response.json()};
+    },
+  };
 }
 
 let dashboardKommoCache;
@@ -212,6 +244,13 @@ export async function handleIntegration(req, res) {
         clients: (results[0].data || []).map(row => ({id:row.id, name:row.nome || row.razaosocial || 'Cliente'})),
         events: (results[1].data || []).map(row => ({id:row.id, name:row.nomeevento || 'Evento'})),
       };
+      if (provider==='meeventos') {
+        const day=integrationDay.format(new Date());
+        await saveIntegrationSnapshot(query,{
+          provider,type:'preview',period:{start:day,end:day},
+          report:{sampledClients:lists.clients.length,sampledEvents:lists.events.length,sampleLimit:20},
+        });
+      }
       send(res, 200, lists);
     } catch (error) { send(res, 502, {error:error.code ? 'Não foi possível consultar as integrações.' : error.message}); }
     return true;

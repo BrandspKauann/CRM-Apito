@@ -22,6 +22,12 @@ A [referência pública](public/documentacao-api.html) é servida em `/documenta
 
 Aplique a [migração 029](migrations/029_developer_api.sql) antes de publicar. Para webhooks, configure uma chave de 32 bytes em hexadecimal em `CRM_DEVELOPER_WEBHOOK_KEY` e disponibilize o mesmo valor, em arquivo privado, ao serviço de entregas. Crie o login dedicado `crm_developer_webhook` e aplique as [permissões da fila](deploy/developer-webhooks/grants.sql). Defina `CRM_DEVELOPER_WORKER_DB_FILE` e `CRM_DEVELOPER_WEBHOOK_KEY_FILE` com os caminhos privados da conexão e da chave. Inicie apenas `developer-webhooks` com o [Compose](deploy/developer-webhooks/compose.yaml). O worker usa a rede existente `apito-whatsapp-backend`.
 
+### Atualização do Brain Apito
+
+Aplique as migrações [030](migrations/030_kommo_incremental.sql), [031](migrations/031_crm_insights.sql) e [032](migrations/032_integration_snapshots.sql). A conexão da Kommo e sua importação histórica iniciam a atualização incremental. Configure um token de 32 bytes em hexadecimal em `CRM_KOMMO_SYNC_WORKER_TOKEN` e no arquivo privado `/srv/apito-kommo-sync/worker_token`. Instale o [serviço e o timer](deploy/kommo-sync) na VPS. O timer consulta a cada cinco minutos e mantém o ponto de retomada de cada tipo de registro no banco.
+
+Confira a cobertura em **Integrações → Kommo → Sincronização automática** ou no MCP em `kommo_import.incremental_health`. As views `crm_insights` consultam os registros do CRM no PostgreSQL. Relatórios agregados do Google e prévias do MeEventos são guardados quando consultados pelo CRM.
+
 Requer Node.js 24. Instale as dependências com `npm install`, crie um `.env` privado com base em `.env.example` e defina:
 
 - `CRM_VPS_CONNECTION`: configuração protegida de conexão por SSH com a VPS; prevalece sobre `DATABASE_URL`. Depois do corte validado, `database` aponta para `brain_apito`, `user` usa a identidade `brain_crm` e `searchPath` contém exatamente `crm,brain,public`. Use a conta SSH dedicada ao túnel restrito para o PostgreSQL e mantenha a verificação do fingerprint do servidor.

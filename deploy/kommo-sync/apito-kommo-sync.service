@@ -1,0 +1,15 @@
+[Unit]
+Description=Atualização incremental da Kommo no Brain Apito
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+LoadCredential=worker_token:/srv/apito-kommo-sync/worker_token
+ExecStart=/usr/bin/python3 /srv/apito-kommo-sync/worker.py --rounds 3
+TimeoutStartSec=90s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

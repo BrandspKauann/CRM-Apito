@@ -1,4 +1,6 @@
 import { createSign } from 'node:crypto';
+import { query } from './db.mjs';
+import { reportMetricNumber, saveIntegrationSnapshot } from './integration-snapshots.mjs';
 
 export const googleProviders = ['google-analytics', 'google-search-console', 'google-ads'];
 const scopes = {
@@ -68,6 +70,27 @@ function dateRange(timeZone, delay = 1) {
   return { startDate: before(delay + 6), endDate: before(delay) };
 }
 
+function analyticsPreviewPeriod(report) {
+  const timeZone = report.metadata?.timeZone;
+  if (!timeZone) return null;
+  try {
+    return dateRange(timeZone);
+  } catch {
+    return null;
+  }
+}
+
+function capturePreview(provider, range, metrics, currency) {
+  if (!range) return;
+  return saveIntegrationSnapshot(query, {
+    provider, type: 'preview', period: {start: range.startDate, end: range.endDate},
+    report: {
+      ...Object.fromEntries(Object.entries(metrics).map(([key,value]) => [key,reportMetricNumber(value)])),
+      currency,
+    },
+  });
+}
+
 export async function openGoogleReporting(provider) {
   if (!googleConfigured(provider)) {
     throw Object.assign(Error('Configure a credencial e a propriedade do Google no servidor do CRM.'), { status: 409 });
@@ -99,6 +122,9 @@ export async function googleReport(provider) {
       metrics: ['sessions', 'totalUsers', 'screenPageViews'].map(name => ({name})),
     });
     const values = report.rows?.[0]?.metricValues;
+    await capturePreview(provider, analyticsPreviewPeriod(report), {
+      sessions: values?.[0]?.value, users: values?.[1]?.value, views: values?.[2]?.value,
+    });
     return { period: 'Últimos 7 dias completos', metrics: values ? [
       ['Sessões', values[0].value], ['Usuários', values[1].value], ['Visualizações', values[2].value],
     ] : [] };
@@ -108,6 +134,7 @@ export async function googleReport(provider) {
     const range = dateRange('America/Los_Angeles', 3);
     const report = await post({ ...range, rowLimit: 1, dataState: 'final' });
     const row = report.rows?.[0];
+    await capturePreview(provider, range, {clicks: row?.clicks, impressions: row?.impressions, position: row?.position});
     return { period: range.startDate + ' a ' + range.endDate, metrics: row ? [
       ['Cliques', row.clicks], ['Impressões', row.impressions], ['Posição média', row.position],
     ] : [] };
@@ -120,6 +147,11 @@ export async function googleReport(provider) {
   const report = await post({query: 'SELECT metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions ' +
     "FROM customer WHERE segments.date BETWEEN '" + range.startDate + "' AND '" + range.endDate + "'"});
   const row = report.results?.[0]?.metrics;
+  const costMicros = reportMetricNumber(row?.costMicros);
+  await capturePreview(provider, range, {
+    impressions: row?.impressions, clicks: row?.clicks, conversions: row?.conversions,
+    cost: costMicros === null ? null : costMicros / 1e6,
+  }, customer.currencyCode);
   const cost = value => new Intl.NumberFormat('pt-BR', {style: 'currency', currency: customer.currencyCode}).format(Number(value) / 1e6);
   return { period: range.startDate + ' a ' + range.endDate, metrics: row ? [
     ['Impressões', row.impressions ?? 0], ['Cliques', row.clicks ?? 0],

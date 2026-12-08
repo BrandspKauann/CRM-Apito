@@ -1,4 +1,6 @@
 import { googleConfigured, openGoogleReporting } from './google-integrations.mjs';
+import { query as databaseQuery } from './db.mjs';
+import { saveIntegrationSnapshots } from './integration-snapshots.mjs';
 
 const dayMs = 86400000;
 const analyticsMetrics = [
@@ -223,7 +225,23 @@ async function ads(post, {period, previous, buckets}) {
   };
 }
 
-export async function dashboardMarketing({ period, previous, buckets }) {
+function marketingSnapshots(source) {
+  if (!['ok', 'empty'].includes(source.status)) return [];
+  return [
+    {period: source.period, field: 'value'},
+    {period: source.previousPeriod, field: 'previous'},
+  ].map(({period, field}) => ({
+    provider: source.id, type: 'marketing', period,
+    report: {
+      ...Object.fromEntries(source.metrics.map(metric => [metric.id, metric[field]])),
+      currency: source.currency,
+    },
+  }));
+}
+
+export async function dashboardMarketing({ period, previous, buckets }, {
+  query = databaseQuery, configured = googleConfigured, open = openGoogleReporting,
+} = {}) {
   for (const range of [period, previous, ...buckets]) {
     if (!dateIsValid(range.start) || !dateIsValid(range.end) || range.start > range.end) throw Error('Período de marketing inválido.');
   }
@@ -234,15 +252,16 @@ export async function dashboardMarketing({ period, previous, buckets }) {
   ];
   const sources = await Promise.all(providers.map(async ([id, label, load]) => {
     const source = { id, label };
-    if (!googleConfigured(id)) {
+    if (!configured(id)) {
       return { ...source, status: 'unconfigured', metrics: [], note: 'Configure esta fonte na aba Integrações.' };
     }
     try {
-      return { ...source, ...await load(await openGoogleReporting(id), {period, previous, buckets}) };
+      return { ...source, ...await load(await open(id), {period, previous, buckets}) };
     } catch (error) {
       const note = error.status === 502 ? error.message : 'Não foi possível consultar os dados desta fonte.';
       return { ...source, status: 'error', metrics: [], note };
     }
   }));
+  await saveIntegrationSnapshots(query, sources.flatMap(marketingSnapshots));
   return { sources };
 }
