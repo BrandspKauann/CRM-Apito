@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#25181f">
+  <meta name="description" content="Referência da API do CRM Apito de Mestre. Consulte autenticação, endpoints e webhooks.">
+  <title>Documentação da API · CRM Apito</title>
+  <link rel="icon" href="/favicon.png">
+  <link rel="stylesheet" href="/documentacao-api.css">
+  <script src="/documentacao-api.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="CRM Apito de Mestre">
+        <img src="/favicon.png" width="36" height="36" alt="">
+        <span>CRM <strong>Apito</strong></span>
+      </a>
+      <a class="topbar-link" href="/">Voltar ao CRM <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <div class="docs-shell">
+    <nav class="docs-nav" aria-label="Nesta documentação">
+      <a href="#inicio">Primeiros passos</a>
+      <a href="#autenticacao">Autenticação</a>
+      <a href="#consultas">Consultas e limites</a>
+      <a href="#receber-webhooks">Webhooks de entrada</a>
+      <a href="#enviar-webhooks">Webhooks de saída</a>
+      <a href="#erros">Erros</a>
+      <a href="#endpoints">Referência de endpoints</a>
+    </nav>
+    <main id="conteudo">
+      <section class="hero" id="inicio" aria-labelledby="titulo">
+        <div class="hero-copy">
+          <h1 id="titulo">API do CRM Apito</h1>
+          <p>Integre seus sistemas ao CRM para consultar e atualizar registros ou acompanhar mudanças por webhook.</p>
+          <div class="hero-actions">
+            <a class="button primary" href="#endpoints">Ver endpoints</a>
+            <a class="button secondary" href="/openapi.json" download="crm-apito-openapi.json">Baixar OpenAPI</a>
+          </div>
+        </div>
+        <div class="base">
+          <span>URL base</span>
+          <code>https://crm-apito.vercel.app/api/v1</code>
+        </div>
+      </section>
+
+      <section id="autenticacao" aria-labelledby="titulo-autenticacao">
+        <header class="section-heading">
+          <h2 id="titulo-autenticacao">Autenticação</h2>
+          <p>Em <strong>Integrações → API e webhooks</strong>, um administrador pode gerar uma chave com as permissões necessárias. Guarde a chave no servidor da integração e envie-a no cabeçalho <code>Authorization</code>.</p>
+        </header>
+        <div class="snippet">
+          <div class="snippet-title"><span>cURL</span><button type="button" data-copy="curl-contacts" hidden>Copiar</button></div>
+          <pre><code id="curl-contacts">curl --request GET \
+  --url 'https://crm-apito.vercel.app/api/v1/contacts?limit=25' \
+  --header "Authorization: Bearer $APITO_API_KEY" \
+  --header 'Accept: application/json'</code></pre>
+        </div>
+        <p class="hint">Defina <code>APITO_API_KEY</code> com a chave completa, que começa com <code>apito_</code>. Os escopos distinguem leitura e gravação por recurso, como <code>contacts:read</code> e <code>contacts:write</code>.</p>
+      </section>
+
+      <section id="consultas" aria-labelledby="titulo-consultas">
+        <header class="section-heading">
+          <h2 id="titulo-consultas">Consultas e limites</h2>
+        </header>
+        <dl class="facts">
+          <div><dt>Paginação</dt><dd>As coleções retornam <code>items</code> e <code>next_cursor</code>. Passe o cursor em <code>cursor</code> para buscar a página seguinte. Use <code>limit</code> entre 1 e 100. O padrão é 50.</dd></div>
+          <div><dt>Busca e filtros</dt><dd>Use <code>q</code> quando indicado na rota. As oportunidades aceitam filtros por etapa e funil. As tarefas aceitam filtro por situação.</dd></div>
+          <div><dt>Idempotência</dt><dd>Envie <code>Idempotency-Key</code> ao criar ou atualizar. Repetir método, caminho e os mesmos bytes do corpo com a mesma chave reproduz a resposta por 24 horas e retorna <code>Idempotency-Replayed: true</code>. Alterar a requisição com a mesma chave retorna <code>409</code>.</dd></div>
+          <div><dt>Limites</dt><dd>São 120 requisições por minuto por chave de API e 60 por minuto por receptor. Envie um objeto de até 64 KiB com <code>Content-Type: application/json</code> nas gravações.</dd></div>
+        </dl>
+      </section>
+
+      <section id="receber-webhooks" aria-labelledby="titulo-entrada">
+        <header class="section-heading">
+          <h2 id="titulo-entrada">Webhooks de entrada</h2>
+          <p>Use o endereço do receptor configurado no CRM para executar uma operação autorizada. Envie JSON e um <code>X-Apito-Delivery-Id</code> único por entrega.</p>
+        </header>
+        <p>Autentique com <code>Authorization: Bearer &lt;segredo_do_receptor&gt;</code> ou use a assinatura descrita abaixo. O <code>record_id</code> é obrigatório só nas atualizações. Ao repetir uma entrega, reutilize seu identificador e o mesmo corpo. A resposta fica disponível por 24 horas.</p>
+        <div class="snippet">
+          <div class="snippet-title"><span>cURL</span><button type="button" data-copy="curl-incoming" hidden>Copiar</button></div>
+          <pre><code id="curl-incoming">curl --request POST \
+  --url "https://crm-apito.vercel.app/api/v1/webhooks/incoming/$APITO_RECEIVER_ID" \
+  --header "Authorization: Bearer $APITO_RECEIVER_SECRET" \
+  --header 'Content-Type: application/json' \
+  --header "X-Apito-Delivery-Id: $APITO_DELIVERY_ID" \
+  --data '{"operation":"contacts.create","data":{"name":"Contato de exemplo"}}'</code></pre>
+        </div>
+        <a class="text-link" href="#endpoints">Consulte o contrato de entrada na referência <span aria-hidden="true">↓</span></a>
+      </section>
+
+      <section id="enviar-webhooks" aria-labelledby="titulo-saida">
+        <header class="section-heading">
+          <h2 id="titulo-saida">Webhooks de saída</h2>
+          <p>O CRM envia uma requisição <code>POST</code> a um destino HTTPS na porta 443, com IPv4 público e sem redirecionamentos. Se o destino exigir autenticação, configure a opção <code>Authorization Bearer</code>. Valide a assinatura e responda com código <code>2xx</code> após aceitar o evento.</p>
+        </header>
+        <p>O cabeçalho <code>X-Apito-Event</code> identifica o tipo do evento. O <code>id</code> no corpo identifica o evento entre assinaturas. O <code>X-Apito-Delivery-Id</code> identifica a entrega e se mantém em novas tentativas. Há até cinco tentativas automáticas, com intervalos aproximados de 1, 5, 20 e 60 minutos. Consulte o histórico de até 30 dias e reenvie manualmente entregas com falha pelo CRM.</p>
+        <h3>Como conferir uma assinatura</h3>
+        <ol class="signature-steps">
+          <li>Leia os cabeçalhos <code>X-Apito-Timestamp</code> e <code>X-Apito-Delivery-Id</code>. O timestamp vem em segundos Unix. Use uma janela de cinco minutos.</li>
+          <li>Calcule HMAC-SHA256 com o segredo textual. Use como mensagem os bytes de <code>timestamp.deliveryId.</code> seguidos imediatamente pelo corpo bruto, antes de interpretar o JSON.</li>
+          <li>Converta o resultado em hexadecimal e compare <code>sha256=&lt;hex&gt;</code> ao cabeçalho <code>X-Apito-Signature</code>, em tempo constante. Trate uma entrega repetida com o mesmo identificador de forma idempotente.</li>
+        </ol>
+        <div id="evento-exemplo"></div>
+        <div id="catalogo-eventos"></div>
+      </section>
+
+      <section id="erros" aria-labelledby="titulo-erros">
+        <header class="section-heading">
+          <h2 id="titulo-erros">Erros</h2>
+          <p>O objeto <code>error</code> contém <code>code</code> e <code>message</code>. Use o código HTTP para decidir como lidar com a falha.</p>
+        </header>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">HTTP</th><th scope="col">Significado</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">400</th><td>Parâmetros, corpo ou cabeçalhos inválidos.</td></tr>
+              <tr><th scope="row">401</th><td>Credencial ausente, inválida ou revogada.</td></tr>
+              <tr><th scope="row">403</th><td>Permissão insuficiente para a operação.</td></tr>
+              <tr><th scope="row">404</th><td>Recurso não encontrado.</td></tr>
+              <tr><th scope="row">409</th><td>Conflito na operação ou no identificador de idempotência.</td></tr>
+              <tr><th scope="row">413</th><td>Corpo acima de 64 KiB.</td></tr>
+              <tr><th scope="row">415</th><td>Envie <code>Content-Type: application/json</code>.</td></tr>
+              <tr><th scope="row">422</th><td>Vínculo inexistente ou dados não aceitos.</td></tr>
+              <tr><th scope="row">429</th><td>Limite de requisições atingido. Confira <code>Retry-After</code>.</td></tr>
+              <tr><th scope="row">503</th><td>Serviço temporariamente indisponível.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="endpoints" aria-labelledby="titulo-endpoints">
+        <header class="section-heading">
+          <h2 id="titulo-endpoints">Referência de endpoints</h2>
+          <p>Abra uma rota para ver permissões, parâmetros, formato do corpo e respostas.</p>
+        </header>
+        <p id="reference-status" role="status">Carregando a referência OpenAPI…</p>
+        <div id="reference"></div>
+        <noscript><p>Consulte todos os contratos no <a href="/openapi.json">arquivo OpenAPI</a>.</p></noscript>
+      </section>
+    </main>
+  </div>
+  <footer class="docs-footer">CRM Apito de Mestre · <a href="/openapi.json">OpenAPI</a></footer>
+  <div id="copy-status" class="sr-only" role="status" aria-live="polite"></div>
+</body>
+</html>

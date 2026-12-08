@@ -1391,10 +1391,12 @@ function renderGoogleIntegration(integration, config) {
 
 async function drawIntegrations() {
   const content = $('#content');
+  const developer = document.createElement('div');
   const grid = document.createElement('div');
   grid.className = 'integration-grid';
   grid.innerHTML = '<p class="loading-state">Carregando integrações…</p>';
-  content.replaceChildren(grid);
+  content.replaceChildren(developer,grid);
+  DeveloperIntegrations.mount(developer,{apiFetch});
   try {
     const response = await apiFetch('/api/integrations');
     if (!response.ok) throw Error('Não foi possível carregar as integrações.');

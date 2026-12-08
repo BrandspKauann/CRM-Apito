@@ -16,6 +16,12 @@ O esquema base para instalações novas está em [`schema.sql`](schema.sql). Apl
 
 Aplique a [migração de convites das escalas](migrations/028_staffing_invite_activity.sql) para registrar a preparação e o compartilhamento de links no quadro de escalas.
 
+### API e webhooks
+
+A [referência pública](public/documentacao-api.html) é servida em `/documentacao-api` e usa `/openapi.json`. As credenciais são gerenciadas em **Integrações**.
+
+Aplique a [migração 029](migrations/029_developer_api.sql) antes de publicar. Para webhooks, configure uma chave de 32 bytes em hexadecimal em `CRM_DEVELOPER_WEBHOOK_KEY` e disponibilize o mesmo valor, em arquivo privado, ao serviço de entregas. Crie o login dedicado `crm_developer_webhook` e aplique as [permissões da fila](deploy/developer-webhooks/grants.sql). Defina `CRM_DEVELOPER_WORKER_DB_FILE` e `CRM_DEVELOPER_WEBHOOK_KEY_FILE` com os caminhos privados da conexão e da chave. Inicie apenas `developer-webhooks` com o [Compose](deploy/developer-webhooks/compose.yaml). O worker usa a rede existente `apito-whatsapp-backend`.
+
 Requer Node.js 24. Instale as dependências com `npm install`, crie um `.env` privado com base em `.env.example` e defina:
 
 - `CRM_VPS_CONNECTION`: configuração protegida de conexão por SSH com a VPS; prevalece sobre `DATABASE_URL`. Depois do corte validado, `database` aponta para `brain_apito`, `user` usa a identidade `brain_crm` e `searchPath` contém exatamente `crm,brain,public`. Use a conta SSH dedicada ao túnel restrito para o PostgreSQL e mantenha a verificação do fingerprint do servidor.

@@ -1,0 +1,154 @@
+/* API settings within Integrações. */
+.developer-integrations { margin-block: 24px 0; min-width: 0; }
+.dev-integrations-header,
+.dev-integrations-title,
+.dev-integrations-panel-head,
+.dev-integrations-row,
+.dev-integrations-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.dev-integrations-header,
+.dev-integrations-panel-head { margin-bottom: 16px; }
+.dev-integrations-title { justify-content: flex-start; align-items: center; }
+.dev-integrations-title > div,
+.dev-integrations-row-main { min-width: 0; }
+.dev-integrations-title h2 { font-size: clamp(19px, 2.2vw, 26px); line-height: 1.15; letter-spacing: -.035em; }
+.dev-integrations-title p,
+.dev-integrations-panel-head p,
+.dev-integrations-row p,
+.dev-integrations-hint {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.dev-integrations-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex: none;
+}
+.dev-integrations-icon svg,
+.dev-integrations-control svg { width: 17px; height: 17px; flex: none; }
+.dev-integrations-icon svg { width: 22px; height: 22px; }
+.dev-integrations-body {
+  padding: clamp(14px, 2.4vw, 24px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.dev-integrations-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 18px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.dev-integrations-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 37px;
+  padding: 6px 11px;
+  border-radius: 7px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 650;
+}
+.dev-integrations-nav button:hover,
+.dev-integrations-nav button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.dev-integrations-panel-head h3 { font-size: 17px; letter-spacing: -.02em; }
+.dev-integrations-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  background: white;
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+  text-align: center;
+}
+.dev-integrations-control:hover { background: var(--canvas); }
+.dev-integrations-control.is-primary { background: var(--accent); border-color: var(--accent); color: white; }
+.dev-integrations-control.is-primary:hover { background: var(--accent-hover); }
+.dev-integrations-control.is-danger { color: #9b1c3f; }
+.dev-integrations-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.dev-integrations-list { padding: 0; margin: 0; list-style: none; }
+.dev-integrations-list > li { border-top: 1px solid var(--line); }
+.dev-integrations-row {
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 14px 1px;
+}
+.dev-integrations-row-main { flex: 1 1 220px; }
+.dev-integrations-row strong { overflow-wrap: anywhere; }
+.dev-integrations-row h4 { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; font-size: 14px; }
+.dev-integrations-labels { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.dev-integrations-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f3efee;
+  color: #51474b;
+  font-size: 11px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.dev-integrations-pill.is-positive { background: #e9f3eb; color: #1a6031; }
+.dev-integrations-pill.is-warning { background: #faefdb; color: #6d420e; }
+.dev-integrations-pill.is-error { background: #fcebed; color: #9b1c3f; }
+.dev-integrations-empty {
+  margin-top: 11px;
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.dev-integrations-message { margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
+.dev-integrations-message:empty { display: none; }
+.dev-integrations-message[data-tone="error"] { color: #912638; }
+.dev-integrations-message[data-tone="success"] { color: #1a6031; }
+.dev-integrations-dialog { width: min(600px, calc(100% - 28px)); padding: clamp(16px, 3vw, 25px); }
+.dev-integrations-dialog-head { align-items: center; margin-bottom: 13px; }
+.dev-integrations-dialog-head h3 { font-size: 20px; letter-spacing: -.03em; }
+.dev-integrations-dialog-close { padding: 6px 9px; }
+.dev-integrations-dialog form { display: grid; gap: 13px; padding: 0; }
+.dev-integrations-dialog fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+.dev-integrations-form-fields { display: grid; gap: 13px; }
+.dev-integrations-dialog legend { padding: 0; font-size: 13px; font-weight: 650; }
+.dev-integrations-options { display: grid; gap: 5px; margin-block: 7px 0; }
+.dev-integrations-dialog .dev-integrations-option { display: flex; align-items: flex-start; gap: 8px; font-weight: 500; overflow-wrap: anywhere; }
+.dev-integrations-option input { width: 16px; height: 16px; min-height: 16px; flex: none; margin: 2px 0 0; accent-color: var(--accent); }
+.dev-integrations-dialog .dev-integrations-actions { margin-top: 12px; }
+.dev-integrations-dialog .dev-integrations-secret { min-height: 64px; margin-top: 12px; font: 13px/1.45 Consolas, monospace; }
+.dev-integrations-deliveries { max-height: 45dvh; overflow: auto; }
+.dev-integrations-deliveries .dev-integrations-row { gap: 8px; }
+.dev-integrations-deliveries .dev-integrations-row-main { flex-basis: 140px; }
+.dev-integrations-address { font-family: Consolas, monospace; overflow-wrap: anywhere; }
+@media (max-width: 595px) {
+  .dev-integrations-header { flex-direction: column; gap: 9px; }
+  .dev-integrations-row { gap: 8px; }
+  .dev-integrations-row > .dev-integrations-actions { justify-content: flex-start; }
+}
+@media (max-width: 410px) {
+  .dev-integrations-panel-head { flex-direction: column; gap: 8px; }
+  .dev-integrations-nav { gap: 2px; }
+  .dev-integrations-nav button { padding-inline: 6px; font-size: 12px; }
+}

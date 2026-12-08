@@ -1,0 +1,28 @@
+services:
+  developer-webhooks:
+    build:
+      context: ../..
+      dockerfile: deploy/developer-webhooks/Dockerfile
+    secrets:
+      - database_url
+      - webhook_signing_key
+    networks:
+      - backend
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    stop_grace_period: 35s
+
+secrets:
+  database_url:
+    file: ${CRM_DEVELOPER_WORKER_DB_FILE:?Informe o arquivo privado da conexão}
+  webhook_signing_key:
+    file: ${CRM_DEVELOPER_WEBHOOK_KEY_FILE:?Informe o arquivo privado da chave de assinatura}
+
+networks:
+  backend:
+    name: apito-whatsapp-backend
+    external: true

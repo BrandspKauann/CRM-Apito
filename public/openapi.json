@@ -1,0 +1,3579 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "API do CRM Apito",
+    "version": "1.0.0",
+    "description": "Consulte e grave dados conforme as permissões da chave e integre eventos por webhook."
+  },
+  "servers": [
+    {
+      "url": "https://crm-apito.vercel.app",
+      "description": "CRM Apito em produção"
+    }
+  ],
+  "security": [
+    {
+      "ApitoApiKey": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Contatos"
+    },
+    {
+      "name": "Empresas"
+    },
+    {
+      "name": "Oportunidades"
+    },
+    {
+      "name": "Tarefas"
+    },
+    {
+      "name": "Leads da triagem"
+    },
+    {
+      "name": "Funis e etapas"
+    },
+    {
+      "name": "Webhooks de entrada"
+    }
+  ],
+  "x-apito-events": [
+    "contact.created",
+    "contact.updated",
+    "contact.deleted",
+    "company.created",
+    "company.updated",
+    "company.deleted",
+    "opportunity.created",
+    "opportunity.updated",
+    "opportunity.deleted",
+    "task.created",
+    "task.updated",
+    "task.deleted",
+    "lead.created",
+    "lead.updated",
+    "lead.deleted",
+    "event.created",
+    "event.updated",
+    "event.deleted",
+    "opportunity.stage_changed",
+    "task.completed",
+    "inventory.movement_created",
+    "inventory.movement_updated",
+    "staffing.assignment_created",
+    "staffing.assignment_updated"
+  ],
+  "paths": {
+    "/api/v1/contacts": {
+      "get": {
+        "tags": [
+          "Contatos"
+        ],
+        "summary": "Listar contatos",
+        "operationId": "listContact",
+        "x-apito-scope": "contacts:read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "name": "company_id",
+            "in": "query",
+            "description": "Filtra pela empresa.",
+            "schema": {
+              "type": "integer",
+              "description": "Filtra pela empresa.",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Página de resultados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": 81,
+                      "name": "Contato de exemplo",
+                      "email": "contato@example.com",
+                      "phone": "",
+                      "company_id": 10
+                    }
+                  ],
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Contatos"
+        ],
+        "summary": "Criar contato",
+        "operationId": "createContact",
+        "x-apito-scope": "contacts:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactCreate"
+              },
+              "example": {
+                "name": "Contato de exemplo",
+                "email": "contato@example.com",
+                "company_id": 10
+              }
+            }
+          },
+          "description": "Envie um objeto JSON de até 64 KiB."
+        },
+        "responses": {
+          "201": {
+            "description": "Registro criado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contact"
+                },
+                "example": {
+                  "id": 81,
+                  "name": "Contato de exemplo",
+                  "email": "contato@example.com",
+                  "phone": "",
+                  "company_id": 10
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "Presente com o valor true quando a resposta foi reutilizada.",
+                "schema": {
+                  "type": "string",
+                  "const": "true"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/contacts/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Id"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Contatos"
+        ],
+        "summary": "Consultar contato",
+        "operationId": "readContact",
+        "x-apito-scope": "contacts:read",
+        "responses": {
+          "200": {
+            "description": "Registro consultado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contact"
+                },
+                "example": {
+                  "id": 81,
+                  "name": "Contato de exemplo",
+                  "email": "contato@example.com",
+                  "phone": "",
+                  "company_id": 10
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Contatos"
+        ],
+        "summary": "Atualizar contato",
+        "operationId": "updateContact",
+        "x-apito-scope": "contacts:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactUpdate"
+              },
+              "example": {
+                "phone": "+55 11 0000-0000"
+              }
+            }
+          },
+          "description": "Envie um objeto JSON de até 64 KiB."
+        },
+        "responses": {
+          "200": {
+            "description": "Registro atualizado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contact"
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "Presente com o valor true quando a resposta foi reutilizada.",
+                "schema": {
+                  "type": "string",
+                  "const": "true"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/companies": {
+      "get": {
+        "tags": [
+          "Empresas"
+        ],
+        "summary": "Listar empresas",
+        "operationId": "listCompany",
+        "x-apito-scope": "companies:read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Página de resultados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": 10,
+                      "name": "Empresa de exemplo",
+                      "city": "São Paulo"
+                    }
+                  ],
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Empresas"
+        ],
+        "summary": "Criar empresa",
+        "operationId": "createCompany",
+        "x-apito-scope": "companies:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanyCreate"
+              },
+              "example": {
+                "name": "Empresa de exemplo",
+                "city": "São Paulo"
+              }
+            }
+          },
+          "description": "Envie um objeto JSON de até 64 KiB."
+        },
+        "responses": {
+          "201": {
+            "description": "Registro criado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Company"
+                },
+                "example": {
+                  "id": 10,
+                  "name": "Empresa de exemplo",
+                  "city": "São Paulo"
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "Presente com o valor true quando a resposta foi reutilizada.",
+                "schema": {
+                  "type": "string",
+                  "const": "true"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/companies/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Id"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Empresas"
+        ],
+        "summary": "Consultar empresa",
+        "operationId": "readCompany",
+        "x-apito-scope": "companies:read",
+        "responses": {
+          "200": {
+            "description": "Registro consultado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Company"
+                },
+                "example": {
+                  "id": 10,
+                  "name": "Empresa de exemplo",
+                  "city": "São Paulo"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Empresas"
+        ],
+        "summary": "Atualizar empresa",
+        "operationId": "updateCompany",
+        "x-apito-scope": "companies:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanyUpdate"
+              },
+              "example": {
+                "city": "Campinas"
+              }
+            }
+          },
+          "description": "Envie um objeto JSON de até 64 KiB."
+        },
+        "responses": {
+          "200": {
+            "description": "Registro atualizado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Company"
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "Presente com o valor true quando a resposta foi reutilizada.",
+                "schema": {
+                  "type": "string",
+                  "const": "true"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/opportunities": {
+      "get": {
+        "tags": [
+          "Oportunidades"
+        ],
+        "summary": "Listar oportunidades",
+        "operationId": "listOpportunity",
+        "x-apito-scope": "opportunities:read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "description": "Chave de uma etapa do funil (campo key).",
+            "schema": {
+              "type": "string",
+              "description": "Chave de uma etapa do funil (campo key).",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "pipeline_id",
+            "in": "query",
+            "description": "Filtra pelo funil.",
+            "schema": {
+              "type": "integer",
+              "description": "Filtra pelo funil.",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "contact_id",
+            "in": "query",
+            "description": "Filtra pelo contato.",
+            "schema": {
+              "type": "integer",
+              "description": "Filtra pelo contato.",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "company_id",
+            "in": "query",
+            "description": "Filtra pela empresa.",
+            "schema": {
+              "type": "integer",
+              "description": "Filtra pela empresa.",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Página de resultados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpportunityPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": 42,
+                      "name": "Evento de exemplo",
+                      "contact_id": 81,
+                      "company_id": null,
+                      "amount": 1500,
+                      "stage": "Prospecção",
+                      "pipeline_id": 1,
+                      "notes": "",
+                      "next_action": "",
+                      "follow_up_on": null,
+                      "lead_origin_override": null
+                    }
+                  ],
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Oportunidades"
+        ],
+        "summary": "Criar oportunidade",
+        "operationId": "createOpportunity",
+        "x-apito-scope": "opportunities:write",
+        "description": "Ao salvar uma oportunidade, mantenha pelo menos um contato ou uma empresa vinculada.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpportunityCreate"
+              },
+              "example": {
+                "name": "Evento de exemplo",
+                "contact_id": 81,
+                "amount": 1500
+              }
+            }
+          },
+          "description": "Envie um objeto JSON de até 64 KiB."
+        },
+        "responses": {
+          "201": {
+            "description": "Registro criado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Opportunity"
+                },
+                "example": {
+                  "id": 42,
+                  "name": "Evento de exemplo",
+                  "contact_id": 81,
+                  "company_id": null,
+                  "amount": 1500,
+                  "stage": "Prospecção",
+                  "pipeline_id": 1,
+                  "notes": "",
+                  "next_action": "",
+                  "follow_up_on": null,
+                  "lead_origin_override": null
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "Presente com o valor true quando a resposta foi reutilizada.",
+                "schema": {
+                  "type": "string",
+                  "const": "true"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/opportunities/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Id"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Oportunidades"
+        ],
+        "summary": "Consultar oportunidade",
+        "operationId": "readOpportunity",
+        "x-apito-scope": "opportunities:read",
+        "responses": {
+          "200": {
+            "description": "Registro consultado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Opportunity"
+                },
+                "example": {
+                  "id": 42,
+                  "name": "Evento de exemplo",
+                  "contact_id": 81,
+                  "company_id": null,
+                  "amount": 1500,
+                  "stage": "Prospecção",
+                  "pipeline_id": 1,
+                  "notes": "",
+                  "next_action": "",
+                  "follow_up_on": null,
+                  "lead_origin_override": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Oportunidades"
+        ],
+        "summary": "Atualizar oportunidade",
+        "operationId": "updateOpportunity",
+        "x-apito-scope": "opportunities:write",
+        "description": "Ao salvar uma oportunidade, mantenha pelo menos um contato ou uma empresa vinculada.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpportunityUpdate"
+              },
+              "example": {
+                "next_action": "Confirmar a proposta."
+              }
+            }
+          },
+          "description": "Envie um objeto JSON de até 64 KiB."
+        },
+        "responses": {
+          "200": {
+            "description": "Registro atualizado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Opportunity"
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "Presente com o valor true quando a resposta foi reutilizada.",
+                "schema": {
+                  "type": "string",
+                  "const": "true"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/tasks": {
+      "get": {
+        "tags": [
+          "Tarefas"
+        ],
+        "summary": "Listar tarefas",
+        "operationId": "listTask",
+        "x-apito-scope": "tasks:read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Situação da tarefa.",
+            "schema": {
+              "type": "string",
+              "description": "Situação da tarefa.",
+              "enum": [
+                "pending",
+                "completed",
+                "not_done"
+              ]
+            }
+          },
+          {
+            "name": "opportunity_id",
+            "in": "query",
+            "description": "Filtra pela oportunidade.",
+            "schema": {
+              "type": "integer",
+              "description": "Filtra pela oportunidade.",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "contact_id",
+            "in": "query",
+            "description": "Filtra pelo contato.",
+            "schema": {
+              "type": "integer",
+              "description": "Filtra pelo contato.",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "company_id",
+            "in": "query",
+            "description": "Filtra pela empresa.",
+            "schema": {
+              "type": "integer",
+              "description": "Filtra pela empresa.",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Página de resultados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": 71,
+                      "title": "Confirmar a proposta",
+                      "kind": "task",
+                      "responsible": "Equipe comercial",
+                      "due_on": "2026-12-10",
+                      "notes": "",
+                      "opportunity_id": 42,
+                      "contact_id": null,
+                      "company_id": null,
+                      "completed_at": null,
+                      "created_at": "2026-12-08T13:00:00Z",
+                      "created_by": "integracao@example.com",
+                      "assignee_username": null,
+                      "reminder_time": null,
+                      "remind_at": null,
+                      "not_done_reason": null,
+                      "status": "pending"
+                    }
+                  ],
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Tarefas"
+        ],
+        "summary": "Criar tarefa",
+        "operationId": "createTask",
+        "x-apito-scope": "tasks:write",
+        "description": "Informe responsible ou assignee_username para identificar o responsável.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskCreate"
+              },
+              "example": {
+                "title": "Confirmar a proposta",
+                "responsible": "Equipe comercial",
+                "due_on": "2026-12-10",
+                "opportunity_id": 42
+              }
+            }
+          },
+          "description": "Envie um objeto JSON de até 64 KiB."
+        },
+        "responses": {
+          "201": {
+            "description": "Registro criado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                },
+                "example": {
+                  "id": 71,
+                  "title": "Confirmar a proposta",
+                  "kind": "task",
+                  "responsible": "Equipe comercial",
+                  "due_on": "2026-12-10",
+                  "notes": "",
+                  "opportunity_id": 42,
+                  "contact_id": null,
+                  "company_id": null,
+                  "completed_at": null,
+                  "created_at": "2026-12-08T13:00:00Z",
+                  "created_by": "integracao@example.com",
+                  "assignee_username": null,
+                  "reminder_time": null,
+                  "remind_at": null,
+                  "not_done_reason": null,
+                  "status": "pending"
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "Presente com o valor true quando a resposta foi reutilizada.",
+                "schema": {
+                  "type": "string",
+                  "const": "true"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Id"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Tarefas"
+        ],
+        "summary": "Consultar tarefa",
+        "operationId": "readTask",
+        "x-apito-scope": "tasks:read",
+        "responses": {
+          "200": {
+            "description": "Registro consultado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                },
+                "example": {
+                  "id": 71,
+                  "title": "Confirmar a proposta",
+                  "kind": "task",
+                  "responsible": "Equipe comercial",
+                  "due_on": "2026-12-10",
+                  "notes": "",
+                  "opportunity_id": 42,
+                  "contact_id": null,
+                  "company_id": null,
+                  "completed_at": null,
+                  "created_at": "2026-12-08T13:00:00Z",
+                  "created_by": "integracao@example.com",
+                  "assignee_username": null,
+                  "reminder_time": null,
+                  "remind_at": null,
+                  "not_done_reason": null,
+                  "status": "pending"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Tarefas"
+        ],
+        "summary": "Atualizar tarefa",
+        "operationId": "updateTask",
+        "x-apito-scope": "tasks:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskUpdate"
+              },
+              "example": {
+                "status": "completed"
+              }
+            }
+          },
+          "description": "Envie um objeto JSON de até 64 KiB."
+        },
+        "responses": {
+          "200": {
+            "description": "Registro atualizado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "Presente com o valor true quando a resposta foi reutilizada.",
+                "schema": {
+                  "type": "string",
+                  "const": "true"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/leads": {
+      "get": {
+        "tags": [
+          "Leads da triagem"
+        ],
+        "summary": "Listar leads",
+        "operationId": "listLead",
+        "x-apito-scope": "leads:read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Situação da entrada.",
+            "schema": {
+              "type": "string",
+              "description": "Situação da entrada.",
+              "enum": [
+                "new",
+                "converted",
+                "archived"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Página de resultados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeadPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": 65,
+                      "title": "Consulta sobre evento",
+                      "source": "manual",
+                      "contact_name": "Contato de exemplo",
+                      "email": "contato@example.com",
+                      "phone": "",
+                      "notes": "",
+                      "status": "new",
+                      "opportunity_id": null,
+                      "created_at": "2026-12-08T13:00:00Z",
+                      "created_by": "integracao@example.com"
+                    }
+                  ],
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Leads da triagem"
+        ],
+        "summary": "Criar lead",
+        "operationId": "createLead",
+        "x-apito-scope": "leads:write",
+        "description": "O lead criado entra na triagem, com origem manual. O registro não é convertido automaticamente em oportunidade.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeadCreate"
+              },
+              "example": {
+                "title": "Consulta sobre evento",
+                "contact_name": "Contato de exemplo",
+                "email": "contato@example.com"
+              }
+            }
+          },
+          "description": "Envie um objeto JSON de até 64 KiB."
+        },
+        "responses": {
+          "201": {
+            "description": "Registro criado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lead"
+                },
+                "example": {
+                  "id": 65,
+                  "title": "Consulta sobre evento",
+                  "source": "manual",
+                  "contact_name": "Contato de exemplo",
+                  "email": "contato@example.com",
+                  "phone": "",
+                  "notes": "",
+                  "status": "new",
+                  "opportunity_id": null,
+                  "created_at": "2026-12-08T13:00:00Z",
+                  "created_by": "integracao@example.com"
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "Presente com o valor true quando a resposta foi reutilizada.",
+                "schema": {
+                  "type": "string",
+                  "const": "true"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/leads/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Id"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Leads da triagem"
+        ],
+        "summary": "Consultar lead",
+        "operationId": "readLead",
+        "x-apito-scope": "leads:read",
+        "responses": {
+          "200": {
+            "description": "Registro consultado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lead"
+                },
+                "example": {
+                  "id": 65,
+                  "title": "Consulta sobre evento",
+                  "source": "manual",
+                  "contact_name": "Contato de exemplo",
+                  "email": "contato@example.com",
+                  "phone": "",
+                  "notes": "",
+                  "status": "new",
+                  "opportunity_id": null,
+                  "created_at": "2026-12-08T13:00:00Z",
+                  "created_by": "integracao@example.com"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/pipelines": {
+      "get": {
+        "tags": [
+          "Funis e etapas"
+        ],
+        "summary": "Listar funis",
+        "operationId": "listPipeline",
+        "x-apito-scope": "pipelines:read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Página de resultados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelinePage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": 1,
+                      "name": "Funil principal",
+                      "is_main": true,
+                      "stages": [
+                        {
+                          "key": "Prospecção",
+                          "label": "Entrada"
+                        }
+                      ]
+                    }
+                  ],
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/pipelines/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Id"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Funis e etapas"
+        ],
+        "summary": "Consultar funil",
+        "operationId": "readPipeline",
+        "x-apito-scope": "pipelines:read",
+        "responses": {
+          "200": {
+            "description": "Registro consultado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pipeline"
+                },
+                "example": {
+                  "id": 1,
+                  "name": "Funil principal",
+                  "is_main": true,
+                  "stages": [
+                    {
+                      "key": "Prospecção",
+                      "label": "Entrada"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/stages": {
+      "get": {
+        "tags": [
+          "Funis e etapas"
+        ],
+        "summary": "Listar etapas do funil",
+        "operationId": "listStages",
+        "x-apito-scope": "pipelines:read",
+        "parameters": [
+          {
+            "name": "pipeline_id",
+            "in": "query",
+            "description": "Identificador do funil. Ao omitir, usa o principal.",
+            "schema": {
+              "type": "integer",
+              "description": "Identificador do funil. Ao omitir, usa o principal.",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Etapas disponíveis.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagePage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "key": "Prospecção",
+                      "label": "Entrada",
+                      "pipeline_id": 1
+                    }
+                  ],
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/incoming/{receiverId}": {
+      "post": {
+        "tags": [
+          "Webhooks de entrada"
+        ],
+        "summary": "Receber um evento externo",
+        "operationId": "receiveWebhook",
+        "description": "O receptor deve permitir a operação. Envie o mesmo identificador e o mesmo corpo para repetir uma entrega.",
+        "security": [
+          {
+            "ReceiverSecret": []
+          },
+          {
+            "ReceiverHmac": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "receiverId",
+            "in": "path",
+            "required": true,
+            "description": "Identificador do receptor cadastrado no CRM.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/DeliveryId"
+          },
+          {
+            "$ref": "#/components/parameters/Timestamp"
+          },
+          {
+            "$ref": "#/components/parameters/Signature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncomingWebhook"
+              },
+              "example": {
+                "operation": "contacts.create",
+                "data": {
+                  "name": "Contato de exemplo"
+                }
+              }
+            }
+          },
+          "description": "Envie um objeto JSON de até 64 KiB."
+        },
+        "responses": {
+          "200": {
+            "description": "Registro atualizado pelo webhook.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Contact"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Company"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Opportunity"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Task"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Lead"
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "Presente com o valor true quando a resposta foi reutilizada.",
+                "schema": {
+                  "type": "string",
+                  "const": "true"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Registro criado pelo webhook.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Contact"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Company"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Opportunity"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Task"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Lead"
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "Presente com o valor true quando a resposta foi reutilizada.",
+                "schema": {
+                  "type": "string",
+                  "const": "true"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    }
+  },
+  "webhooks": {
+    "crmEvent": {
+      "post": {
+        "summary": "Evento enviado pelo CRM",
+        "operationId": "receiveCrmEvent",
+        "description": "Use destino HTTPS com IPv4 público na porta 443. O CRM não segue redirecionamentos. Verifique a assinatura e responda com um código 2xx ao aceitar. O CRM tenta entregar até cinco vezes. Um token opcional do destino pode ser enviado com Authorization Bearer.",
+        "security": [
+          {
+            "ReceiverHmac": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/DeliveryId"
+          },
+          {
+            "name": "X-Apito-Timestamp",
+            "in": "header",
+            "description": "Obrigatório com HMAC. Segundos Unix com tolerância de cinco minutos.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            },
+            "required": true
+          },
+          {
+            "name": "X-Apito-Signature",
+            "in": "header",
+            "description": "Obrigatório com HMAC. Assinatura HMAC-SHA256 do timestamp, do identificador de entrega e do corpo bruto.",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256=[a-fA-F0-9]{64}$"
+            },
+            "required": true
+          },
+          {
+            "name": "X-Apito-Event",
+            "in": "header",
+            "required": true,
+            "description": "Tipo do evento.",
+            "schema": {
+              "type": "string",
+              "description": "Tipo do evento.",
+              "enum": [
+                "contact.created",
+                "contact.updated",
+                "contact.deleted",
+                "company.created",
+                "company.updated",
+                "company.deleted",
+                "opportunity.created",
+                "opportunity.updated",
+                "opportunity.deleted",
+                "task.created",
+                "task.updated",
+                "task.deleted",
+                "lead.created",
+                "lead.updated",
+                "lead.deleted",
+                "event.created",
+                "event.updated",
+                "event.deleted",
+                "opportunity.stage_changed",
+                "task.completed",
+                "inventory.movement_created",
+                "inventory.movement_updated",
+                "staffing.assignment_created",
+                "staffing.assignment_updated"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutgoingWebhook"
+              },
+              "example": {
+                "id": "c428ed13-e838-4d1d-ae45-2cbf8c99ab15",
+                "event": "opportunity.stage_changed",
+                "resource": "opportunities",
+                "resource_id": 42,
+                "occurred_at": "2026-12-08T13:00:00Z",
+                "data": {
+                  "previous_stage": "Prospecção",
+                  "stage": "Em contato"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "Evento aceito pelo destino."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApitoApiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Chave do CRM que começa com apito_."
+      },
+      "ReceiverSecret": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Segredo do receptor deste webhook."
+      },
+      "ReceiverHmac": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Apito-Signature",
+        "description": "Valide com os cabeçalhos de timestamp e de identificação da entrega e o corpo original. Consulte a documentação de webhooks."
+      }
+    },
+    "parameters": {
+      "Id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Identificador inteiro do registro.",
+        "schema": {
+          "type": "integer",
+          "description": "Identificador do registro.",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Número máximo de registros na página.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 50
+        }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "description": "Valor de next_cursor recebido na página anterior.",
+        "schema": {
+          "type": "integer",
+          "description": "Identificador da paginação.",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "Search": {
+        "name": "q",
+        "in": "query",
+        "description": "Busca textual no cadastro, sem distinção entre maiúsculas e minúsculas.",
+        "schema": {
+          "type": "string",
+          "description": "Consulta.",
+          "maxLength": 150
+        }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "description": "Uma chave única por gravação. Repetições da mesma requisição reaproveitam a resposta por 24 horas.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:@/-]{1,128}$"
+        }
+      },
+      "DeliveryId": {
+        "name": "X-Apito-Delivery-Id",
+        "in": "header",
+        "required": true,
+        "description": "Identificador estável desta entrega.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:@/-]{1,128}$"
+        }
+      },
+      "Timestamp": {
+        "name": "X-Apito-Timestamp",
+        "in": "header",
+        "description": "Obrigatório com HMAC. Segundos Unix com tolerância de cinco minutos.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9]{10}$"
+        }
+      },
+      "Signature": {
+        "name": "X-Apito-Signature",
+        "in": "header",
+        "description": "Obrigatório com HMAC. Assinatura HMAC-SHA256 do timestamp, do identificador de entrega e do corpo bruto.",
+        "schema": {
+          "type": "string",
+          "pattern": "^sha256=[a-fA-F0-9]{64}$"
+        }
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "Parâmetros, corpo ou cabeçalhos inválidos.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "Credencial ausente, inválida ou revogada.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "Permissão insuficiente para a operação.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "Registro ou receptor não encontrado.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "Conflito no registro ou na idempotência.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error422": {
+        "description": "Um vínculo informado não existe ou a validação falhou.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error429": {
+        "description": "Limite de requisições atingido.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "Retry-After": {
+            "description": "Segundos recomendados para aguardar.",
+            "schema": {
+              "type": "integer",
+              "example": 60
+            }
+          }
+        }
+      },
+      "Error503": {
+        "description": "Serviço temporariamente indisponível.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error413": {
+        "description": "Corpo acima do limite de 64 KiB.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error415": {
+        "description": "Envie Content-Type application/json.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error500": {
+        "description": "A operação não pôde ser concluída.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Código estável do erro."
+              },
+              "message": {
+                "type": "string",
+                "description": "Mensagem do erro."
+              },
+              "details": {
+                "type": "object",
+                "description": "Dados adicionais do erro quando disponíveis."
+              }
+            }
+          }
+        }
+      },
+      "PipelineStage": {
+        "type": "object",
+        "required": [
+          "key",
+          "label"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Chave da etapa.",
+            "maxLength": 100
+          },
+          "label": {
+            "type": "string",
+            "description": "Nome mostrado no CRM.",
+            "maxLength": 100
+          }
+        }
+      },
+      "Stage": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "pipeline_id"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Chave da etapa.",
+            "maxLength": 100
+          },
+          "label": {
+            "type": "string",
+            "description": "Nome mostrado no CRM.",
+            "maxLength": 100
+          },
+          "pipeline_id": {
+            "type": "integer",
+            "description": "Identificador do funil.",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "IncomingWebhook": {
+        "type": "object",
+        "required": [
+          "operation",
+          "data"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string",
+            "description": "Operação autorizada para este receptor.",
+            "enum": [
+              "contacts.create",
+              "contacts.update",
+              "companies.create",
+              "companies.update",
+              "opportunities.create",
+              "opportunities.update",
+              "tasks.create",
+              "tasks.update",
+              "leads.create"
+            ]
+          },
+          "record_id": {
+            "type": "integer",
+            "description": "Identificador obrigatório nas operações de atualização.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "data": {
+            "type": "object",
+            "description": "Campos da operação. Use o mesmo formato da requisição direta do recurso."
+          }
+        },
+        "if": {
+          "properties": {
+            "operation": {
+              "pattern": "\\.update$"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "record_id"
+          ]
+        },
+        "additionalProperties": false,
+        "else": {
+          "not": {
+            "required": [
+              "record_id"
+            ]
+          }
+        }
+      },
+      "OutgoingWebhook": {
+        "type": "object",
+        "required": [
+          "id",
+          "event",
+          "resource",
+          "resource_id",
+          "occurred_at",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identificador do evento, compartilhado entre as assinaturas deste evento."
+          },
+          "event": {
+            "type": "string",
+            "description": "Tipo do evento.",
+            "enum": [
+              "contact.created",
+              "contact.updated",
+              "contact.deleted",
+              "company.created",
+              "company.updated",
+              "company.deleted",
+              "opportunity.created",
+              "opportunity.updated",
+              "opportunity.deleted",
+              "task.created",
+              "task.updated",
+              "task.deleted",
+              "lead.created",
+              "lead.updated",
+              "lead.deleted",
+              "event.created",
+              "event.updated",
+              "event.deleted",
+              "opportunity.stage_changed",
+              "task.completed",
+              "inventory.movement_created",
+              "inventory.movement_updated",
+              "staffing.assignment_created",
+              "staffing.assignment_updated"
+            ]
+          },
+          "resource": {
+            "type": "string",
+            "description": "Coleção do recurso.",
+            "enum": [
+              "contacts",
+              "companies",
+              "opportunities",
+              "tasks",
+              "leads",
+              "events",
+              "inventory_movements",
+              "staffing_assignments"
+            ]
+          },
+          "resource_id": {
+            "type": "integer",
+            "description": "Identificador do recurso no CRM.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "occurred_at": {
+            "type": "string",
+            "description": "Data e hora do evento.",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "description": "Metadados do evento. Mudanças de etapa incluem previous_stage e stage. Leads, eventos e integrantes podem incluir status. Movimentações incluem inventory_id.",
+            "properties": {
+              "previous_stage": {
+                "type": "string",
+                "description": "Chave de uma etapa do funil (campo key).",
+                "maxLength": 100
+              },
+              "stage": {
+                "type": "string",
+                "description": "Chave de uma etapa do funil (campo key).",
+                "maxLength": 100
+              },
+              "status": {
+                "type": "string",
+                "description": "Situação do recurso."
+              },
+              "inventory_id": {
+                "type": "integer",
+                "description": "Identificador do item de estoque.",
+                "minimum": 1,
+                "maximum": 2147483647
+              }
+            }
+          }
+        }
+      },
+      "Contact": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Identificador do registro.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "name": {
+            "type": "string",
+            "description": "Nome do registro.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "email": {
+            "type": "string",
+            "description": "Endereço de e-mail. Envie uma string vazia para limpar.",
+            "maxLength": 254
+          },
+          "phone": {
+            "type": "string",
+            "description": "Telefone. Envie uma string vazia para limpar.",
+            "maxLength": 100
+          },
+          "company_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da empresa vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "ContactPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Contact"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Cursor da próxima página. Nulo na última página.",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "ContactCreate": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Nome do registro.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "email": {
+            "type": "string",
+            "description": "Endereço de e-mail. Envie uma string vazia para limpar.",
+            "maxLength": 254
+          },
+          "phone": {
+            "type": "string",
+            "description": "Telefone. Envie uma string vazia para limpar.",
+            "maxLength": 100
+          },
+          "company_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da empresa vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "additionalProperties": false
+      },
+      "ContactUpdate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Nome do registro.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "email": {
+            "type": "string",
+            "description": "Endereço de e-mail. Envie uma string vazia para limpar.",
+            "maxLength": 254
+          },
+          "phone": {
+            "type": "string",
+            "description": "Telefone. Envie uma string vazia para limpar.",
+            "maxLength": 100
+          },
+          "company_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da empresa vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "additionalProperties": false,
+        "minProperties": 1
+      },
+      "Company": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Identificador do registro.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "name": {
+            "type": "string",
+            "description": "Nome do registro.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "city": {
+            "type": "string",
+            "description": "Cidade da empresa.",
+            "maxLength": 150
+          }
+        }
+      },
+      "CompanyPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Company"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Cursor da próxima página. Nulo na última página.",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "CompanyCreate": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Nome do registro.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "city": {
+            "type": "string",
+            "description": "Cidade da empresa.",
+            "maxLength": 150
+          }
+        },
+        "additionalProperties": false
+      },
+      "CompanyUpdate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Nome do registro.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "city": {
+            "type": "string",
+            "description": "Cidade da empresa.",
+            "maxLength": 150
+          }
+        },
+        "additionalProperties": false,
+        "minProperties": 1
+      },
+      "Opportunity": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Identificador do registro.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "name": {
+            "type": "string",
+            "description": "Nome do registro.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "contact_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador do contato vinculado.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "company_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da empresa vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Valor em reais."
+          },
+          "stage": {
+            "type": "string",
+            "description": "Chave de uma etapa do funil (campo key).",
+            "maxLength": 100
+          },
+          "pipeline_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador do funil. O valor nulo usa o funil principal.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "notes": {
+            "type": "string",
+            "description": "Observações do registro.",
+            "maxLength": 8000
+          },
+          "next_action": {
+            "type": "string",
+            "description": "Próxima ação comercial.",
+            "maxLength": 200
+          },
+          "follow_up_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Data de acompanhamento em AAAA-MM-DD.",
+            "format": "date"
+          },
+          "lead_origin_override": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Origem informada manualmente. Envie nulo para limpar.",
+            "maxLength": 100
+          }
+        }
+      },
+      "OpportunityPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Opportunity"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Cursor da próxima página. Nulo na última página.",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "OpportunityCreate": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Nome do registro.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "contact_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador do contato vinculado.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "company_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da empresa vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "amount": {
+            "description": "Valor em reais, não negativo. Pode ser numérico ou decimal em texto com ponto.",
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "pattern": "^\\d+(?:\\.\\d+)?$"
+              }
+            ]
+          },
+          "stage": {
+            "type": "string",
+            "description": "Chave de uma etapa do funil (campo key).",
+            "maxLength": 100
+          },
+          "pipeline_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador do funil. O valor nulo usa o funil principal.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "notes": {
+            "type": "string",
+            "description": "Observações do registro.",
+            "maxLength": 8000
+          },
+          "next_action": {
+            "type": "string",
+            "description": "Próxima ação comercial.",
+            "maxLength": 200
+          },
+          "follow_up_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Data de acompanhamento em AAAA-MM-DD.",
+            "format": "date"
+          },
+          "lead_origin_override": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Origem informada manualmente. Envie nulo para limpar.",
+            "maxLength": 100
+          }
+        },
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "contact_id": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "contact_id"
+            ]
+          },
+          {
+            "properties": {
+              "company_id": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "company_id"
+            ]
+          }
+        ]
+      },
+      "OpportunityUpdate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Nome do registro.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "contact_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador do contato vinculado.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "company_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da empresa vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "amount": {
+            "description": "Valor em reais, não negativo. Pode ser numérico ou decimal em texto com ponto.",
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "pattern": "^\\d+(?:\\.\\d+)?$"
+              }
+            ]
+          },
+          "stage": {
+            "type": "string",
+            "description": "Chave de uma etapa do funil (campo key).",
+            "maxLength": 100
+          },
+          "pipeline_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador do funil. O valor nulo usa o funil principal.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "notes": {
+            "type": "string",
+            "description": "Observações do registro.",
+            "maxLength": 8000
+          },
+          "next_action": {
+            "type": "string",
+            "description": "Próxima ação comercial.",
+            "maxLength": 200
+          },
+          "follow_up_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Data de acompanhamento em AAAA-MM-DD.",
+            "format": "date"
+          },
+          "lead_origin_override": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Origem informada manualmente. Envie nulo para limpar.",
+            "maxLength": 100
+          }
+        },
+        "additionalProperties": false,
+        "minProperties": 1
+      },
+      "Task": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Identificador do registro.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "title": {
+            "type": "string",
+            "description": "Título da tarefa.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "description": "Tipo da tarefa.",
+            "enum": [
+              "task",
+              "meeting",
+              "followup"
+            ]
+          },
+          "responsible": {
+            "type": "string",
+            "description": "Nome do responsável. Necessário ao criar sem conta vinculada.",
+            "maxLength": 140
+          },
+          "assignee_username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Identificador da conta do CRM responsável pela tarefa.",
+            "maxLength": 254
+          },
+          "due_on": {
+            "type": "string",
+            "description": "Prazo da tarefa no formato AAAA-MM-DD.",
+            "format": "date"
+          },
+          "notes": {
+            "type": "string",
+            "description": "Observações do registro.",
+            "maxLength": 2000
+          },
+          "opportunity_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da oportunidade vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "contact_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador do contato vinculado.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "company_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da empresa vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "reminder_time": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Horário em HH:MM. Um horário exige uma conta do CRM como responsável.",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "status": {
+            "type": "string",
+            "description": "Situação da tarefa.",
+            "enum": [
+              "pending",
+              "completed",
+              "not_done"
+            ]
+          },
+          "not_done_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Motivo opcional para not_done.",
+            "maxLength": 500
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Data da conclusão.",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Data de criação.",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "description": "Conta do CRM vinculada à criação."
+          },
+          "remind_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Data e hora do lembrete.",
+            "format": "date-time"
+          }
+        }
+      },
+      "TaskPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Task"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Cursor da próxima página. Nulo na última página.",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "TaskCreate": {
+        "type": "object",
+        "required": [
+          "title",
+          "due_on"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Título da tarefa.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "description": "Tipo da tarefa.",
+            "enum": [
+              "task",
+              "meeting",
+              "followup"
+            ]
+          },
+          "responsible": {
+            "type": "string",
+            "description": "Nome do responsável. Necessário ao criar sem conta vinculada.",
+            "maxLength": 140
+          },
+          "assignee_username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Identificador da conta do CRM responsável pela tarefa.",
+            "maxLength": 254
+          },
+          "due_on": {
+            "type": "string",
+            "description": "Prazo da tarefa no formato AAAA-MM-DD.",
+            "format": "date"
+          },
+          "notes": {
+            "type": "string",
+            "description": "Observações do registro.",
+            "maxLength": 2000
+          },
+          "opportunity_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da oportunidade vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "contact_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador do contato vinculado.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "company_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da empresa vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "reminder_time": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Horário em HH:MM. Um horário exige uma conta do CRM como responsável.",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "status": {
+            "type": "string",
+            "description": "Situação da tarefa.",
+            "enum": [
+              "pending",
+              "completed",
+              "not_done"
+            ]
+          },
+          "not_done_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Motivo opcional para not_done.",
+            "maxLength": 500
+          }
+        },
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "responsible": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "responsible"
+            ]
+          },
+          {
+            "properties": {
+              "assignee_username": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "assignee_username"
+            ]
+          }
+        ]
+      },
+      "TaskUpdate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Título da tarefa.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "description": "Tipo da tarefa.",
+            "enum": [
+              "task",
+              "meeting",
+              "followup"
+            ]
+          },
+          "responsible": {
+            "type": "string",
+            "description": "Nome do responsável. Necessário ao criar sem conta vinculada.",
+            "maxLength": 140
+          },
+          "assignee_username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Identificador da conta do CRM responsável pela tarefa.",
+            "maxLength": 254
+          },
+          "due_on": {
+            "type": "string",
+            "description": "Prazo da tarefa no formato AAAA-MM-DD.",
+            "format": "date"
+          },
+          "notes": {
+            "type": "string",
+            "description": "Observações do registro.",
+            "maxLength": 2000
+          },
+          "opportunity_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da oportunidade vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "contact_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador do contato vinculado.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "company_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da empresa vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "reminder_time": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Horário em HH:MM. Um horário exige uma conta do CRM como responsável.",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "status": {
+            "type": "string",
+            "description": "Situação da tarefa.",
+            "enum": [
+              "pending",
+              "completed",
+              "not_done"
+            ]
+          },
+          "not_done_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Motivo opcional para not_done.",
+            "maxLength": 500
+          }
+        },
+        "additionalProperties": false,
+        "minProperties": 1
+      },
+      "Lead": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Identificador do registro.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "title": {
+            "type": "string",
+            "description": "Título da entrada.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "contact_name": {
+            "type": "string",
+            "description": "Nome da pessoa que entrou em contato.",
+            "maxLength": 200
+          },
+          "email": {
+            "type": "string",
+            "description": "Endereço de e-mail. Envie uma string vazia para limpar.",
+            "maxLength": 254
+          },
+          "phone": {
+            "type": "string",
+            "description": "Telefone. Envie uma string vazia para limpar.",
+            "maxLength": 100
+          },
+          "notes": {
+            "type": "string",
+            "description": "Observações do registro.",
+            "maxLength": 3000
+          },
+          "source": {
+            "type": "string",
+            "description": "Origem do lead.",
+            "enum": [
+              "manual",
+              "form",
+              "email",
+              "chat",
+              "kommo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "Situação da entrada.",
+            "enum": [
+              "new",
+              "converted",
+              "archived"
+            ]
+          },
+          "opportunity_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Identificador da oportunidade vinculada.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Data da entrada.",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "description": "Conta do CRM vinculada à criação."
+          }
+        }
+      },
+      "LeadPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Lead"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Cursor da próxima página. Nulo na última página.",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "LeadCreate": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Título da entrada.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "contact_name": {
+            "type": "string",
+            "description": "Nome da pessoa que entrou em contato.",
+            "maxLength": 200
+          },
+          "email": {
+            "type": "string",
+            "description": "Endereço de e-mail. Envie uma string vazia para limpar.",
+            "maxLength": 254
+          },
+          "phone": {
+            "type": "string",
+            "description": "Telefone. Envie uma string vazia para limpar.",
+            "maxLength": 100
+          },
+          "notes": {
+            "type": "string",
+            "description": "Observações do registro.",
+            "maxLength": 3000
+          }
+        },
+        "additionalProperties": false
+      },
+      "Pipeline": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Identificador do registro.",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "name": {
+            "type": "string",
+            "description": "Nome do registro.",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "is_main": {
+            "type": "boolean",
+            "description": "Indica se este é o funil principal."
+          },
+          "stages": {
+            "type": "array",
+            "description": "Etapas disponíveis no funil.",
+            "items": {
+              "$ref": "#/components/schemas/PipelineStage"
+            }
+          }
+        }
+      },
+      "PipelinePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Pipeline"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Cursor da próxima página. Nulo na última página.",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "StagePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Stage"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Cursor da próxima página. Nulo na última página.",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      }
+    }
+  }
+}

@@ -4,6 +4,10 @@
   "outputDirectory": "public",
   "rewrites": [
     {
+      "source": "/documentacao-api",
+      "destination": "/documentacao-api.html"
+    },
+    {
       "source": "/api/:path*",
       "destination": "/api/[...]"
     }

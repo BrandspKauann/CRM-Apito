@@ -1,0 +1,9 @@
+*
+!package.json
+!package-lock.json
+!developer-contract.mjs
+!developer-webhook-transport.mjs
+!developer-webhook-worker.mjs
+!deploy
+!deploy/developer-webhooks
+!deploy/developer-webhooks/Dockerfile
