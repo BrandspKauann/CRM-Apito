@@ -14,6 +14,7 @@ export function openAuth(filename) {
   const queueSize = database.prepare('SELECT count(*) AS count FROM pending');
   const enqueue = database.prepare('INSERT INTO pending(key,value) VALUES (?,?) ON CONFLICT(key) DO NOTHING');
   const next = database.prepare('SELECT seq,value FROM pending ORDER BY seq LIMIT 50');
+  const updateQueued = database.prepare('UPDATE pending SET value=? WHERE seq=?');
   const complete = database.prepare('DELETE FROM pending WHERE seq=?');
   const read = key => {
     const row = select.get(key);
@@ -68,7 +69,8 @@ export function openAuth(filename) {
       }
       return true;
     },
-    queued: () => next.all().map(({ seq, value }) => ({ seq, message: JSON.parse(value) })),
+    queued: () => next.all().map(({ seq, value }) => ({ seq, message: JSON.parse(value, BufferJSON.reviver) })),
+    updateQueued: (seq, message) => updateQueued.run(JSON.stringify(message, BufferJSON.replacer), seq),
     complete: seq => complete.run(seq),
     reset: () => {
       database.exec('DELETE FROM state');

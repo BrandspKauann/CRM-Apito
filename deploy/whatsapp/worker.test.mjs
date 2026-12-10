@@ -36,6 +36,7 @@ test('normaliza a conversa pelo telefone quando disponível nos dois sentidos', 
   const lidOnly = toMessage({...packet, key: {...packet.key, remoteJidAlt: undefined}},options);
   assert.equal(lidOnly.chatId,'123456789@lid');
   assert.equal(lidOnly.phone,'');
+  assert.equal(toMessage(packet, { ...options, historical: true }).historical, true);
 });
 
 test('ignora histórico anterior ao vínculo, grupos, status e eventos sem conteúdo', () => {
@@ -68,6 +69,11 @@ test('preserva credenciais e fila sem duplicação após reabrir o armazenamento
     const [item] = auth.queued();
     assert.deepEqual(item.message, message);
     assert.equal(auth.queued().length, 1);
+    const audio = { mimeType: 'audio/ogg', data: Buffer.from('Áudio de teste') };
+    auth.updateQueued(item.seq, { ...message, kind: 'audio', audio });
+    auth.close();
+    auth = openAuth(database);
+    assert.deepEqual(auth.queued()[0].message.audio, audio);
     auth.reset();
     assert.equal(auth.state.creds.me, undefined);
     auth.complete(item.seq);

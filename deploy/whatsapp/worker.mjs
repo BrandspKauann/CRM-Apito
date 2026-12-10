@@ -6,6 +6,7 @@ import { Pool } from 'pg';
 import QRCode from 'qrcode';
 import pino from 'pino';
 import { openAuth } from './auth.mjs';
+import { downloadAudio } from './audio.mjs';
 import { accountIdOf, numberOf, toMessage } from './messages.mjs';
 import { createWhatsAppSender } from './outbound.mjs';
 import { ingestWhatsAppMessage } from '../../whatsapp-store.mjs';
@@ -118,7 +119,14 @@ function drainQueue() {
   draining = (async () => {
     for (const { seq, message } of auth.queued()) {
       if (stopping) break;
-      await ingestWhatsAppMessage(transaction, message);
+      const { audioSource, ...packet } = message;
+      if (audioSource) {
+        const audio = await downloadAudio(audioSource);
+        if (stopping) break;
+        if (audio) packet.audio = audio;
+        auth.updateQueued(seq, packet);
+      }
+      await ingestWhatsAppMessage(transaction, packet);
       auth.complete(seq);
       queueWarned = false;
     }
@@ -136,12 +144,12 @@ function drainOutbound() {
   }).finally(() => { sending = undefined; });
 }
 
-function receive(current, { type, messages }) {
-  if (current !== socket || stopping || !['notify', 'append'].includes(type)) return;
+function receive(current, messages, { historical = false } = {}) {
+  if (current !== socket || stopping || !Array.isArray(messages)) return;
   const accountId = socketAccount(current);
   const captureSince = auth.sessionStart();
   if (!captureSince || !accountId) return;
-  const batch = messages.map(message => toMessage(message, { accountId, captureSince })).filter(Boolean);
+  const batch = messages.map(message => toMessage(message, { accountId, captureSince, historical })).filter(Boolean);
   if (!batch.length) return;
   try {
     if (!auth.enqueue(batch) && !queueWarned) {
@@ -161,6 +169,7 @@ async function onConnection(current, update) {
     if (!pairingUntil || Date.now() >= pairingUntil) {
       stopSocket();
       auth.disable(Date.now());
+      console.warn('WhatsApp solicitou novo vínculo fora da janela de pareamento.');
       await status('disconnected');
       return;
     }
@@ -179,6 +188,7 @@ async function onConnection(current, update) {
     const paired = Boolean(auth.state.creds.me?.id);
     if (terminalReasons.has(code) || (!paired && Date.now() >= pairingUntil)) {
       auth.disable(Date.now());
+      console.warn('WhatsApp encerrou a sessão. Código informado:', Number.isInteger(code) ? code : 'indisponível');
       pairingUntil = 0;
       await status('disconnected');
       return;
@@ -210,7 +220,12 @@ async function startSocket() {
       }
     }
   });
-  current.ev.on('messages.upsert', update => receive(current, update));
+  current.ev.on('messages.upsert', ({ type, messages }) => {
+    if (type === 'notify' || type === 'append') receive(current, messages);
+  });
+  current.ev.on('messaging-history.set', ({ messages }) => {
+    receive(current, messages, { historical: true });
+  });
   current.ev.on('connection.update', update => void schedule(() => onConnection(current, update)));
 }
 

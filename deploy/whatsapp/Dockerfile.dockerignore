@@ -9,3 +9,5 @@
 !deploy/whatsapp/outbound.mjs
 !whatsapp-store.mjs
 !whatsapp-outbox.mjs
+!deploy/whatsapp/audio.mjs
+!whatsapp-audio.mjs

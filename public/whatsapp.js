@@ -2,7 +2,7 @@ window.WhatsAppCRM = (() => {
   const base = '/api/whatsapp';
   const pairWindow = 120_000;
   const maxMessageLength = 4000;
-  const outboxPollWindow = 30_000;
+  const refreshInterval = 5_000;
   const dateTime = new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
   });
@@ -51,18 +51,36 @@ window.WhatsAppCRM = (() => {
     return body;
   }
 
-  function messagePagePath(path, cursor) {
+  function messagePagePath(path, cursor, search) {
     const params = new URLSearchParams({limit: '30'});
     if (cursor) params.set('before', cursor);
+    if (search) params.set('q', search);
     return path + '?' + params;
   }
 
-  function messageLine(row) {
+  function messageLine(row, path) {
     const received = row.direction !== 'outbound';
     const line = node('li', received ? 'wa-message wa-inbound' : 'wa-message wa-outbound');
+    if (row.audioAvailable) {
+      const audio = node('audio', 'wa-audio');
+      const feedback = node('p', 'wa-muted');
+      feedback.setAttribute('role', 'status');
+      audio.src = base + path + '/messages/' + encodeURIComponent(row.id) + '/audio';
+      audio.controls = true;
+      audio.preload = 'none';
+      audio.setAttribute('aria-label', received ? 'Ouvir áudio recebido' : 'Ouvir áudio enviado');
+      audio.addEventListener('error', () => {
+        feedback.textContent = 'Não foi possível reproduzir este áudio.';
+      });
+      line.append(audio, feedback);
+    } else {
+      const isAudio = row.kind === 'audio' || row.kind === 'voice';
+      line.append(node('p', 'wa-message-text', row.text ||
+        (isAudio ? 'Áudio indisponível' : media[row.kind] || 'Mensagem sem texto')));
+    }
     const meta = node('div', 'wa-message-meta');
-    meta.append(node('strong', '', received ? 'Recebida' : 'Enviada'), timeElement(row.sentAt));
-    line.append(meta, node('p', 'wa-message-text', row.text || media[row.kind] || 'Mensagem sem texto'));
+    meta.append(timeElement(row.sentAt));
+    line.append(meta);
     return line;
   }
 
@@ -71,7 +89,7 @@ window.WhatsAppCRM = (() => {
     line.dataset.status = row.status;
     const meta = node('div', 'wa-message-meta');
     meta.append(node('strong', '', sendStates[row.status] || 'Envio sem confirmação'), timeElement(row.createdAt));
-    line.append(meta, node('p', 'wa-message-text', row.text));
+    line.append(node('p', 'wa-message-text', row.text), meta);
     if (row.status === 'unknown') {
       line.append(node('p', 'wa-muted', 'Confira a conversa no celular antes de enviar novamente.'));
     }
@@ -81,17 +99,23 @@ window.WhatsAppCRM = (() => {
   function conversationButton(row, selectedId, open) {
     const el = button('', () => open(row.id), 'wa-conversation');
     el.setAttribute('aria-pressed', String(String(row.id) === String(selectedId)));
+    const name = nameOf(row);
+    const initials = name.match(/\p{L}+/gu)?.slice(0, 2).map(word => word[0]).join('').toUpperCase() || '#';
+    const avatar = node('span', 'wa-avatar', initials);
+    avatar.setAttribute('aria-hidden', 'true');
+    const summary = node('span', 'wa-conversation-summary');
     const head = node('span', 'wa-conversation-head');
-    head.append(node('strong', '', nameOf(row)), timeElement(row.lastMessageAt));
+    head.append(node('strong', '', name), timeElement(row.lastMessageAt));
     const snippet = node('span', 'wa-conversation-snippet', [
-      row.lastDirection === 'outbound' ? 'Enviada' : '', row.lastText || 'Mensagem sem texto'
+      row.lastDirection === 'outbound' ? 'Você' : '',
+      row.lastText || media[row.lastKind] || (row.lastDirection ? 'Mensagem sem texto' : 'Conversa iniciada')
     ].filter(Boolean).join(' · '));
-    el.append(head, snippet);
-    if (row.name && row.phone) el.append(node('span', 'wa-muted', prettyPhone(row.phone)));
+    summary.append(head, snippet);
+    el.append(avatar, summary);
     return el;
   }
 
-  function mount(host, {apiFetch, openContact, initialThreadId} = {}) {
+  function mount(host, {apiFetch, openContact, openDeal, initialThreadId} = {}) {
     const root = node('div', 'wa-workspace');
     const current = () => root.isConnected && root.parentNode === host;
     const connection = node('section', 'wa-panel wa-connection');
@@ -143,12 +167,19 @@ window.WhatsAppCRM = (() => {
     createForm.append(phoneLabel, open, newChatFeedback);
     createForm.hidden = true;
     createForm.addEventListener('submit', createConversation);
+    const searchLabel = node('label', 'wa-search');
+    const search = node('input');
+    search.type = 'search';
+    search.maxLength = 100;
+    search.placeholder = 'Buscar por nome ou número';
+    search.setAttribute('aria-label', 'Buscar conversas por nome ou número');
+    searchLabel.append(search);
     const inboxStatus = node('p', 'wa-muted', 'Buscando conversas…');
     inboxStatus.setAttribute('role', 'status');
     const inboxItems = node('div', 'wa-conversations');
     const moreConversations = button('Carregar mais conversas', () => loadConversations(true));
     moreConversations.hidden = true;
-    inbox.append(inboxHead, createForm, inboxStatus, inboxItems, moreConversations);
+    inbox.append(inboxHead, createForm, searchLabel, inboxStatus, inboxItems, moreConversations);
     const thread = node('section', 'wa-panel wa-thread');
     const threadContent = node('div', 'wa-thread-content');
     const back = button('Voltar às conversas', closeConversation, 'wa-button wa-back');
@@ -159,6 +190,12 @@ window.WhatsAppCRM = (() => {
 
     let conversations = [];
     let conversationCursor;
+    let loadedConversationPages = false;
+    let conversationRequest;
+    let searchTimer;
+    let searchTerm = '';
+    let nextInboxRefresh = 0;
+    let nextConnectionRefresh = 0;
     let selectedId;
     let threadRequest;
     let refreshSelectedThread;
@@ -171,6 +208,62 @@ window.WhatsAppCRM = (() => {
     let connectionState;
     let connectionAvailable = false;
     let creatingConversation = false;
+    let refreshTimer;
+    let refreshing = false;
+
+    const workspace = new AbortController();
+    const observer = new MutationObserver(() => {
+      if (current()) return;
+      observer.disconnect();
+      workspace.abort();
+      conversationRequest?.abort();
+      threadRequest?.abort();
+      clearTimeout(refreshTimer);
+      clearTimeout(searchTimer);
+      clearTimeout(pollTimer);
+      clearTimeout(expiryTimer);
+    });
+    observer.observe(host, {childList: true});
+
+    function scheduleRefresh(delay) {
+      clearTimeout(refreshTimer);
+      if (!current() || document.hidden || refreshing) return;
+      refreshTimer = setTimeout(async () => {
+        if (!current() || document.hidden) return;
+        refreshing = true;
+        const now = Date.now();
+        const work = [refreshSelectedThread?.()];
+        if (now >= nextInboxRefresh) work.push(loadConversations());
+        if (now >= nextConnectionRefresh) work.push(readConnection());
+        try {
+          await Promise.allSettled(work);
+        } finally {
+          refreshing = false;
+          scheduleRefresh(refreshInterval);
+        }
+      }, delay);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      nextInboxRefresh = nextConnectionRefresh = 0;
+      scheduleRefresh(0);
+    }, {signal:workspace.signal});
+
+    search.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        const value = search.value.trim();
+        if (searchTerm === value) return;
+        searchTerm = value;
+        conversationRequest?.abort();
+        conversations = [];
+        loadedConversationPages = false;
+        conversationCursor = null;
+        renderConversations();
+        inboxStatus.textContent = 'Buscando conversas…';
+        void loadConversations();
+      }, 250);
+    });
 
     function canSend() {
       return connectionAvailable && connectionState === 'connected';
@@ -262,7 +355,7 @@ window.WhatsAppCRM = (() => {
       connectionBusy = true;
       connectionRefresh.disabled = pair.disabled = true;
       try {
-        const body = await request(apiFetch, path, options);
+        const body = await request(apiFetch, path, {...options, signal:workspace.signal});
         if (current()) renderConnection(body);
       } catch (error) {
         if (!current()) return;
@@ -287,7 +380,10 @@ window.WhatsAppCRM = (() => {
       }
     }
 
-    function readConnection() { return connectionAction('/connection'); }
+    function readConnection() {
+      nextConnectionRefresh = Date.now() + 15_000;
+      return connectionAction('/connection');
+    }
 
     async function startPairing() {
       if (connectionBusy || !connectionAvailable || Date.now() < pairUntil) return;
@@ -300,27 +396,50 @@ window.WhatsAppCRM = (() => {
     }
 
     function renderConversations() {
-      inboxItems.replaceChildren(...conversations.map(row => conversationButton(row, selectedId, openConversation)));
+      const focused = inboxItems.contains(document.activeElement) ? document.activeElement.dataset.threadId : '';
+      const top = inboxItems.scrollTop;
+      inboxItems.replaceChildren(...conversations.map(row => {
+        const item = conversationButton(row, selectedId, openConversation);
+        item.dataset.threadId = row.id;
+        if (String(row.id) === focused) item.dataset.restoreFocus = 'true';
+        return item;
+      }));
+      inboxItems.querySelector('[data-restore-focus]')?.focus({preventScroll:true});
+      inboxItems.scrollTop = top;
       moreConversations.hidden = !conversationCursor;
     }
 
     async function loadConversations(append = false) {
-      if (update.disabled) return;
+      if (conversationRequest && !conversationRequest.signal.aborted) return;
+      nextInboxRefresh = Date.now() + 10_000;
+      const controller = new AbortController();
+      conversationRequest = controller;
       update.disabled = moreConversations.disabled = true;
       try {
         const {items, nextCursor} = await request(apiFetch,
-          messagePagePath('/conversations', append ? conversationCursor : null));
-        if (!current()) return;
+          messagePagePath('/conversations', append ? conversationCursor : null, searchTerm),
+          {signal:controller.signal});
+        if (!current() || controller.signal.aborted) return;
         if (!Array.isArray(items)) throw Error('As conversas estão indisponíveis.');
-        const merged = append ? [...conversations, ...items] : items;
-        conversations = [...new Map(merged.map(row => [row.id, row])).values()];
-        conversationCursor = nextCursor || null;
-        renderConversations();
-        inboxStatus.textContent = conversations.length ? '' : 'Nenhuma conversa.';
+        const merged = append || loadedConversationPages ? [...conversations, ...items] : items;
+        const result = [...new Map(merged.map(row => [row.id, row])).values()]
+          .sort((a, b) => Date.parse(b.lastMessageAt) - Date.parse(a.lastMessageAt) || b.id - a.id);
+        const previousCursor = conversationCursor;
+        if (append || !loadedConversationPages) conversationCursor = nextCursor || null;
+        if (append) loadedConversationPages = true;
+        if (previousCursor !== conversationCursor || JSON.stringify(result) !== JSON.stringify(conversations)) {
+          conversations = result;
+          renderConversations();
+        }
+        inboxStatus.textContent = conversations.length ? '' :
+          searchTerm ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa.';
       } catch (error) {
-        if (current()) inboxStatus.textContent = error.message;
+        if (current() && !controller.signal.aborted) inboxStatus.textContent = error.message;
       } finally {
-        update.disabled = moreConversations.disabled = false;
+        if (conversationRequest === controller) {
+          conversationRequest = undefined;
+          update.disabled = moreConversations.disabled = false;
+        }
       }
     }
 
@@ -336,6 +455,8 @@ window.WhatsAppCRM = (() => {
     }
 
     async function openConversation(id, focus = true) {
+      id = String(id);
+      if (id === selectedId) return;
       threadRequest?.abort();
       const controller = new AbortController();
       threadRequest = controller;
@@ -353,19 +474,17 @@ window.WhatsAppCRM = (() => {
       const contactDetails = node('div');
       chatLabel.append(heading, contactDetails);
       const actions = node('div', 'wa-actions');
-      const refresh = button('Atualizar mensagens', () => refreshThread());
+      const refresh = button('Atualizar mensagens', () => Promise.all([readConnection(), refreshThread()]));
       const contact = button('Abrir contato', () => openContact?.(conversation?.contactId));
+      const deal = button('Abrir oportunidade', () => openDeal?.(conversation?.dealId));
       contact.hidden = true;
-      actions.append(contact);
-      actions.append(refresh);
+      deal.hidden = true;
+      actions.append(contact, deal, refresh);
       header.append(chatLabel, actions);
       const state = node('p', 'wa-muted', 'Carregando mensagens…');
       state.setAttribute('role', 'status');
       const list = node('ol', 'wa-messages');
-      const outbox = node('section', 'wa-outbox');
-      const outgoing = node('ol', 'wa-messages wa-outgoing');
-      outbox.append(node('h3', '', 'Envios recentes'), outgoing);
-      outbox.hidden = true;
+      list.setAttribute('aria-label', 'Mensagens da conversa');
       const form = node('form', 'wa-composer');
       const label = node('label', 'wa-composer-label', 'Mensagem');
       const input = node('textarea');
@@ -382,6 +501,11 @@ window.WhatsAppCRM = (() => {
         draft.lastId = null;
         updateComposer();
       });
+      input.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        if (!send.disabled) form.requestSubmit();
+      });
       label.append(input);
       const composeActions = node('div', 'wa-composer-actions');
       const feedback = node('p', 'wa-muted');
@@ -394,13 +518,16 @@ window.WhatsAppCRM = (() => {
       let cursor;
       let conversation;
       let loadingMessages = false;
+      let loadedMessagePages = false;
       let outboxTimer;
       let outboxVersion = 0;
-      let pollUntil = 0;
       let sentItems = [];
+      let refreshingThread = false;
+      const messages = new Map();
+      const bubbles = new Map();
       const older = button('Carregar mensagens anteriores', () => loadMessages(true));
       older.hidden = true;
-      threadContent.replaceChildren(header, older, state, list, outbox, form);
+      threadContent.replaceChildren(header, older, state, list, form);
       if (focus) heading.focus();
       refreshSelectedThread = refreshThread;
       updateSelectedComposer = updateComposer;
@@ -418,11 +545,41 @@ window.WhatsAppCRM = (() => {
             conversation?.canSend === false ? 'Essa conversa pertence a outro número conectado anteriormente.' : '');
       }
 
-      function renderOutbox(items) {
-        sentItems = items;
-        const rows = [...items].reverse().map(outgoingLine);
-        outgoing.replaceChildren(...rows);
-        outbox.hidden = rows.length === 0;
+      function renderMessages({append = false, scrollToEnd = false} = {}) {
+        const oldHeight = list.scrollHeight;
+        const oldTop = list.scrollTop;
+        const atEnd = oldHeight - oldTop - list.clientHeight < 45;
+        const providerIds = new Set(Array.from(messages.values(), row => row.providerId).filter(Boolean));
+        const timeline = Array.from(messages.values(), row => ({
+          key:'message-' + row.id, time:row.sentAt, row
+        }));
+        for (const row of sentItems) {
+          if (row.providerId && providerIds.has(row.providerId)) continue;
+          timeline.push({key:'outbox-' + row.id, time:row.createdAt, row, pending:true});
+        }
+        timeline.sort((a, b) => Date.parse(a.time) - Date.parse(b.time) || a.row.id - b.row.id);
+        const visible = new Set(timeline.map(item => item.key));
+        for (const [key, {element}] of bubbles) {
+          if (visible.has(key)) continue;
+          element.remove();
+          bubbles.delete(key);
+        }
+        let next = list.firstElementChild;
+        for (const {key, row, pending} of timeline) {
+          const signature = JSON.stringify(row);
+          let bubble = bubbles.get(key);
+          if (!bubble || bubble.signature !== signature) {
+            const element = pending ? outgoingLine(row) : messageLine(row, path);
+            if (bubble?.element === next) next = next.nextElementSibling;
+            bubble?.element.remove();
+            bubble = {element, signature};
+            bubbles.set(key, bubble);
+          }
+          if (bubble.element === next) next = next.nextElementSibling;
+          else list.insertBefore(bubble.element, next);
+        }
+        if (append) list.scrollTop = oldTop + list.scrollHeight - oldHeight;
+        else if (atEnd || scrollToEnd) list.scrollTop = list.scrollHeight;
       }
 
       async function loadOutbox() {
@@ -430,37 +587,35 @@ window.WhatsAppCRM = (() => {
         try {
           const {items} = await request(apiFetch, path + '/outbox', {signal: controller.signal});
           if (!active() || version !== outboxVersion || !Array.isArray(items)) return;
-          const changed = JSON.stringify(sentItems) !== JSON.stringify(items);
-          if (!changed) return;
-          const historyChanged = sentItems.some(row => {
-            if (!['queued', 'sending', 'accepted'].includes(row.status)) return false;
-            const currentRow = items.find(item => item.id === row.id);
-            return !currentRow || (currentRow.status === 'accepted' && row.status !== 'accepted');
-          });
           const latest = items.find(row => row.id === draft.lastId);
           if (latest) draft.feedback = sendStates[latest.status] || '';
           else if (sentItems.some(row => row.id === draft.lastId)) draft.feedback = '';
+          sentItems = items;
           updateComposer();
-          renderOutbox(items);
-          if (historyChanged) {
-            await Promise.all([loadMessages(false), loadConversations()]);
-          }
         } catch {
-          // Preserve known statuses when a refresh is interrupted or temporarily unavailable.
+          // Keep pending sends visible until a successful refresh confirms their status.
         }
       }
 
-      async function pollOutbox() {
+      function pollOutbox() {
         clearTimeout(outboxTimer);
-        if (!active()) return;
-        await loadOutbox();
-        if (active() && Date.now() < pollUntil) {
-          outboxTimer = setTimeout(() => void pollOutbox(), 1800);
+        if (active() && !document.hidden && sentItems.some(row => ['queued', 'sending'].includes(row.status))) {
+          outboxTimer = setTimeout(() => void refreshThread(), 1600);
         }
       }
 
       async function refreshThread() {
-        await Promise.all([readConnection(), loadMessages(false), loadOutbox()]);
+        if (refreshingThread || !active()) return;
+        refreshingThread = true;
+        clearTimeout(outboxTimer);
+        try {
+          await loadOutbox();
+          await loadMessages(false);
+        } finally {
+          refreshingThread = false;
+          if (active()) renderMessages();
+          pollOutbox();
+        }
       }
 
       form.addEventListener('submit', async event => {
@@ -482,17 +637,19 @@ window.WhatsAppCRM = (() => {
           draft.lastId = item.id;
           if (active()) {
             input.value = '';
-            if (item.id != null) renderOutbox([item, ...sentItems.filter(row => row.id !== item.id)]);
-            pollUntil = Date.now() + outboxPollWindow;
-            void pollOutbox();
-            if (item.status === 'accepted') void loadMessages(false);
+            if (item.id != null) {
+              outboxVersion++;
+              sentItems = [item, ...sentItems.filter(row => row.id !== item.id)];
+              renderMessages({scrollToEnd:true});
+            }
+            void refreshThread();
+            pollOutbox();
           }
         } catch (error) {
           draft.feedback = error.message + ' O texto continua no rascunho.';
           if (active()) {
             void readConnection();
-            pollUntil = Date.now() + outboxPollWindow;
-            void pollOutbox();
+            void refreshThread();
           }
         } finally {
           draft.sending = false;
@@ -517,24 +674,29 @@ window.WhatsAppCRM = (() => {
           if (!result || !Array.isArray(items)) throw Error('A conversa está indisponível.');
           if (!append) {
             conversation = result;
-            heading.textContent = nameOf(conversation);
-            contactDetails.replaceChildren();
-            if (conversation.phone && conversation.name) contactDetails.append(node('p', 'wa-muted', prettyPhone(conversation.phone)));
-            if (!conversation.contactId) contactDetails.append(node('p', 'wa-muted', 'Sem contato vinculado'));
+            const title = nameOf(conversation);
+            if (heading.textContent !== title) heading.textContent = title;
+            const details = [conversation.phone && conversation.name ? prettyPhone(conversation.phone) : '',
+              conversation.contactId ? '' : 'Sem contato vinculado'].filter(Boolean).join(' · ');
+            if (contactDetails.textContent !== details) {
+              contactDetails.replaceChildren(node('p', 'wa-muted', details));
+            }
             contact.hidden = !conversation.contactId || !openContact;
+            deal.hidden = !conversation.dealId || !openDeal;
             updateComposer();
           }
-          const rows = items.slice().reverse().map(messageLine);
-          if (append) {
-            const oldHeight = list.scrollHeight;
-            const oldTop = list.scrollTop;
-            list.prepend(...rows);
-            list.scrollTop = oldTop + list.scrollHeight - oldHeight;
-          } else list.replaceChildren(...rows);
-          cursor = nextCursor || null;
+          if (!append && nextCursor && messages.size && !items.some(row => messages.has(row.id))) {
+            // After a long pause the newest page may sit entirely after the stored one.
+            // Restart pagination so intermediate messages remain reachable.
+            messages.clear();
+            loadedMessagePages = false;
+          }
+          for (const row of items) messages.set(row.id, row);
+          if (append || !loadedMessagePages) cursor = nextCursor || null;
+          if (append) loadedMessagePages = true;
           older.hidden = !cursor;
-          state.textContent = list.childElementCount ? '' : 'Nenhuma mensagem nesta conversa.';
-          if (!append && list.lastElementChild) list.scrollTop = list.scrollHeight;
+          state.textContent = messages.size || sentItems.length ? '' : 'Nenhuma mensagem nesta conversa.';
+          renderMessages({append});
         } catch (error) {
           if (current() && !controller.signal.aborted) state.textContent = error.message;
         } finally {
@@ -543,15 +705,12 @@ window.WhatsAppCRM = (() => {
           refresh.disabled = false;
         }
       }
-      await Promise.all([loadMessages(false), loadOutbox()]);
-      if (active() && sentItems.some(row => row.status === 'queued' || row.status === 'sending')) {
-        pollUntil = Date.now() + outboxPollWindow;
-        outboxTimer = setTimeout(() => void pollOutbox(), 1800);
-      }
+      await refreshThread();
     }
 
     threadContent.append(node('p', 'wa-thread-empty', 'Selecione uma conversa.'));
     void Promise.all([readConnection(), loadConversations(), initialThreadId && openConversation(initialThreadId, false)]);
+    scheduleRefresh(refreshInterval);
   }
 
   function mountProfile(host, {apiFetch, kind, id, openWhatsApp} = {}) {

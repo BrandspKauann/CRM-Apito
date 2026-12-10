@@ -1,3 +1,5 @@
+import {maxWhatsAppAudioBytes, normalizeWhatsAppAudioType} from './whatsapp-audio.mjs';
+
 const maxId = 2147483647;
 const phonePattern = /^[0-9]{7,15}$/;
 const directChat = /^(?:[0-9]{7,15}(?:@(?:s\.whatsapp\.net|c\.us))?|[0-9]{1,30}@lid)$/;
@@ -31,6 +33,8 @@ function phoneAliases(phone) {
 
 export async function ingestWhatsAppMessage(transaction, packet) {
   const message = validateMessage(packet);
+  const audioType = message.kind === 'audio' && normalizeWhatsAppAudioType(packet.audio?.mimeType);
+  const audio = packet.audio?.data;
   return transaction(async client => {
     // The conflict update takes a row lock so retries and simultaneous first messages
     // resolve the same conversation even if two workers overlap during a restart.
@@ -45,6 +49,12 @@ export async function ingestWhatsAppMessage(transaction, packet) {
       VALUES($1,$2,$3,$4,$5,$6)
       ON CONFLICT (conversation_id,provider_id) DO NOTHING RETURNING id`,
       [thread.id,message.messageId,message.direction,message.kind,message.text,message.sentAt]);
+    if (audioType && Buffer.isBuffer(audio) && audio.length && audio.length <= maxWhatsAppAudioBytes) {
+      await client.query(`
+        INSERT INTO crm.whatsapp_audio(conversation_id,provider_id,mime_type,content)
+        VALUES($1,$2,$3,$4) ON CONFLICT (conversation_id,provider_id) DO NOTHING`,
+        [thread.id,message.messageId,audioType,audio]);
+    }
     if (!inserted.rowCount) return {inserted:false,conversationId:thread.id};
 
     const phone = thread.phone || message.phone;
@@ -105,24 +115,28 @@ const links = `
 const threadFields = `w.id,w.phone,coalesce(nullif(p.name,''),nullif(w.name,''),nullif(w.phone,''),'Conversa do WhatsApp') AS name,
   coalesce(d.contact,w.contact_id) AS "contactId",coalesce(d.company,p.company) AS "companyId",
   d.id AS "dealId",w.last_message_at AS "lastMessageAt"`;
-const previewFields = `left(m.text,240) AS "lastText",m.direction AS "lastDirection"`;
+const previewFields = `left(m.text,240) AS "lastText",m.direction AS "lastDirection",m.kind AS "lastKind"`;
 const previewJoin = `LEFT JOIN LATERAL (
-  SELECT direction,text FROM crm.whatsapp_messages WHERE conversation_id=w.id ORDER BY sent_at DESC,id DESC LIMIT 1
+  SELECT direction,text,kind FROM crm.whatsapp_messages WHERE conversation_id=w.id ORDER BY sent_at DESC,id DESC LIMIT 1
 ) m ON true`;
 
-export async function listWhatsAppConversations(query, {limit=30,before=null}={}) {
+export async function listWhatsAppConversations(query, {limit=30,before=null,q=''}={}) {
   limit = positiveInteger(limit,100);
+  const search = q.trim().slice(0,100);
   const [date,id] = timestampCursor(before);
   const {rows} = await query(`
     WITH recent AS (
-      SELECT * FROM crm.whatsapp_conversations
-      WHERE chat_id NOT LIKE 'group:%'
-        AND ($1::timestamptz IS NULL OR (last_message_at,id)<($1::timestamptz,$2::int))
-      ORDER BY last_message_at DESC,id DESC LIMIT $3
+      SELECT w.* FROM crm.whatsapp_conversations w ${search ? links : ''}
+      WHERE w.chat_id NOT LIKE 'group:%'
+        AND ($1::timestamptz IS NULL OR (w.last_message_at,w.id)<($1::timestamptz,$2::int))
+        ${search ? `AND (strpos(lower(coalesce(nullif(p.name,''),w.name)),lower($4))>0
+          OR ($5<>'' AND strpos(w.phone,$5)>0))` : ''}
+      ORDER BY w.last_message_at DESC,w.id DESC LIMIT $3
     )
     SELECT ${threadFields},${previewFields}
     FROM recent w ${links} ${previewJoin}
-    ORDER BY w.last_message_at DESC,w.id DESC`,[date,id,limit+1]);
+    ORDER BY w.last_message_at DESC,w.id DESC`,
+    search ? [date,id,limit+1,search,/^[+\d ().-]+$/.test(search) ? search.replace(/\D/g,'') : ''] : [date,id,limit+1]);
   return pageResult(rows,limit,row=>Buffer.from(JSON.stringify([new Date(row.lastMessageAt).toISOString(),row.id])).toString('base64url'));
 }
 
@@ -131,15 +145,31 @@ export async function getWhatsAppConversation(query, id, {limit=50,before=null}=
   limit = positiveInteger(limit,100);
   const [date,cursorId] = timestampCursor(before);
   const {rows:[conversation]} = await query(`
-    SELECT ${threadFields} FROM crm.whatsapp_conversations w ${links}
+    SELECT ${threadFields}, EXISTS (
+      SELECT FROM crm.whatsapp_connection c WHERE c.id=1 AND c.state='connected'
+        AND c.connected_account_id=w.account_id AND c.updated_at >= now()-interval '90 seconds'
+    ) AS "canSend" FROM crm.whatsapp_conversations w ${links}
     WHERE w.id=$1 AND w.chat_id NOT LIKE 'group:%'`,[id]);
   if (!conversation) return null;
   const {rows} = await query(`
-    SELECT id,direction,kind,text,sent_at AS "sentAt"
-    FROM crm.whatsapp_messages
+    SELECT m.id,m.provider_id AS "providerId",m.direction,m.kind,m.text,m.sent_at AS "sentAt",
+      EXISTS (SELECT FROM crm.whatsapp_audio a
+        WHERE a.conversation_id=m.conversation_id AND a.provider_id=m.provider_id) AS "audioAvailable"
+    FROM crm.whatsapp_messages m
     WHERE conversation_id=$1 AND ($2::timestamptz IS NULL OR (sent_at,id)<($2::timestamptz,$3::int))
     ORDER BY sent_at DESC,id DESC LIMIT $4`,[id,date,cursorId,limit+1]);
   return {conversation,...pageResult(rows,limit,row=>Buffer.from(JSON.stringify([new Date(row.sentAt).toISOString(),row.id])).toString('base64url'))};
+}
+
+export async function getWhatsAppAudio(query, conversationId, messageId) {
+  const {rows:[audio]} = await query(`
+    SELECT a.mime_type AS "mimeType",a.content
+    FROM crm.whatsapp_messages m
+    JOIN crm.whatsapp_conversations w ON w.id=m.conversation_id
+    JOIN crm.whatsapp_audio a ON a.conversation_id=m.conversation_id AND a.provider_id=m.provider_id
+    WHERE w.id=$1 AND m.id=$2 AND w.chat_id NOT LIKE 'group:%' AND m.kind='audio'`,
+    [positiveInteger(conversationId,maxId),positiveInteger(messageId,maxId)]);
+  return audio ?? null;
 }
 
 export async function getWhatsAppProfile(query, kind, id) {

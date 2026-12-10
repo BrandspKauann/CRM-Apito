@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {getWhatsAppConversation,ingestWhatsAppMessage,listWhatsAppConversations} from '../whatsapp-store.mjs';
 import {getWhatsAppSupportGroupText,queueWhatsAppSupportGroupText,queueWhatsAppText} from '../whatsapp-outbox.mjs';
+import {handleWhatsApp} from '../whatsapp-api.mjs';
 
 const packet = {
   accountId:'5500000000001',chatId:'5511999900001@s.whatsapp.net',messageId:'TEST-1',
@@ -68,6 +69,35 @@ test('cursor preserva data e identificador em conversas e mensagens',async()=>{
   },8,{limit:1,before:first.nextCursor});
   assert.equal(olderMessage.nextCursor,null);
   await assert.rejects(listWhatsAppConversations(async()=>assert.fail(),{before:'invalid'}),RangeError);
+});
+
+test('um áudio entregue de novo completa uma mensagem já registrada',async()=>{
+  const duplicated = mockTransaction({duplicate:true});
+  const audio = {mimeType:'audio/ogg; codecs=opus',data:Buffer.from('OggS')};
+  assert.deepEqual(await ingestWhatsAppMessage(duplicated.transaction,{...packet,kind:'audio',audio}),
+    {inserted:false,conversationId:1});
+  assert.match(duplicated.writes[0].sql,/INSERT INTO crm.whatsapp_audio/);
+  assert.deepEqual(duplicated.writes[0].values,[1,packet.messageId,'audio/ogg',audio.data]);
+});
+
+test('áudio da conversa aceita reprodução parcial e recusa intervalo impossível',async()=>{
+  const url = '/api/whatsapp/conversations/7/messages/13/audio';
+  const query = async (sql,params) => {
+    assert.deepEqual(params,[7,13]);
+    return {rows:[{mimeType:'audio/ogg',content:Buffer.from('OggS')} ]};
+  };
+  const response = {
+    writeHead(status,headers) { this.status = status; this.headers = headers; return this; },
+    end(data) { this.data = data; }
+  };
+  await handleWhatsApp({url,method:'GET',headers:{range:'bytes=0-1'}},response,{query});
+  assert.equal(response.status,206);
+  assert.equal(response.headers['Cache-Control'],'private, no-store');
+  assert.equal(response.headers['Content-Range'],'bytes 0-1/4');
+  assert.equal(response.data.toString(),'Og');
+  await handleWhatsApp({url,method:'GET',headers:{range:'bytes=4-'}},response,{query});
+  assert.equal(response.status,416);
+  assert.equal(response.headers['Content-Range'],'bytes */4');
 });
 
 test('envio ao grupo reaproveita o pedido e fica separado das conversas individuais',async()=>{

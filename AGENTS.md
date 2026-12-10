@@ -11,3 +11,5 @@ Ao concluir uma alteração neste CRM:
 Uma publicação de código não implica implantação. Consulte o projeto da Vercel e só descreva a versão como online após confirmar uma implantação funcional. Mudanças ainda não concluídas devem aparecer como pendentes na documentação e no email.
 
 Publique cada alteração concluída e testada na produção do CRM em https://crm-apito.vercel.app/ e verifique a funcionalidade nesse endereço.
+
+Acione o subagente `whatsapp-apito` para alterações ou diagnósticos da caixa de conversas, da sessão comercial e do processamento de mensagens do WhatsApp.

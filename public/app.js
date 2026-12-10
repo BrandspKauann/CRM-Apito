@@ -806,15 +806,21 @@ $('.account-menu').addEventListener('keydown', event => {
   }
 });
 
-async function openExecutiveDeal(id) {
+async function openWorkspaceRecord(table, id) {
+  const sourcePage = page;
+  const session = crmSession;
+  const stillOpen = () => page === sourcePage && crmSession === session;
+  const recordId = Number(id);
+  const exists = () => table === 'deals' ? data?.deals.some(row => row.id === recordId) :
+    directory?.contacts.has(recordId);
   try {
-    const dealId = Number(id);
-    if (!data.deals.some(deal => deal.id === dealId)) await refresh(false);
-    if (page !== 'dashboard') return;
-    if (!data.deals.some(deal => deal.id === dealId)) throw Error('O negócio não está mais disponível.');
-    form('deals', dealId);
+    if (!exists()) await refresh(false);
+    if (!stillOpen()) return;
+    if (!exists()) throw Error(table === 'deals' ?
+      'O negócio não está mais disponível.' : 'O contato não está mais disponível.');
+    form(table, recordId);
   } catch (error) {
-    if (page === 'dashboard') $('#alert').textContent = error.message;
+    if (stillOpen()) $('#alert').textContent = error.message;
   }
 }
 
@@ -1187,7 +1193,8 @@ function draw() {
     return;
   }
   if (page === 'dashboard') {
-    IntelligentDashboard.mount($('#content'), {apiFetch, navigate: changePage, periodHost, openDeal: openExecutiveDeal});
+    IntelligentDashboard.mount($('#content'), {apiFetch, navigate: changePage, periodHost,
+      openDeal: id => openWorkspaceRecord('deals', id)});
     return;
   }
   if (page === 'finance') {
@@ -1200,9 +1207,8 @@ function draw() {
   if (page === 'whatsapp') {
     WhatsAppCRM.mount($('#content'), {
       apiFetch, initialThreadId: pageContextId,
-      openContact: id => {
-        if (directory.contacts.has(Number(id))) form('contacts', Number(id));
-      }
+      openDeal: id => openWorkspaceRecord('deals', id),
+      openContact: id => openWorkspaceRecord('contacts', id)
     });
     return;
   }

@@ -1,3 +1,5 @@
+import { audioSourceOf } from './audio.mjs';
+
 const phoneJid = /^([1-9]\d{6,14})(?::\d+)?@(?:s\.whatsapp\.net|c\.us)$/;
 const lidJid = /^(\d{7,30})(?::\d+)?@lid$/;
 
@@ -31,7 +33,7 @@ function bodyOf(content) {
   return [];
 }
 
-export function toMessage(message, {accountId, captureSince}) {
+export function toMessage(message, {accountId, captureSince, historical = false}) {
   const key = message?.key;
   const primary = chatIdOf(key?.remoteJid);
   if (!accountId || !primary || typeof key.id !== 'string' || !/^[\w.-]{1,160}$/.test(key.id)) return null;
@@ -42,6 +44,7 @@ export function toMessage(message, {accountId, captureSince}) {
   const content = message.message?.deviceSentMessage?.message ?? message.message;
   const [kind, text] = bodyOf(content);
   if (!kind || (kind === 'text' && !text?.trim())) return null;
+  const audioSource = kind === 'audio' ? audioSourceOf(content.audioMessage) : null;
   return {
     accountId,
     chatId,
@@ -51,6 +54,8 @@ export function toMessage(message, {accountId, captureSince}) {
     direction: key.fromMe ? 'outbound' : 'inbound',
     sentAt: new Date(sentAt).toISOString(),
     kind,
-    text: String(text ?? '').trim().slice(0, 16000)
+    text: String(text ?? '').trim().slice(0, 16000),
+    ...(historical ? { historical: true } : {}),
+    ...(audioSource ? { audioSource } : {})
   };
 }

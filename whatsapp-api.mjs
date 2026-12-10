@@ -1,5 +1,5 @@
 import {
-  listWhatsAppConversations, getWhatsAppConversation, getWhatsAppProfile
+  listWhatsAppConversations, getWhatsAppConversation, getWhatsAppProfile, getWhatsAppAudio
 } from './whatsapp-store.mjs';
 import {
   getWhatsAppSupportGroupText, listWhatsAppOutbox, openWhatsAppConversation,
@@ -37,6 +37,35 @@ function identifier(value) {
   return Number(value);
 }
 
+function serveAudio(req, res, {mimeType,content}) {
+  const headers = {
+    'Content-Type':mimeType, 'Accept-Ranges':'bytes', 'Cache-Control':'private, no-store',
+    'X-Content-Type-Options':'nosniff', 'Cross-Origin-Resource-Policy':'same-origin'
+  };
+  const size = content.length;
+  let start = 0;
+  let end = size - 1;
+  if (req.headers.range != null) {
+    const range = /^bytes=(\d{0,14})-(\d{0,14})$/.exec(req.headers.range);
+    if (range?.[1]) {
+      start = Number(range[1]);
+      if (range[2]) end = Math.min(end, Number(range[2]));
+    } else if (range?.[2]) {
+      start = Math.max(0,size - Number(range[2]));
+    } else {
+      start = size;
+    }
+    if (start >= size || end < start) {
+      res.writeHead(416,{...headers,'Content-Range':`bytes */${size}`}).end();
+      return;
+    }
+    headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
+  }
+  headers['Content-Length'] = end - start + 1;
+  res.writeHead(headers['Content-Range'] ? 206 : 200,headers);
+  res.end(req.method === 'HEAD' ? undefined : content.subarray(start,end+1));
+}
+
 export async function handleWhatsApp(req, res, {query, transaction, json, sameOrigin, readJson, username}) {
   const [path, search] = req.url.split('?', 2);
   if (!path.startsWith(prefix)) return false;
@@ -46,6 +75,14 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
   const params = new URLSearchParams(search);
 
   try {
+    const audio = /^conversations\/([^/]+)\/messages\/([^/]+)\/audio$/.exec(endpoint);
+    if (audio) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(405,{error:'Método inválido.'});
+      const result = await getWhatsAppAudio(query,identifier(audio[1]),identifier(audio[2]));
+      if (!result) return send(404,{error:'Áudio indisponível.'});
+      serveAudio(req,res,result);
+      return true;
+    }
     if (endpoint === 'groups/central-support/messages') {
       const author = username(req);
       if (req.method === 'GET') {
@@ -103,7 +140,9 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
       limit: params.has('limit') ? Number(params.get('limit')) : undefined,
       before: params.get('before') ?? undefined
     };
-    if (endpoint === 'conversations') return send(200, await listWhatsAppConversations(query, pagination));
+    if (endpoint === 'conversations') {
+      return send(200, await listWhatsAppConversations(query,{...pagination,q:params.get('q') ?? ''}));
+    }
     const thread = /^conversations\/([^/]+)$/.exec(endpoint);
     if (thread) {
       const result = await getWhatsAppConversation(query, identifier(thread[1]), pagination);
