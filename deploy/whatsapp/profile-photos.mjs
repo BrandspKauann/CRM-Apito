@@ -3,6 +3,32 @@ const thumbnailHosts = /^(?:pps\.whatsapp\.net|mmg\.whatsapp\.net|scontent(?:-[a
 const maxPhotoBytes = 262144;
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
+const claimProfilePhoto = `
+  WITH candidate AS MATERIALIZED (
+    SELECT w.id,w.chat_id,p.requested_at AS previous_request
+    FROM crm.whatsapp_connection c
+    JOIN crm.whatsapp_conversations w ON w.account_id=c.connected_account_id
+    LEFT JOIN crm.whatsapp_profile_photos p ON p.conversation_id=w.id
+    WHERE c.id=1 AND w.account_id=$1 AND c.state='connected'
+      AND c.updated_at>=now()-interval '90 seconds'
+      AND w.chat_id ~ '^([1-9][0-9]{6,14}@s[.]whatsapp[.]net|[0-9]{7,30}@lid)$'
+      AND EXISTS (SELECT FROM crm.whatsapp_messages m WHERE m.conversation_id=w.id)
+      AND (p.valid_until IS NULL OR p.valid_until<=now())
+      AND (p.checked_at IS NULL OR p.requested_at>p.checked_at
+        OR p.valid_until<=now() OR p.checked_at<=now()-interval '24 hours'
+        OR (w.last_message_at>p.checked_at AND p.checked_at<=now()-interval '30 minutes'))
+    ORDER BY p.checked_at NULLS FIRST,w.last_message_at DESC,w.id DESC
+    LIMIT 1
+  ), claimed AS (
+    INSERT INTO crm.whatsapp_profile_photos AS p(conversation_id,requested_at)
+    SELECT id,clock_timestamp() FROM candidate
+    ON CONFLICT (conversation_id) DO UPDATE SET requested_at=EXCLUDED.requested_at
+    WHERE p.requested_at=(SELECT previous_request FROM candidate)
+    RETURNING conversation_id,requested_at
+  )
+  SELECT candidate.id,candidate.chat_id AS "chatId",claimed.requested_at::text AS "requestedAt"
+  FROM claimed JOIN candidate ON candidate.id=claimed.conversation_id`;
+
 function imageType(content) {
   if (content.length >= 4 && content[0] === 255 && content[1] === 216 && content[2] === 255 &&
       content.at(-2) === 255 && content.at(-1) === 217) return 'image/jpeg';
@@ -43,16 +69,7 @@ export function createWhatsAppProfilePhotoWorker({ connection, query, download =
   return async function checkNextPhoto() {
     const active = connection();
     if (!active) return;
-    const { rows: [request] } = await query(`
-      SELECT w.id,w.chat_id AS "chatId",p.requested_at::text AS "requestedAt"
-      FROM crm.whatsapp_profile_photos p
-      JOIN crm.whatsapp_conversations w ON w.id=p.conversation_id
-      JOIN crm.whatsapp_connection c ON c.id=1 AND c.connected_account_id=w.account_id
-      WHERE w.account_id=$1 AND c.state='connected' AND c.updated_at>=now()-interval '90 seconds'
-        AND w.chat_id ~ '^([1-9][0-9]{6,14}@s[.]whatsapp[.]net|[0-9]{7,30}@lid)$'
-        AND p.requested_at > now()-interval '30 minutes'
-        AND (p.checked_at IS NULL OR p.requested_at>p.checked_at)
-      ORDER BY p.requested_at,w.id LIMIT 1`, [active.accountId]);
+    const { rows: [request] } = await query(claimProfilePhoto, [active.accountId]);
     const beforeLookup = connection();
     if (!request || !directChat.test(request.chatId) ||
         beforeLookup?.socket !== active.socket || beforeLookup.accountId !== active.accountId) return;

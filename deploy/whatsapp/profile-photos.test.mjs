@@ -80,3 +80,49 @@ test('foto privada usa resultado vazio e troca de sessão descarta acesso anteri
   await checkNext();
   assert.equal(queries.length, 3);
 });
+
+test('consulta automaticamente uma conversa com mensagens da conta conectada', async () => {
+  const calls = [];
+  const socket = { async profilePictureUrl(id) {
+    calls.push('provider');
+    assert.equal(id, request.chatId);
+    return photoUrl;
+  } };
+  const checkNext = createWhatsAppProfilePhotoWorker({
+    connection: () => ({ socket, accountId }),
+    query: async (sql, values) => {
+      if (calls.length) {
+        calls.push('save');
+        assert.deepEqual(values, [request.id, request.requestedAt, jpeg, 'image/jpeg', accountId]);
+        return { rows: [] };
+      }
+      calls.push('claim');
+      assert.deepEqual(values, [accountId]);
+      assert.match(sql, /LEFT JOIN crm\.whatsapp_profile_photos/);
+      assert.match(sql, /w\.account_id=\$1 AND c\.state='connected'/);
+      assert.match(sql, /EXISTS \(SELECT FROM crm\.whatsapp_messages m WHERE m\.conversation_id=w\.id\)/);
+      assert.match(sql, /p\.valid_until IS NULL OR p\.valid_until<=now\(\)/);
+      assert.match(sql, /INSERT INTO crm\.whatsapp_profile_photos/);
+      assert.match(sql, /claimed\.requested_at::text/);
+      return { rows: [request] };
+    },
+    download: async () => ({ content: jpeg, mimeType:'image/jpeg' })
+  });
+  await checkNext();
+  assert.deepEqual(calls, ['claim', 'provider', 'save']);
+});
+
+test('não consulta o WhatsApp se não conseguir reservar uma conversa', async () => {
+  let active = false;
+  let queries = 0;
+  const socket = { profilePictureUrl: () => assert.fail('Consulta sem conversa reservada') };
+  const checkNext = createWhatsAppProfilePhotoWorker({
+    connection: () => active ? { socket, accountId } : null,
+    query: async () => { queries++; return { rows: [] }; }
+  });
+  await checkNext();
+  assert.equal(queries, 0);
+  active = true;
+  await checkNext();
+  assert.equal(queries, 1);
+});

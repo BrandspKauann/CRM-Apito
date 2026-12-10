@@ -498,7 +498,6 @@ window.WhatsAppCRM = (() => {
     let refreshSelectedThread;
     let updateSelectedComposer;
     const drafts = new Map();
-    const requestedPhotos = new Set();
     let linksRevision = 0;
     let pairUntil = 0;
     let pollTimer;
@@ -1055,13 +1054,6 @@ window.WhatsAppCRM = (() => {
           if (contextSection === 'Anotações') void loadNotes();
         }
         updateComposer();
-        if (canSend() && result.canSend && typeof result.photoAvailable === 'boolean' && !requestedPhotos.has(id)) {
-          requestedPhotos.add(id);
-          void request(apiFetch, path + '/photo', {method:'POST', signal:controller.signal,
-            headers:{'Content-Type':'application/json'}, body:'{}'}).catch(() => {
-            if (controller.signal.aborted) requestedPhotos.delete(id);
-          });
-        }
       }
 
       async function loadNotes() {
