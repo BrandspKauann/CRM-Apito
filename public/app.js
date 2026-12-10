@@ -60,6 +60,11 @@ const iconPaths = {
   chart: '<path d="M4 20V4m0 16h16M8 16l4-5 3 2 5-7"/><path d="M17 6h3v3"/>',
   plug: '<path d="M9 3v5m6-5v5M7 8h10v4a5 5 0 0 1-10 0V8Zm5 9v4"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14-5L3 9m0-5v5h5m-4 4a8 8 0 0 0 14 5l3-3m0 5v-5h-5"/>',
+  panel: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M15 5v14"/>',
+  briefcase: '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4h8v3M3 13h18"/>',
+  history: '<path d="M3 12a9 9 0 1 1 3 6.7M3 5v7h7m2-5v5l3 2"/>',
+  send: '<path d="m21 3-6.5 18-4-7.5L3 9.5 21 3Zm0 0-10.5 10.5"/>',
   chevron: '<path d="m9 5 7 7-7 7"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -1207,8 +1212,11 @@ function draw() {
   if (page === 'whatsapp') {
     WhatsAppCRM.mount($('#content'), {
       apiFetch, initialThreadId: pageContextId,
+      getIcon: name => icon(name, 16), whatsAppIcon: navIcon('whatsapp'),
       openDeal: id => openWorkspaceRecord('deals', id),
-      openContact: id => openWorkspaceRecord('contacts', id)
+      openContact: id => openWorkspaceRecord('contacts', id),
+      openCompany: id => openWorkspaceRecord('companies', id),
+      openTask: id => changePage('commercialTasks', id)
     });
     return;
   }

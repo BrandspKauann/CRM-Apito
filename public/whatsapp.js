@@ -7,6 +7,8 @@ window.WhatsAppCRM = (() => {
     dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
   });
   const clock = new Intl.DateTimeFormat('pt-BR', {timeStyle: 'short', timeZone: 'America/Sao_Paulo'});
+  const dayLabel = new Intl.DateTimeFormat('pt-BR', {dateStyle: 'full', timeZone: 'America/Sao_Paulo'});
+  const currency = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'});
   const number = new Intl.NumberFormat('pt-BR');
   const states = {
     idle: 'Aguardando conexão', pairing: 'Aguardando pareamento', connected: 'Conectado',
@@ -21,6 +23,15 @@ window.WhatsAppCRM = (() => {
   const formatDate = value => Number.isFinite(Date.parse(value)) ? dateTime.format(new Date(value)) : '—';
   const prettyPhone = value => value ? '+' + String(value).replace(/^\+/, '') : '';
   const nameOf = row => row.name?.trim() || prettyPhone(row.phone) || 'Contato sem nome';
+  const stageKey = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+  function conversationGroup(row) {
+    const stage = stageKey(row.dealStage);
+    if (/ganh|cliente|aprovad/.test(stage)) return 'Clientes';
+    if (/orcamento enviado|proposta/.test(stage)) return 'Orçamentos enviados';
+    if (stage) return row.dealStage === 'Entrada' ? 'Entrada' : row.dealStage;
+    return row.contactId ? 'Contatos' : 'Novos contatos';
+  }
 
   function node(tag, className, text) {
     const el = document.createElement(tag);
@@ -36,8 +47,30 @@ window.WhatsAppCRM = (() => {
     return el;
   }
 
-  function timeElement(value) {
-    const el = node('time', '', formatDate(value));
+  function iconButton(label, graphic, callback, className = 'wa-button wa-icon-button') {
+    const el = button('', callback, className);
+    el.innerHTML = graphic;
+    el.setAttribute('aria-label', label);
+    el.title = label;
+    return el;
+  }
+
+  function prependIcon(element, graphic) {
+    const emblem = node('span', 'wa-button-icon');
+    emblem.innerHTML = graphic;
+    element.prepend(emblem);
+  }
+
+  function avatarFor(name) {
+    const initials = name.match(/\p{L}+/gu)?.slice(0, 2).map(word => word[0]).join('').toUpperCase() || '#';
+    const avatar = node('span', 'wa-avatar', initials);
+    avatar.setAttribute('aria-hidden', 'true');
+    return avatar;
+  }
+
+  function timeElement(value, short = false) {
+    const date = Number.isFinite(Date.parse(value)) ? new Date(value) : null;
+    const el = node('time', '', date && short ? clock.format(date) : formatDate(value));
     if (Number.isFinite(Date.parse(value))) el.dateTime = new Date(value).toISOString();
     return el;
   }
@@ -79,7 +112,7 @@ window.WhatsAppCRM = (() => {
         (isAudio ? 'Áudio indisponível' : media[row.kind] || 'Mensagem sem texto')));
     }
     const meta = node('div', 'wa-message-meta');
-    meta.append(timeElement(row.sentAt));
+    meta.append(timeElement(row.sentAt, true));
     line.append(meta);
     return line;
   }
@@ -100,12 +133,11 @@ window.WhatsAppCRM = (() => {
     const el = button('', () => open(row.id), 'wa-conversation');
     el.setAttribute('aria-pressed', String(String(row.id) === String(selectedId)));
     const name = nameOf(row);
-    const initials = name.match(/\p{L}+/gu)?.slice(0, 2).map(word => word[0]).join('').toUpperCase() || '#';
-    const avatar = node('span', 'wa-avatar', initials);
-    avatar.setAttribute('aria-hidden', 'true');
+    const avatar = avatarFor(name);
     const summary = node('span', 'wa-conversation-summary');
     const head = node('span', 'wa-conversation-head');
-    head.append(node('strong', '', name), timeElement(row.lastMessageAt));
+    const recent = Date.now() - Date.parse(row.lastMessageAt) < 86_400_000;
+    head.append(node('strong', '', name), timeElement(row.lastMessageAt, recent));
     const snippet = node('span', 'wa-conversation-snippet', [
       row.lastDirection === 'outbound' ? 'Você' : '',
       row.lastText || media[row.lastKind] || (row.lastDirection ? 'Mensagem sem texto' : 'Conversa iniciada')
@@ -115,10 +147,19 @@ window.WhatsAppCRM = (() => {
     return el;
   }
 
-  function mount(host, {apiFetch, openContact, openDeal, initialThreadId} = {}) {
+  function mount(host, {apiFetch, openContact, openCompany, openDeal, openTask, getIcon = () => '', whatsAppIcon = '', initialThreadId} = {}) {
     const root = node('div', 'wa-workspace');
     const current = () => root.isConnected && root.parentNode === host;
     const connection = node('section', 'wa-panel wa-connection');
+    const workspaceHead = node('header', 'wa-workspace-head');
+    const title = node('div', 'wa-title');
+    const titleIcon = node('span', 'wa-title-icon');
+    titleIcon.innerHTML = whatsAppIcon;
+    const titleCopy = node('div', 'wa-title-copy');
+    titleCopy.append(node('h1', '', 'WhatsApp + CRM Comercial'),
+      node('p', '', 'Converse com clientes e acompanhe as oportunidades.'));
+    title.append(titleIcon, titleCopy);
+    workspaceHead.append(title, connection);
     const connectionHead = node('div', 'wa-panel-head');
     const connectionCopy = node('div');
     const status = node('p', 'wa-status', 'Consultando conexão…');
@@ -129,6 +170,7 @@ window.WhatsAppCRM = (() => {
     const pair = button('Gerar QR Code', startPairing, 'wa-button wa-primary');
     pair.disabled = true;
     const connectionRefresh = button('Verificar conexão', () => readConnection());
+    prependIcon(connectionRefresh, getIcon('refresh'));
     connectionActions.append(pair, connectionRefresh);
     connectionHead.append(connectionCopy, connectionActions);
     const pairing = node('div', 'wa-pairing');
@@ -137,7 +179,7 @@ window.WhatsAppCRM = (() => {
     const layout = node('div', 'wa-layout');
     const inbox = node('section', 'wa-panel wa-inbox');
     const inboxHead = node('div', 'wa-panel-head');
-    const update = button('Atualizar conversas', async () => {
+    const update = iconButton('Atualizar conversas', getIcon('refresh'), async () => {
       await Promise.all([loadConversations(), refreshSelectedThread?.()]);
     });
     const inboxActions = node('div', 'wa-actions');
@@ -146,10 +188,15 @@ window.WhatsAppCRM = (() => {
       newChat.setAttribute('aria-expanded', String(!createForm.hidden));
       if (!createForm.hidden) phone.focus();
     }, 'wa-button wa-primary');
+    prependIcon(newChat, whatsAppIcon);
     newChat.setAttribute('aria-expanded', 'false');
     newChat.disabled = true;
     inboxActions.append(update, newChat);
-    inboxHead.append(node('h2', '', 'Conversas'), inboxActions);
+    const inboxTitle = node('div', 'wa-inbox-title');
+    const inboxCount = node('span', 'wa-inbox-count');
+    inboxCount.hidden = true;
+    inboxTitle.append(node('h2', '', 'Conversas'), inboxCount);
+    inboxHead.append(inboxTitle, inboxActions);
     const createForm = node('form', 'wa-new-chat');
     const phoneLabel = node('label', 'wa-composer-label', 'Número com DDI');
     const phone = node('input');
@@ -173,7 +220,9 @@ window.WhatsAppCRM = (() => {
     search.maxLength = 100;
     search.placeholder = 'Buscar por nome ou número';
     search.setAttribute('aria-label', 'Buscar conversas por nome ou número');
-    searchLabel.append(search);
+    const searchIcon = node('span', 'wa-search-icon');
+    searchIcon.innerHTML = getIcon('search');
+    searchLabel.append(searchIcon, search);
     const inboxStatus = node('p', 'wa-muted', 'Buscando conversas…');
     inboxStatus.setAttribute('role', 'status');
     const inboxItems = node('div', 'wa-conversations');
@@ -184,8 +233,17 @@ window.WhatsAppCRM = (() => {
     const threadContent = node('div', 'wa-thread-content');
     const back = button('Voltar às conversas', closeConversation, 'wa-button wa-back');
     thread.append(back, threadContent);
-    layout.append(inbox, thread);
-    root.append(connection, layout);
+    const context = node('aside', 'wa-panel wa-context');
+    context.setAttribute('aria-label', 'Detalhes da conversa');
+    context.hidden = true;
+    const contextClose = iconButton('Fechar detalhes', getIcon('close'), () => showContext(false),
+      'wa-button wa-icon-button wa-context-close');
+    const contextTabs = node('nav', 'wa-context-tabs');
+    contextTabs.setAttribute('aria-label', 'Seções da conversa');
+    const contextBody = node('div', 'wa-context-body');
+    context.append(contextClose, contextTabs, contextBody);
+    layout.append(inbox, thread, context);
+    root.append(workspaceHead, layout);
     host.replaceChildren(root);
 
     let conversations = [];
@@ -210,6 +268,9 @@ window.WhatsAppCRM = (() => {
     let creatingConversation = false;
     let refreshTimer;
     let refreshing = false;
+    let initialSelection = !initialThreadId;
+    let contextToggle;
+    const collapsedGroups = new Set();
 
     const workspace = new AbortController();
     const observer = new MutationObserver(() => {
@@ -248,6 +309,12 @@ window.WhatsAppCRM = (() => {
       nextInboxRefresh = nextConnectionRefresh = 0;
       scheduleRefresh(0);
     }, {signal:workspace.signal});
+    root.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && layout.classList.contains('show-context')) {
+        event.preventDefault();
+        showContext(false);
+      }
+    });
 
     search.addEventListener('input', () => {
       clearTimeout(searchTimer);
@@ -398,15 +465,36 @@ window.WhatsAppCRM = (() => {
     function renderConversations() {
       const focused = inboxItems.contains(document.activeElement) ? document.activeElement.dataset.threadId : '';
       const top = inboxItems.scrollTop;
-      inboxItems.replaceChildren(...conversations.map(row => {
+      const grouped = new Map();
+      for (const row of conversations) {
         const item = conversationButton(row, selectedId, openConversation);
         item.dataset.threadId = row.id;
         if (String(row.id) === focused) item.dataset.restoreFocus = 'true';
-        return item;
+        const name = conversationGroup(row);
+        if (!grouped.has(name)) grouped.set(name, []);
+        grouped.get(name).push(item);
+      }
+      const preferred = ['Novos contatos', 'Entrada', 'Orçamentos enviados', 'Em negociação', 'Clientes', 'Contatos'];
+      const order = name => preferred.includes(name) ? preferred.indexOf(name) : preferred.length;
+      const groups = [...grouped].sort(([a], [b]) => order(a)-order(b));
+      inboxItems.replaceChildren(...groups.map(([name, items]) => {
+        const group = node('details', 'wa-conversation-group');
+        group.open = !collapsedGroups.has(name);
+        const label = node('summary', '', name);
+        prependIcon(label, getIcon(name === 'Clientes' ? 'users' : name === 'Orçamentos enviados' ? 'briefcase' : 'history'));
+        label.append(node('span', 'wa-inbox-count', number.format(items.length)));
+        label.addEventListener('click', () => {
+          if (group.open) collapsedGroups.add(name);
+          else collapsedGroups.delete(name);
+        });
+        group.append(label, ...items);
+        return group;
       }));
       inboxItems.querySelector('[data-restore-focus]')?.focus({preventScroll:true});
       inboxItems.scrollTop = top;
       moreConversations.hidden = !conversationCursor;
+      inboxCount.hidden = conversations.length === 0;
+      inboxCount.textContent = number.format(conversations.length) + (conversationCursor ? '+' : '');
     }
 
     async function loadConversations(append = false) {
@@ -433,6 +521,10 @@ window.WhatsAppCRM = (() => {
         }
         inboxStatus.textContent = conversations.length ? '' :
           searchTerm ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa.';
+        if (initialSelection && conversations.length && !selectedId) {
+          initialSelection = false;
+          if (root.clientWidth >= 640 && !searchTerm) void openConversation(conversations[0].id, false);
+        }
       } catch (error) {
         if (current() && !controller.signal.aborted) inboxStatus.textContent = error.message;
       } finally {
@@ -449,9 +541,22 @@ window.WhatsAppCRM = (() => {
       selectedId = null;
       refreshSelectedThread = updateSelectedComposer = undefined;
       layout.removeAttribute('data-thread');
+      showContext(false, false);
+      layout.classList.remove('has-context');
+      context.hidden = true;
+      contextTabs.replaceChildren();
+      contextBody.replaceChildren();
       row?.setAttribute('aria-pressed', 'false');
       threadContent.replaceChildren(node('p', 'wa-thread-empty', 'Selecione uma conversa.'));
       (row || update).focus();
+    }
+
+    function showContext(visible, restoreFocus = true) {
+      const wasVisible = layout.classList.contains('show-context');
+      layout.classList.toggle('show-context', visible);
+      contextToggle?.setAttribute('aria-expanded', String(visible));
+      if (visible) contextClose.focus();
+      else if (wasVisible && restoreFocus) contextToggle?.focus();
     }
 
     async function openConversation(id, focus = true) {
@@ -466,33 +571,48 @@ window.WhatsAppCRM = (() => {
       const draft = drafts.get(id) || {text: '', requestId: null, sending: false, feedback: '', lastId: null};
       drafts.set(id, draft);
       layout.dataset.thread = 'open';
+      showContext(false, false);
+      context.hidden = false;
+      layout.classList.add('has-context');
+      contextBody.replaceChildren(node('p', 'wa-context-empty', 'Carregando detalhes…'));
       renderConversations();
       const heading = node('h2', '', 'Conversa');
       heading.tabIndex = -1;
       const header = node('div', 'wa-panel-head');
-      const chatLabel = node('div');
+      const chatLabel = node('div', 'wa-chat-identity');
+      const chatAvatar = avatarFor('');
+      const chatCopy = node('div');
       const contactDetails = node('div');
-      chatLabel.append(heading, contactDetails);
+      chatCopy.append(heading, contactDetails);
+      chatLabel.append(chatAvatar, chatCopy);
       const actions = node('div', 'wa-actions');
-      const refresh = button('Atualizar mensagens', () => Promise.all([readConnection(), refreshThread()]));
-      const contact = button('Abrir contato', () => openContact?.(conversation?.contactId));
-      const deal = button('Abrir oportunidade', () => openDeal?.(conversation?.dealId));
+      const refresh = iconButton('Atualizar mensagens', getIcon('refresh'), () => Promise.all([readConnection(), refreshThread()]));
+      const contact = iconButton('Abrir contato', getIcon('users'), () => openContact?.(conversation?.contactId));
       contact.hidden = true;
-      deal.hidden = true;
-      actions.append(contact, deal, refresh);
+      contextToggle = iconButton('Detalhes da conversa', getIcon('panel'), () => showContext(!layout.classList.contains('show-context')),
+        'wa-button wa-icon-button wa-context-toggle');
+      context.id = 'wa-conversation-context';
+      contextToggle.setAttribute('aria-controls', context.id);
+      contextToggle.setAttribute('aria-expanded', 'false');
+      actions.append(contact, refresh, contextToggle);
       header.append(chatLabel, actions);
       const state = node('p', 'wa-muted', 'Carregando mensagens…');
       state.setAttribute('role', 'status');
       const list = node('ol', 'wa-messages');
       list.setAttribute('aria-label', 'Mensagens da conversa');
       const form = node('form', 'wa-composer');
-      const label = node('label', 'wa-composer-label', 'Mensagem');
+      const channel = node('div', 'wa-compose-channel');
+      const channelIcon = node('span');
+      channelIcon.innerHTML = whatsAppIcon;
+      channel.append(channelIcon, node('span', '', 'Responder via WhatsApp'));
+      const label = node('label', 'wa-composer-label');
       const input = node('textarea');
       input.name = 'whatsapp-message';
       input.required = true;
       input.maxLength = maxMessageLength;
       input.rows = 2;
       input.placeholder = 'Digite sua mensagem';
+      input.setAttribute('aria-label', 'Mensagem');
       input.value = draft.text;
       input.addEventListener('input', () => {
         draft.text = input.value;
@@ -507,13 +627,16 @@ window.WhatsAppCRM = (() => {
         if (!send.disabled) form.requestSubmit();
       });
       label.append(input);
-      const composeActions = node('div', 'wa-composer-actions');
+      const composeActions = node('div', 'wa-compose-row');
       const feedback = node('p', 'wa-muted');
       feedback.setAttribute('role', 'status');
-      const send = node('button', 'wa-button wa-primary', 'Enviar mensagem');
+      const send = node('button', 'wa-button wa-primary wa-icon-button');
+      send.innerHTML = getIcon('send');
+      send.setAttribute('aria-label', 'Enviar mensagem');
+      send.title = 'Enviar mensagem';
       send.type = 'submit';
-      composeActions.append(feedback, send);
-      form.append(label, composeActions);
+      composeActions.append(label, send);
+      form.append(channel, composeActions, feedback);
       form.hidden = true;
       let cursor;
       let conversation;
@@ -525,6 +648,24 @@ window.WhatsAppCRM = (() => {
       let refreshingThread = false;
       const messages = new Map();
       const bubbles = new Map();
+      let contextSection = 'Comercial';
+      let contextSignature;
+      let noteRequest;
+      let noteKey;
+      let notes;
+      const sections = [['Comercial','briefcase'], ['Dados','users'], ['Histórico','history'], ['Anotações','edit']];
+      const tabs = sections.map(([name, graphic]) => {
+        const tab = button(name, () => {
+          contextSection = name;
+          renderContext();
+          if (name === 'Anotações') void loadNotes();
+        });
+        const emblem = node('span');
+        emblem.innerHTML = getIcon(graphic);
+        tab.prepend(emblem);
+        return tab;
+      });
+      contextTabs.replaceChildren(...tabs);
       const older = button('Carregar mensagens anteriores', () => loadMessages(true));
       older.hidden = true;
       threadContent.replaceChildren(header, older, state, list, form);
@@ -532,6 +673,120 @@ window.WhatsAppCRM = (() => {
       refreshSelectedThread = refreshThread;
       updateSelectedComposer = updateComposer;
       controller.signal.addEventListener('abort', () => clearTimeout(outboxTimer), {once: true});
+
+      function profile() {
+        const name = nameOf(conversation);
+        const row = node('div', 'wa-context-profile');
+        const copy = node('div');
+        copy.append(node('h3', '', name));
+        if (conversation.phone) copy.append(node('p', 'wa-muted', prettyPhone(conversation.phone)));
+        row.append(avatarFor(name), copy);
+        if (conversation.contactId && openContact) {
+          row.append(iconButton('Editar contato', getIcon('edit'), () => openContact(conversation.contactId)));
+        }
+        return row;
+      }
+
+      function addField(grid, caption, value, action) {
+        const row = node('div', 'wa-context-field');
+        const detail = node('dd');
+        if (action) detail.append(button(value, action, 'wa-context-link'));
+        else detail.textContent = value || '—';
+        row.append(node('dt', 'wa-context-caption', caption), detail);
+        grid.append(row);
+      }
+
+      function historyEvents(limit) {
+        const box = node('div', 'wa-context-history');
+        const entries = Array.from(messages.values()).sort((a,b) => Date.parse(b.sentAt)-Date.parse(a.sentAt)).slice(0,limit);
+        if (!entries.length) box.append(node('p', 'wa-context-empty', 'Ainda não há mensagens.'));
+        for (const row of entries) {
+          const event = node('article', 'wa-context-event');
+          event.append(node('strong', '', row.direction === 'outbound' ? 'Mensagem enviada' : 'Mensagem recebida'),
+            node('p', '', (row.text || media[row.kind] || 'Mensagem sem texto').slice(0,160)), timeElement(row.sentAt));
+          box.append(event);
+        }
+        return box;
+      }
+
+      function renderContext() {
+        for (const [index, tab] of tabs.entries()) {
+          tab.setAttribute('aria-pressed', String(sections[index][0] === contextSection));
+        }
+        if (!conversation) return;
+        const signature = JSON.stringify([contextSection, conversation, [...messages.keys()].slice(-15), notes]);
+        if (contextSignature === signature) return;
+        contextSignature = signature;
+        const {dealId, dealName, dealStage, dealAmount, nextTask, nextAction, followUpOn, companyId, companyName, contactId, phone} = conversation;
+        const grid = node('dl', 'wa-context-grid');
+        const body = [profile()];
+        if (contextSection === 'Comercial') {
+          addField(grid, 'Vínculo comercial', dealId ? 'Oportunidade vinculada' : contactId ? 'Contato cadastrado' : 'Sem vínculo');
+          addField(grid, 'Etapa do funil', dealStage);
+          addField(grid, 'Valor potencial', dealAmount == null ? '' : currency.format(Number(dealAmount)));
+          addField(grid, 'Oportunidade', dealName, dealName && dealId && openDeal && (() => openDeal(dealId)));
+          body.push(grid);
+          const actions = node('div', 'wa-context-actions');
+          if (dealId && openDeal) actions.append(button('Abrir negócio', () => openDeal(dealId), 'wa-button wa-primary'));
+          if (nextTask?.id && openTask) actions.append(button('Abrir tarefa', () => openTask(nextTask.id)));
+          if (actions.childElementCount) body.push(actions);
+          if (nextTask || nextAction) {
+            const card = node('section', 'wa-context-card');
+            card.append(node('h3', 'wa-context-title', 'Próxima ação'),
+              node('strong', '', nextTask?.title || nextAction));
+            const due = String(nextTask?.dueOn || followUpOn || '');
+            if (/^\d{4}-\d{2}-\d{2}/.test(due)) card.append(node('p', 'wa-muted', due.slice(0,10).split('-').reverse().join('/')));
+            if (nextTask?.responsible) card.append(node('p', 'wa-muted', nextTask.responsible));
+            body.push(card);
+          }
+          const history = node('section', 'wa-context-card');
+          history.append(node('h3', 'wa-context-title', 'Atividade recente'), historyEvents(3));
+          body.push(history);
+        } else if (contextSection === 'Dados') {
+          addField(grid, 'Telefone', prettyPhone(phone));
+          addField(grid, 'Empresa', companyName, companyName && companyId && openCompany && (() => openCompany(companyId)));
+          addField(grid, 'Canal da conversa', 'WhatsApp');
+          addField(grid, 'Última mensagem', formatDate(conversation.lastMessageAt));
+          body.push(grid);
+        } else if (contextSection === 'Histórico') {
+          body.push(historyEvents(15));
+        } else if (!contactId && !companyId) {
+          body.push(node('p', 'wa-context-empty', 'Vincule um contato ou empresa para consultar anotações.'));
+        } else if (!Array.isArray(notes) || !notes.length) {
+          body.push(node('p', 'wa-context-empty', Array.isArray(notes) ? 'Nenhuma anotação.' : notes || 'Carregando anotações…'));
+        } else {
+          const history = node('div', 'wa-context-history');
+          for (const note of notes) {
+            const event = node('article', 'wa-context-event');
+            event.append(node('strong', '', note.created_by || 'Anotação'),
+              node('p', '', note.note), timeElement(note.created_at));
+            history.append(event);
+          }
+          body.push(history);
+        }
+        contextBody.replaceChildren(...body);
+      }
+
+      async function loadNotes() {
+        if (!conversation || noteRequest || Array.isArray(notes)) return;
+        const {contactId, companyId} = conversation;
+        if (!contactId && !companyId) return;
+        const key = contactId ? 'contacts/' + contactId : 'companies/' + companyId;
+        noteRequest = key;
+        try {
+          const response = await apiFetch('/api/commercial-workspace/' + key, {
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])
+          });
+          if (!response.ok) throw Error();
+          const body = await response.json();
+          if (active() && noteKey === key) notes = Array.isArray(body.notes) ? body.notes : [];
+        } catch {
+          if (active() && noteKey === key) notes = 'Não foi possível carregar as anotações.';
+        } finally {
+          if (noteRequest === key) noteRequest = undefined;
+          if (active() && contextSection === 'Anotações') renderContext();
+        }
+      }
 
       function updateComposer() {
         const connected = canSend();
@@ -558,18 +813,25 @@ window.WhatsAppCRM = (() => {
           timeline.push({key:'outbox-' + row.id, time:row.createdAt, row, pending:true});
         }
         timeline.sort((a, b) => Date.parse(a.time) - Date.parse(b.time) || a.row.id - b.row.id);
-        const visible = new Set(timeline.map(item => item.key));
+        let lastDay = '';
+        const groupedTimeline = timeline.flatMap(item => {
+          const day = Number.isFinite(Date.parse(item.time)) ? dayLabel.format(new Date(item.time)) : '';
+          if (!day || day === lastDay) return [item];
+          lastDay = day;
+          return [{key:'day-' + day, day}, item];
+        });
+        const visible = new Set(groupedTimeline.map(item => item.key));
         for (const [key, {element}] of bubbles) {
           if (visible.has(key)) continue;
           element.remove();
           bubbles.delete(key);
         }
         let next = list.firstElementChild;
-        for (const {key, row, pending} of timeline) {
-          const signature = JSON.stringify(row);
+        for (const {key, row, pending, day} of groupedTimeline) {
+          const signature = day || JSON.stringify(row);
           let bubble = bubbles.get(key);
           if (!bubble || bubble.signature !== signature) {
-            const element = pending ? outgoingLine(row) : messageLine(row, path);
+            const element = day ? node('li', 'wa-date-divider', day) : pending ? outgoingLine(row) : messageLine(row, path);
             if (bubble?.element === next) next = next.nextElementSibling;
             bubble?.element.remove();
             bubble = {element, signature};
@@ -675,14 +937,24 @@ window.WhatsAppCRM = (() => {
           if (!append) {
             conversation = result;
             const title = nameOf(conversation);
-            if (heading.textContent !== title) heading.textContent = title;
+            if (heading.textContent !== title) {
+              heading.textContent = title;
+              chatAvatar.textContent = avatarFor(title).textContent;
+            }
             const details = [conversation.phone && conversation.name ? prettyPhone(conversation.phone) : '',
               conversation.contactId ? '' : 'Sem contato vinculado'].filter(Boolean).join(' · ');
             if (contactDetails.textContent !== details) {
               contactDetails.replaceChildren(node('p', 'wa-muted', details));
             }
             contact.hidden = !conversation.contactId || !openContact;
-            deal.hidden = !conversation.dealId || !openDeal;
+            const key = conversation.contactId ? 'contacts/' + conversation.contactId :
+              conversation.companyId ? 'companies/' + conversation.companyId : '';
+            if (noteKey !== key) {
+              noteKey = key;
+              notes = undefined;
+              noteRequest = undefined;
+              if (contextSection === 'Anotações') void loadNotes();
+            }
             updateComposer();
           }
           if (!append && nextCursor && messages.size && !items.some(row => messages.has(row.id))) {
@@ -697,6 +969,7 @@ window.WhatsAppCRM = (() => {
           older.hidden = !cursor;
           state.textContent = messages.size || sentItems.length ? '' : 'Nenhuma mensagem nesta conversa.';
           renderMessages({append});
+          renderContext();
         } catch (error) {
           if (current() && !controller.signal.aborted) state.textContent = error.message;
         } finally {

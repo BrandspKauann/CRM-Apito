@@ -114,7 +114,19 @@ const links = `
   LEFT JOIN brain.contacts p ON p.id=coalesce(d.contact,w.contact_id)`;
 const threadFields = `w.id,w.phone,coalesce(nullif(p.name,''),nullif(w.name,''),nullif(w.phone,''),'Conversa do WhatsApp') AS name,
   coalesce(d.contact,w.contact_id) AS "contactId",coalesce(d.company,p.company) AS "companyId",
-  d.id AS "dealId",w.last_message_at AS "lastMessageAt"`;
+  d.id AS "dealId",d.stage AS "dealStage",w.last_message_at AS "lastMessageAt"`;
+const commercialDetails = `
+  b.name AS "companyName",d.name AS "dealName",d.amount AS "dealAmount",
+  nullif(d.next_action,'') AS "nextAction",d.follow_up_on::text AS "followUpOn",nr.task AS "nextTask"`;
+const commercialJoins = `
+  LEFT JOIN brain.companies b ON b.id=coalesce(d.company,p.company)
+  LEFT JOIN LATERAL (
+    SELECT json_build_object('id',t.id,'title',t.title,'kind',t.kind,
+      'responsible',t.responsible,'dueOn',t.due_on) AS task
+    FROM crm.commercial_tasks t WHERE t.completed_at IS NULL
+      AND (t.deal_id=d.id OR (t.deal_id IS NULL AND t.contact_id=p.id))
+    ORDER BY t.due_on,t.id LIMIT 1
+  ) nr ON true`;
 const previewFields = `left(m.text,240) AS "lastText",m.direction AS "lastDirection",m.kind AS "lastKind"`;
 const previewJoin = `LEFT JOIN LATERAL (
   SELECT direction,text,kind FROM crm.whatsapp_messages WHERE conversation_id=w.id ORDER BY sent_at DESC,id DESC LIMIT 1
@@ -145,10 +157,10 @@ export async function getWhatsAppConversation(query, id, {limit=50,before=null}=
   limit = positiveInteger(limit,100);
   const [date,cursorId] = timestampCursor(before);
   const {rows:[conversation]} = await query(`
-    SELECT ${threadFields}, EXISTS (
+    SELECT ${threadFields},${commercialDetails},EXISTS (
       SELECT FROM crm.whatsapp_connection c WHERE c.id=1 AND c.state='connected'
         AND c.connected_account_id=w.account_id AND c.updated_at >= now()-interval '90 seconds'
-    ) AS "canSend" FROM crm.whatsapp_conversations w ${links}
+    ) AS "canSend" FROM crm.whatsapp_conversations w ${links} ${commercialJoins}
     WHERE w.id=$1 AND w.chat_id NOT LIKE 'group:%'`,[id]);
   if (!conversation) return null;
   const {rows} = await query(`
