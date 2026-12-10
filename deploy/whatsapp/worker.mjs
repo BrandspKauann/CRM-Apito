@@ -9,6 +9,7 @@ import { openAuth } from './auth.mjs';
 import { downloadAudio } from './audio.mjs';
 import { accountIdOf, numberOf, toMessage } from './messages.mjs';
 import { createWhatsAppSender } from './outbound.mjs';
+import { createWhatsAppProfilePhotoWorker } from './profile-photos.mjs';
 import { ingestWhatsAppMessage } from '../../whatsapp-store.mjs';
 import { claimWhatsAppText, finishWhatsAppText, recoverWhatsAppOutbox } from '../../whatsapp-outbox.mjs';
 
@@ -55,22 +56,40 @@ let nextDrainAt = 0;
 let queueWarned = false;
 let sending;
 let nextSendAt = 0;
+let checkingPhoto;
+let nextProfileCheck = 0;
 
 function socketAccount(current) {
   return accountIdOf(auth.state.creds.me?.id) || accountIdOf(current.user?.id);
 }
 
+function activeConnection() {
+  const current = socket;
+  if (stopping || mode !== 'connected' || !current?.ws.isOpen) return null;
+  const accountId = socketAccount(current);
+  return accountId ? {socket:current, accountId} : null;
+}
+
 const sendNext = createWhatsAppSender({
-  connection: () => {
-    const current = socket;
-    if (stopping || mode !== 'connected' || !current?.ws.isOpen) return null;
-    const accountId = socketAccount(current);
-    return accountId ? {socket:current, accountId} : null;
-  },
+  connection: activeConnection,
   claim: accountId => claimWhatsAppText(pool.query.bind(pool), accountId),
   finish: (id, status, providerId) => finishWhatsAppText(pool.query.bind(pool), id, status, providerId),
   messageId: current => generateMessageIDV2(current.user?.id)
 });
+
+const checkNextProfilePhoto = createWhatsAppProfilePhotoWorker({
+  connection: activeConnection,
+  query: pool.query.bind(pool)
+});
+
+function refreshProfilePhoto() {
+  if (checkingPhoto || stopping || Date.now() < nextProfileCheck) return;
+  nextProfileCheck = Date.now() + 5000;
+  checkingPhoto = checkNextProfilePhoto().catch(() => {
+    nextProfileCheck = Date.now() + 60_000;
+    console.error('A atualização de foto de perfil do WhatsApp será retomada em 60 segundos.');
+  }).finally(() => { checkingPhoto = undefined; });
+}
 
 async function transaction(operation) {
   const client = await pool.connect();
@@ -278,7 +297,7 @@ async function shutdown() {
   stopSocket();
   await lifecycle;
   await status(auth.state.creds.me?.id ? 'disconnected' : 'idle').catch(() => {});
-  await Promise.all([draining, sending]);
+  await Promise.all([draining, sending, checkingPhoto]);
   owner.release();
   auth.close();
   await pool.end();
@@ -293,5 +312,6 @@ while (!stopping) {
   await schedule(tick);
   drainQueue();
   drainOutbound();
+  refreshProfilePhoto();
   if (!stopping) await delay(2000);
 }

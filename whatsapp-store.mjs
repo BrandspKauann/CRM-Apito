@@ -24,7 +24,7 @@ function validateMessage(packet) {
     name:providerValue(name,200),text:providerValue(text,16000),historical:historical === true};
 }
 
-function phoneAliases(phone) {
+export function phoneAliases(phone) {
   const aliases = [phone,'00'+phone];
   // A number known to be Brazilian may also be stored as DDD + subscriber.
   if (/^55[1-9][0-9]{9,10}$/.test(phone)) aliases.push(phone.slice(2));
@@ -42,7 +42,7 @@ export async function ingestWhatsAppMessage(transaction, packet) {
       INSERT INTO crm.whatsapp_conversations(account_id,chat_id,phone,name,last_message_at)
       VALUES($1,$2,$3,$4,$5)
       ON CONFLICT (account_id,chat_id) DO UPDATE SET account_id=EXCLUDED.account_id
-      RETURNING id,phone,name,contact_id`,
+      RETURNING id,phone,name,contact_id,company_id,contact_manually_linked`,
       [message.accountId,message.chatId,message.phone,message.name,message.sentAt]);
     const inserted = await client.query(`
       INSERT INTO crm.whatsapp_messages(conversation_id,provider_id,direction,kind,text,sent_at)
@@ -59,7 +59,7 @@ export async function ingestWhatsAppMessage(transaction, packet) {
 
     const phone = thread.phone || message.phone;
     let contactId = thread.contact_id;
-    if (contactId == null && phone) {
+    if (contactId == null && phone && !thread.contact_manually_linked) {
       const {rows} = await client.query(`
         SELECT id FROM brain.contacts
         WHERE phone ~ '^[+]?[0-9 .() -]+$' AND regexp_replace(phone,'[^0-9]','','g')=ANY($1::text[])
@@ -72,7 +72,8 @@ export async function ingestWhatsAppMessage(transaction, packet) {
         name=CASE WHEN $5<>'' AND ($4::timestamptz>=last_message_at OR name='') THEN $5 ELSE name END
       WHERE id=$1`,[thread.id,phone,contactId,message.sentAt,message.name]);
 
-    if (contactId == null && message.direction === 'inbound' && !message.historical) {
+    if (contactId == null && !thread.contact_manually_linked && !thread.company_id &&
+        message.direction === 'inbound' && !message.historical) {
       const displayName = message.name || thread.name;
       await client.query(`
         INSERT INTO crm.commercial_inbox(title,source,source_ref,contact_name,phone,notes,created_by)
@@ -112,14 +113,20 @@ const links = `
   LEFT JOIN crm.commercial_inbox i ON i.source='whatsapp' AND i.source_ref=w.id::text
   LEFT JOIN crm.deals d ON d.id=i.converted_deal_id
   LEFT JOIN brain.contacts p ON p.id=coalesce(d.contact,w.contact_id)`;
+const companyLink = 'coalesce(d.company,w.company_id,p.company)';
 const threadFields = `w.id,w.phone,coalesce(nullif(p.name,''),nullif(w.name,''),nullif(w.phone,''),'Conversa do WhatsApp') AS name,
-  coalesce(d.contact,w.contact_id) AS "contactId",coalesce(d.company,p.company) AS "companyId",
+  coalesce(d.contact,w.contact_id) AS "contactId",p.name AS "contactName",
+  ${companyLink} AS "companyId",coalesce(d.company,w.company_id) AS "directCompanyId",
   d.id AS "dealId",d.stage AS "dealStage",w.last_message_at AS "lastMessageAt"`;
+const photoFields = `(wp.checked_at IS NOT NULL) AS "photoAvailable",wp.checked_at AS "photoVersion"`;
+const photoJoin = `LEFT JOIN crm.whatsapp_profile_photos wp ON wp.conversation_id=w.id AND wp.valid_until>now()
+  AND EXISTS (SELECT FROM crm.whatsapp_connection c WHERE c.id=1 AND c.state='connected'
+    AND c.connected_account_id=w.account_id AND c.updated_at >= now()-interval '90 seconds')`;
 const commercialDetails = `
   b.name AS "companyName",d.name AS "dealName",d.amount AS "dealAmount",
   nullif(d.next_action,'') AS "nextAction",d.follow_up_on::text AS "followUpOn",nr.task AS "nextTask"`;
 const commercialJoins = `
-  LEFT JOIN brain.companies b ON b.id=coalesce(d.company,p.company)
+  LEFT JOIN brain.companies b ON b.id=${companyLink}
   LEFT JOIN LATERAL (
     SELECT json_build_object('id',t.id,'title',t.title,'kind',t.kind,
       'responsible',t.responsible,'dueOn',t.due_on) AS task
@@ -145,8 +152,8 @@ export async function listWhatsAppConversations(query, {limit=30,before=null,q='
           OR ($5<>'' AND strpos(w.phone,$5)>0))` : ''}
       ORDER BY w.last_message_at DESC,w.id DESC LIMIT $3
     )
-    SELECT ${threadFields},${previewFields}
-    FROM recent w ${links} ${previewJoin}
+    SELECT ${threadFields},${previewFields},${photoFields}
+    FROM recent w ${links} ${previewJoin} ${photoJoin}
     ORDER BY w.last_message_at DESC,w.id DESC`,
     search ? [date,id,limit+1,search,/^[+\d ().-]+$/.test(search) ? search.replace(/\D/g,'') : ''] : [date,id,limit+1]);
   return pageResult(rows,limit,row=>Buffer.from(JSON.stringify([new Date(row.lastMessageAt).toISOString(),row.id])).toString('base64url'));
@@ -157,10 +164,10 @@ export async function getWhatsAppConversation(query, id, {limit=50,before=null}=
   limit = positiveInteger(limit,100);
   const [date,cursorId] = timestampCursor(before);
   const {rows:[conversation]} = await query(`
-    SELECT ${threadFields},${commercialDetails},EXISTS (
+    SELECT ${threadFields},${commercialDetails},${photoFields},EXISTS (
       SELECT FROM crm.whatsapp_connection c WHERE c.id=1 AND c.state='connected'
         AND c.connected_account_id=w.account_id AND c.updated_at >= now()-interval '90 seconds'
-    ) AS "canSend" FROM crm.whatsapp_conversations w ${links} ${commercialJoins}
+    ) AS "canSend" FROM crm.whatsapp_conversations w ${links} ${commercialJoins} ${photoJoin}
     WHERE w.id=$1 AND w.chat_id NOT LIKE 'group:%'`,[id]);
   if (!conversation) return null;
   const {rows} = await query(`
@@ -184,10 +191,36 @@ export async function getWhatsAppAudio(query, conversationId, messageId) {
   return audio ?? null;
 }
 
+export async function getWhatsAppPhoto(query, conversationId) {
+  const {rows:[photo]} = await query(`
+    SELECT p.mime_type AS "mimeType",p.content
+    FROM crm.whatsapp_profile_photos p
+    JOIN crm.whatsapp_conversations w ON w.id=p.conversation_id
+    JOIN crm.whatsapp_connection c ON c.id=1 AND c.connected_account_id=w.account_id
+    WHERE w.id=$1 AND w.chat_id NOT LIKE 'group:%' AND p.valid_until>now()
+      AND c.state='connected' AND c.updated_at >= now()-interval '90 seconds'`,[conversationId]);
+  return photo ?? null;
+}
+
+export async function requestWhatsAppPhoto(query, conversationId) {
+  await query(`
+    INSERT INTO crm.whatsapp_profile_photos AS p(conversation_id,requested_at)
+    SELECT w.id,clock_timestamp()
+    FROM crm.whatsapp_conversations w
+    JOIN crm.whatsapp_connection c ON c.id=1 AND c.connected_account_id=w.account_id
+    WHERE w.id=$1 AND w.chat_id NOT LIKE 'group:%' AND c.state='connected'
+      AND c.updated_at >= now()-interval '90 seconds'
+      AND EXISTS (SELECT FROM crm.whatsapp_messages m WHERE m.conversation_id=w.id AND m.direction='inbound')
+    ON CONFLICT (conversation_id) DO UPDATE SET requested_at=EXCLUDED.requested_at
+    WHERE p.requested_at <= now()-interval '30 minutes'
+      AND (p.checked_at IS NULL OR p.checked_at <= now()-interval '30 minutes')
+      AND (p.valid_until IS NULL OR p.valid_until <= now())`,[conversationId]);
+}
+
 export async function getWhatsAppProfile(query, kind, id) {
   id = positiveInteger(id,maxId);
   if (!['contact','company'].includes(kind)) throw new RangeError('Tipo de ficha do WhatsApp inválido.');
-  const match = kind === 'contact' ? 'coalesce(d.contact,w.contact_id)' : 'coalesce(d.company,p.company)';
+  const match = kind === 'contact' ? 'coalesce(d.contact,w.contact_id)' : companyLink;
   const [{rows:[totals]},{rows:items}] = await Promise.all([
     query(`SELECT count(*) FILTER (WHERE m.direction='inbound') AS received,
         count(*) FILTER (WHERE m.direction='outbound') AS sent,max(m.sent_at) AS "lastMessageAt"

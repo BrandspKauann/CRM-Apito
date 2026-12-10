@@ -61,10 +61,33 @@ window.WhatsAppCRM = (() => {
     element.prepend(emblem);
   }
 
-  function avatarFor(name) {
+  function updateAvatar(avatar, name, row) {
     const initials = name.match(/\p{L}+/gu)?.slice(0, 2).map(word => word[0]).join('').toUpperCase() || '#';
-    const avatar = node('span', 'wa-avatar', initials);
+    const url = row?.photoAvailable && row.id != null ?
+      base + '/conversations/' + encodeURIComponent(row.id) + '/photo?v=' + encodeURIComponent(row.photoVersion || '') : '';
+    if (avatar.dataset.initials === initials && avatar.dataset.photo === url) return;
+    avatar.dataset.initials = initials;
+    avatar.dataset.photo = url;
+    avatar.classList.remove('wa-has-photo');
+    avatar.textContent = initials;
+    if (url) {
+      const image = node('img');
+      image.alt = '';
+      image.decoding = 'async';
+      image.loading = 'lazy';
+      image.addEventListener('load', () => {
+        if (image.parentNode === avatar) avatar.classList.add('wa-has-photo');
+      });
+      image.addEventListener('error', () => image.remove());
+      image.src = url;
+      avatar.append(image);
+    }
+  }
+
+  function avatarFor(name, row) {
+    const avatar = node('span', 'wa-avatar');
     avatar.setAttribute('aria-hidden', 'true');
+    updateAvatar(avatar, name, row);
     return avatar;
   }
 
@@ -82,6 +105,222 @@ window.WhatsAppCRM = (() => {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw Error(typeof body.error === 'string' ? body.error : 'Não foi possível concluir a consulta ao WhatsApp.');
     return body;
+  }
+
+  function openLinkDialog({host, apiFetch, path, conversation, showIcon, signal, initialKind, onSave}) {
+    if (signal.aborted || host.querySelector('.wa-link-dialog')) return;
+    const dialog = node('dialog', 'wa-link-dialog');
+    dialog.setAttribute('aria-labelledby', 'wa-link-title');
+    const title = node('h2', '', 'Vincular contato ou empresa');
+    title.id = 'wa-link-title';
+    const close = iconButton('Fechar vínculos', showIcon('close'), () => dialog.close());
+    const heading = node('header', 'wa-link-heading');
+    heading.append(title, close);
+    const tabs = node('nav', 'wa-link-tabs');
+    tabs.setAttribute('aria-label', 'Tipo de cadastro');
+    const kindLabels = {contact:'Contato', company:'Empresa'};
+    const choices = new Map();
+    const fields = node('div', 'wa-link-body');
+    const currentLink = node('div', 'wa-link-current');
+    const main = node('div', 'wa-link-main');
+    fields.append(currentLink, main);
+    const footer = node('footer', 'wa-link-footer');
+    const feedback = node('p', 'wa-link-feedback');
+    feedback.setAttribute('role', 'status');
+    const buttons = node('div', 'wa-actions');
+    const cancel = button('Cancelar', () => dialog.close());
+    const save = button('Salvar vínculos', saveChanges, 'wa-button wa-primary');
+    save.disabled = true;
+    buttons.append(cancel, save);
+    footer.append(feedback, buttons);
+    dialog.append(heading, tabs, fields, footer);
+    host.append(dialog);
+
+    let kind = initialKind;
+    let saving = false;
+    let searchController;
+    let timer;
+    const original = {
+      contact: {id:conversation.contactId, name:conversation.contactName || nameOf(conversation)},
+      company: {id:conversation.companyId, name:conversation.companyName}
+    };
+    const pick = Object.fromEntries(Object.entries(kindLabels).map(([key,label]) => [key, button(label, () => showTab(key))]));
+    tabs.append(...Object.values(pick));
+
+    function closeDialog() { if (dialog.open) dialog.close(); }
+    signal.addEventListener('abort', closeDialog, {once:true});
+    dialog.addEventListener('close', () => {
+      signal.removeEventListener('abort', closeDialog);
+      clearTimeout(timer);
+      searchController?.abort();
+      dialog.remove();
+    }, {once:true});
+    dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+
+    function renderSelection() {
+      const pending = choices.has(kind);
+      const selection = pending ? choices.get(kind) : original[kind];
+      const row = node('div', 'wa-link-summary');
+      const cap = node('span', 'wa-muted', pending ? 'Alteração pendente' : 'Vínculo atual');
+      row.append(cap, node('strong', '', selection?.name && (selection.id || pending) ? selection.name : 'Sem vínculo'));
+      const actions = node('div', 'wa-actions');
+      if (pending) actions.append(button('Desfazer', () => {
+        choices.delete(kind);
+        renderSelection();
+      }));
+      const inherited = kind === 'company' && !conversation.directCompanyId && Boolean(original.company.id);
+      if (selection?.id && !inherited) actions.append(button('Remover vínculo', () => {
+        choices.set(kind, null);
+        renderSelection();
+      }));
+      if (!pending && inherited && selection?.id) row.append(node('span', 'wa-muted', 'Empresa do contato vinculado'));
+      currentLink.replaceChildren(row, actions);
+      save.disabled = saving || choices.size === 0;
+    }
+
+    function showTab(next, focus = true) {
+      if (saving) return;
+      kind = next;
+      feedback.textContent = '';
+      for (const [key, tab] of Object.entries(pick)) tab.setAttribute('aria-pressed', String(key === kind));
+      renderSelection();
+      renderSearch(focus);
+    }
+
+    function renderSearch(focus) {
+      clearTimeout(timer);
+      searchController?.abort();
+      const searchingKind = kind;
+      const queryLabel = node('label', 'wa-composer-label', 'Buscar ' + kindLabels[kind].toLowerCase());
+      const input = node('input');
+      input.type = 'search';
+      input.maxLength = 100;
+      input.placeholder = kind === 'contact' ? 'Nome, telefone ou e-mail' : 'Nome ou cidade';
+      queryLabel.append(input);
+      const add = button(kind === 'contact' ? 'Criar contato' : 'Criar empresa', renderCreate);
+      const tools = node('div', 'wa-link-tools');
+      tools.append(queryLabel, add);
+      const result = node('div', 'wa-link-results');
+      result.append(node('p', 'wa-muted', 'Digite para buscar nos cadastros do CRM.'));
+      main.replaceChildren(tools, result);
+      if (searchingKind === 'contact' && conversation.phone) {
+        const lookup = button('Buscar pelo número da conversa', () => {
+          input.value = prettyPhone(conversation.phone);
+          queueSearch('', true);
+        });
+        lookup.classList.add('wa-link-phone-lookup');
+        main.insertBefore(lookup, result);
+      }
+      if (focus) input.focus();
+      input.addEventListener('input', () => queueSearch(input.value.trim()));
+
+      function queueSearch(term, byConversation = false) {
+        clearTimeout(timer);
+        searchController?.abort();
+        if (!byConversation && term.length < 2) {
+          result.replaceChildren(node('p', 'wa-muted', 'Digite pelo menos dois caracteres.'));
+          return;
+        }
+        timer = setTimeout(async () => {
+          const controller = new AbortController();
+          searchController = controller;
+          result.replaceChildren(node('p', 'wa-muted', 'Buscando cadastros…'));
+          try {
+            const params = new URLSearchParams({kind:searchingKind, q:term});
+            const body = await request(apiFetch, path + '/links?' + params, {signal:controller.signal});
+            if (controller.signal.aborted || !dialog.open) return;
+            const items = Array.isArray(body.items) ? body.items : [];
+            const options = items.map(row => {
+              const option = button('', () => {
+                choices.set(searchingKind, {id:row.id,name:row.name});
+                renderSelection();
+                for (const entry of result.querySelectorAll('button')) entry.setAttribute('aria-pressed', String(entry === option));
+              }, 'wa-link-option');
+              const selection = choices.has(searchingKind) ? choices.get(searchingKind) : original[searchingKind];
+              option.setAttribute('aria-pressed', String(selection?.id === row.id));
+              const subtitle = [row.phone, row.email, row.companyName, row.city].filter(Boolean).join(' · ');
+              option.append(node('strong', '', row.name));
+              if (subtitle) option.append(node('span', 'wa-muted', subtitle));
+              return option;
+            });
+            result.replaceChildren(...(options.length ? options : [node('p', 'wa-muted', 'Nenhum cadastro encontrado.')]));
+          } catch (error) {
+            if (!controller.signal.aborted && dialog.open) result.replaceChildren(node('p', 'wa-muted', error.message));
+          }
+        }, byConversation ? 0 : 230);
+      }
+    }
+
+    function renderCreate() {
+      clearTimeout(timer);
+      searchController?.abort();
+      const contact = kind === 'contact';
+      const form = node('form', 'wa-link-create');
+      const nameLabel = node('label', 'wa-composer-label', contact ? 'Nome do contato' : 'Nome da empresa');
+      const name = node('input');
+      name.required = true;
+      name.maxLength = 200;
+      nameLabel.append(name);
+      const detailLabel = node('label', 'wa-composer-label', contact ? 'E-mail (opcional)' : 'Cidade (opcional)');
+      const detail = node('input');
+      detail.type = contact ? 'email' : 'text';
+      detail.maxLength = contact ? 254 : 120;
+      detailLabel.append(detail);
+      form.append(nameLabel, detailLabel);
+      if (contact && conversation.phone) {
+        form.append(node('p', 'wa-muted', 'Telefone da conversa: ' + prettyPhone(conversation.phone)));
+      }
+      const actions = node('div', 'wa-actions');
+      const apply = node('button', 'wa-button wa-primary', contact ? 'Usar novo contato' : 'Usar nova empresa');
+      apply.type = 'submit';
+      actions.append(button('Voltar à busca', () => renderSearch(true)), apply);
+      form.append(actions);
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const value = name.value.trim();
+        if (!value) return name.focus();
+        choices.set(kind, {name:value, create:true, [contact ? 'email' : 'city']:detail.value.trim()});
+        renderSelection();
+        renderSearch(false);
+        save.focus();
+      });
+      main.replaceChildren(form);
+      name.focus();
+    }
+
+    async function saveChanges() {
+      if (saving || choices.size === 0) return;
+      const data = {};
+      for (const [key, value] of choices) {
+        if (value?.create) {
+          const {create, ...record} = value;
+          data[key === 'contact' ? 'createContact' : 'createCompany'] = record;
+        } else data[key + 'Id'] = value?.id ?? null;
+      }
+      saving = true;
+      save.disabled = close.disabled = cancel.disabled = true;
+      tabs.inert = fields.inert = true;
+      feedback.textContent = 'Salvando vínculos…';
+      try {
+        const body = await request(apiFetch, path + '/links', {
+          method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data), signal
+        });
+        if (!body.conversation) throw Error('Não foi possível atualizar a conversa.');
+        if (dialog.open) {
+          dialog.close();
+          onSave(body.conversation);
+        }
+      } catch (error) {
+        if (dialog.open) feedback.textContent = error.message;
+      } finally {
+        saving = false;
+        save.disabled = close.disabled = cancel.disabled = false;
+        tabs.inert = fields.inert = false;
+      }
+    }
+
+    dialog.showModal();
+    showTab(kind);
   }
 
   function messagePagePath(path, cursor, search) {
@@ -133,7 +372,7 @@ window.WhatsAppCRM = (() => {
     const el = button('', () => open(row.id), 'wa-conversation');
     el.setAttribute('aria-pressed', String(String(row.id) === String(selectedId)));
     const name = nameOf(row);
-    const avatar = avatarFor(name);
+    const avatar = avatarFor(name, row);
     const summary = node('span', 'wa-conversation-summary');
     const head = node('span', 'wa-conversation-head');
     const recent = Date.now() - Date.parse(row.lastMessageAt) < 86_400_000;
@@ -259,6 +498,8 @@ window.WhatsAppCRM = (() => {
     let refreshSelectedThread;
     let updateSelectedComposer;
     const drafts = new Map();
+    const requestedPhotos = new Set();
+    let linksRevision = 0;
     let pairUntil = 0;
     let pollTimer;
     let expiryTimer;
@@ -502,12 +743,13 @@ window.WhatsAppCRM = (() => {
       nextInboxRefresh = Date.now() + 10_000;
       const controller = new AbortController();
       conversationRequest = controller;
+      const revision = linksRevision;
       update.disabled = moreConversations.disabled = true;
       try {
         const {items, nextCursor} = await request(apiFetch,
           messagePagePath('/conversations', append ? conversationCursor : null, searchTerm),
           {signal:controller.signal});
-        if (!current() || controller.signal.aborted) return;
+        if (!current() || controller.signal.aborted || revision !== linksRevision) return;
         if (!Array.isArray(items)) throw Error('As conversas estão indisponíveis.');
         const merged = append || loadedConversationPages ? [...conversations, ...items] : items;
         const result = [...new Map(merged.map(row => [row.id, row])).values()]
@@ -589,12 +831,14 @@ window.WhatsAppCRM = (() => {
       const refresh = iconButton('Atualizar mensagens', getIcon('refresh'), () => Promise.all([readConnection(), refreshThread()]));
       const contact = iconButton('Abrir contato', getIcon('users'), () => openContact?.(conversation?.contactId));
       contact.hidden = true;
+      const manageLink = iconButton('Vincular contato ou empresa', getIcon('building'), () => editLinks('contact'));
+      manageLink.disabled = true;
       contextToggle = iconButton('Detalhes da conversa', getIcon('panel'), () => showContext(!layout.classList.contains('show-context')),
         'wa-button wa-icon-button wa-context-toggle');
       context.id = 'wa-conversation-context';
       contextToggle.setAttribute('aria-controls', context.id);
       contextToggle.setAttribute('aria-expanded', 'false');
-      actions.append(contact, refresh, contextToggle);
+      actions.append(contact, manageLink, refresh, contextToggle);
       header.append(chatLabel, actions);
       const state = node('p', 'wa-muted', 'Carregando mensagens…');
       state.setAttribute('role', 'status');
@@ -680,7 +924,7 @@ window.WhatsAppCRM = (() => {
         const copy = node('div');
         copy.append(node('h3', '', name));
         if (conversation.phone) copy.append(node('p', 'wa-muted', prettyPhone(conversation.phone)));
-        row.append(avatarFor(name), copy);
+        row.append(avatarFor(name, conversation), copy);
         if (conversation.contactId && openContact) {
           row.append(iconButton('Editar contato', getIcon('edit'), () => openContact(conversation.contactId)));
         }
@@ -717,16 +961,19 @@ window.WhatsAppCRM = (() => {
         const signature = JSON.stringify([contextSection, conversation, [...messages.keys()].slice(-15), notes]);
         if (contextSignature === signature) return;
         contextSignature = signature;
-        const {dealId, dealName, dealStage, dealAmount, nextTask, nextAction, followUpOn, companyId, companyName, contactId, phone} = conversation;
+        const {dealId, dealName, dealStage, dealAmount, nextTask, nextAction, followUpOn, companyId, companyName,
+          contactId, contactName, phone} = conversation;
         const grid = node('dl', 'wa-context-grid');
         const body = [profile()];
         if (contextSection === 'Comercial') {
-          addField(grid, 'Vínculo comercial', dealId ? 'Oportunidade vinculada' : contactId ? 'Contato cadastrado' : 'Sem vínculo');
+          addField(grid, 'Contato', contactName || (contactId ? nameOf(conversation) : ''), contactId && openContact && (() => openContact(contactId)));
+          addField(grid, 'Empresa', companyName, companyName && companyId && openCompany && (() => openCompany(companyId)));
           addField(grid, 'Etapa do funil', dealStage);
           addField(grid, 'Valor potencial', dealAmount == null ? '' : currency.format(Number(dealAmount)));
           addField(grid, 'Oportunidade', dealName, dealName && dealId && openDeal && (() => openDeal(dealId)));
           body.push(grid);
           const actions = node('div', 'wa-context-actions');
+          actions.append(button('Gerenciar vínculos', () => editLinks('contact')));
           if (dealId && openDeal) actions.append(button('Abrir negócio', () => openDeal(dealId), 'wa-button wa-primary'));
           if (nextTask?.id && openTask) actions.append(button('Abrir tarefa', () => openTask(nextTask.id)));
           if (actions.childElementCount) body.push(actions);
@@ -748,6 +995,9 @@ window.WhatsAppCRM = (() => {
           addField(grid, 'Canal da conversa', 'WhatsApp');
           addField(grid, 'Última mensagem', formatDate(conversation.lastMessageAt));
           body.push(grid);
+          const actions = node('div', 'wa-context-actions');
+          actions.append(button('Gerenciar vínculos', () => editLinks('company')));
+          body.push(actions);
         } else if (contextSection === 'Histórico') {
           body.push(historyEvents(15));
         } else if (!contactId && !companyId) {
@@ -765,6 +1015,53 @@ window.WhatsAppCRM = (() => {
           body.push(history);
         }
         contextBody.replaceChildren(...body);
+      }
+
+      function editLinks(initialKind) {
+        if (!active() || !conversation) return;
+        openLinkDialog({
+          host:root, apiFetch, path, conversation, showIcon:getIcon, signal:controller.signal, initialKind,
+          onSave: result => {
+            linksRevision++;
+            updateConversation(result);
+            renderContext();
+            conversations = conversations.map(row => String(row.id) === id ? {...row,...result} : row);
+            renderConversations();
+            nextInboxRefresh = 0;
+            void loadConversations();
+            manageLink.focus({preventScroll:true});
+          }
+        });
+      }
+
+      function updateConversation(result) {
+        conversation = result;
+        const title = nameOf(result);
+        if (heading.textContent !== title) heading.textContent = title;
+        updateAvatar(chatAvatar, title, result);
+        const details = [result.phone && result.name ? prettyPhone(result.phone) : '',
+          result.contactId || result.companyId ? '' : 'Sem contato ou empresa vinculados'].filter(Boolean).join(' · ');
+        if (contactDetails.textContent !== details) {
+          contactDetails.replaceChildren(node('p', 'wa-muted', details));
+        }
+        contact.hidden = !result.contactId || !openContact;
+        manageLink.disabled = false;
+        const key = result.contactId ? 'contacts/' + result.contactId :
+          result.companyId ? 'companies/' + result.companyId : '';
+        if (noteKey !== key) {
+          noteKey = key;
+          notes = undefined;
+          noteRequest = undefined;
+          if (contextSection === 'Anotações') void loadNotes();
+        }
+        updateComposer();
+        if (canSend() && result.canSend && typeof result.photoAvailable === 'boolean' && !requestedPhotos.has(id)) {
+          requestedPhotos.add(id);
+          void request(apiFetch, path + '/photo', {method:'POST', signal:controller.signal,
+            headers:{'Content-Type':'application/json'}, body:'{}'}).catch(() => {
+            if (controller.signal.aborted) requestedPhotos.delete(id);
+          });
+        }
       }
 
       async function loadNotes() {
@@ -926,6 +1223,7 @@ window.WhatsAppCRM = (() => {
       async function loadMessages(append) {
         if (loadingMessages) return;
         loadingMessages = true;
+        const revision = linksRevision;
         older.disabled = true;
         refresh.disabled = true;
         try {
@@ -934,29 +1232,7 @@ window.WhatsAppCRM = (() => {
             {signal: controller.signal});
           if (!active()) return;
           if (!result || !Array.isArray(items)) throw Error('A conversa está indisponível.');
-          if (!append) {
-            conversation = result;
-            const title = nameOf(conversation);
-            if (heading.textContent !== title) {
-              heading.textContent = title;
-              chatAvatar.textContent = avatarFor(title).textContent;
-            }
-            const details = [conversation.phone && conversation.name ? prettyPhone(conversation.phone) : '',
-              conversation.contactId ? '' : 'Sem contato vinculado'].filter(Boolean).join(' · ');
-            if (contactDetails.textContent !== details) {
-              contactDetails.replaceChildren(node('p', 'wa-muted', details));
-            }
-            contact.hidden = !conversation.contactId || !openContact;
-            const key = conversation.contactId ? 'contacts/' + conversation.contactId :
-              conversation.companyId ? 'companies/' + conversation.companyId : '';
-            if (noteKey !== key) {
-              noteKey = key;
-              notes = undefined;
-              noteRequest = undefined;
-              if (contextSection === 'Anotações') void loadNotes();
-            }
-            updateComposer();
-          }
+          if (!append && revision === linksRevision) updateConversation(result);
           if (!append && nextCursor && messages.size && !items.some(row => messages.has(row.id))) {
             // After a long pause the newest page may sit entirely after the stored one.
             // Restart pagination so intermediate messages remain reachable.

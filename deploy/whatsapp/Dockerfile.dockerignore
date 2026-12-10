@@ -11,3 +11,4 @@
 !whatsapp-outbox.mjs
 !deploy/whatsapp/audio.mjs
 !whatsapp-audio.mjs
+!deploy/whatsapp/profile-photos.mjs

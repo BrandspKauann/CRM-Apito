@@ -1,6 +1,8 @@
 import {
-  listWhatsAppConversations, getWhatsAppConversation, getWhatsAppProfile, getWhatsAppAudio
+  listWhatsAppConversations, getWhatsAppConversation, getWhatsAppProfile, getWhatsAppAudio,
+  getWhatsAppPhoto, requestWhatsAppPhoto
 } from './whatsapp-store.mjs';
+import {saveWhatsAppLinks, searchWhatsAppLinks} from './whatsapp-links.mjs';
 import {
   getWhatsAppSupportGroupText, listWhatsAppOutbox, openWhatsAppConversation,
   queueWhatsAppSupportGroupText, queueWhatsAppText, WhatsAppOutboxError
@@ -75,6 +77,35 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
   const params = new URLSearchParams(search);
 
   try {
+    const details = /^conversations\/([^/]+)\/(links|photo)$/.exec(endpoint);
+    if (details) {
+      const id = identifier(details[1]);
+      if (details[2] === 'photo') {
+        if (req.method === 'POST') {
+          if (!allowedWrite()) return send(403,{error:'Origem ou formato inválido.'});
+          await requestWhatsAppPhoto(query,id);
+          return send(202,{});
+        }
+        if (req.method !== 'GET' && req.method !== 'HEAD') return send(405,{error:'Método inválido.'});
+        const photo = await getWhatsAppPhoto(query,id);
+        if (!photo) return send(404,{error:'Foto de perfil indisponível.'});
+        res.writeHead(200,{
+          'Content-Type':photo.mimeType,'Content-Length':photo.content.length,'Cache-Control':'private, no-store',
+          'X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'
+        }).end(req.method === 'HEAD' ? undefined : photo.content);
+        return true;
+      }
+      if (req.method === 'GET') {
+        const result = await searchWhatsAppLinks(query,id,{kind:params.get('kind'),q:params.get('q')});
+        return result ? send(200,result) : send(404,{error:'Conversa não encontrada.'});
+      }
+      if (req.method !== 'PATCH') return send(405,{error:'Método inválido.'});
+      if (!allowedWrite()) return send(403,{error:'Origem ou formato inválido.'});
+      const body = await readJson(req,res);
+      if (body === undefined) return true;
+      const result = await saveWhatsAppLinks(transaction,id,body);
+      return result ? send(200,result) : send(404,{error:'Conversa não encontrada.'});
+    }
     const audio = /^conversations\/([^/]+)\/messages\/([^/]+)\/audio$/.exec(endpoint);
     if (audio) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405,{error:'Método inválido.'});
@@ -152,7 +183,7 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
   } catch (error) {
     if (error instanceof WhatsAppOutboxError) return send(error.status, {error:error.message});
     if (error instanceof RangeError) return send(400, {error:error.message});
-    if (error.code === '42P01') return send(503, {error:'O serviço de WhatsApp ainda está sendo configurado.'});
+    if (['42P01','42703'].includes(error.code)) return send(503, {error:'O serviço de WhatsApp ainda está sendo configurado.'});
     throw error;
   }
 }
