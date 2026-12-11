@@ -1,4 +1,5 @@
 import {maxWhatsAppAudioBytes, normalizeWhatsAppAudioType} from './whatsapp-audio.mjs';
+import {maxWhatsAppDocumentBytes, whatsappDocumentDetails} from './whatsapp-documents.mjs';
 
 const maxId = 2147483647;
 const phonePattern = /^[0-9]{7,15}$/;
@@ -35,6 +36,8 @@ export async function ingestWhatsAppMessage(transaction, packet) {
   const message = validateMessage(packet);
   const audioType = message.kind === 'audio' && normalizeWhatsAppAudioType(packet.audio?.mimeType);
   const audio = packet.audio?.data;
+  const document = message.kind === 'document' && whatsappDocumentDetails(packet.document);
+  const documentContent = packet.document?.data;
   return transaction(async client => {
     // The conflict update takes a row lock so retries and simultaneous first messages
     // resolve the same conversation even if two workers overlap during a restart.
@@ -54,6 +57,13 @@ export async function ingestWhatsAppMessage(transaction, packet) {
         INSERT INTO crm.whatsapp_audio(conversation_id,provider_id,mime_type,content)
         VALUES($1,$2,$3,$4) ON CONFLICT (conversation_id,provider_id) DO NOTHING`,
         [thread.id,message.messageId,audioType,audio]);
+    }
+    if (document && Buffer.isBuffer(documentContent) && documentContent.length &&
+        documentContent.length <= maxWhatsAppDocumentBytes) {
+      await client.query(`
+        INSERT INTO crm.whatsapp_documents(conversation_id,provider_id,name,mime_type,content)
+        VALUES($1,$2,$3,$4,$5) ON CONFLICT (conversation_id,provider_id) DO NOTHING`,
+        [thread.id,message.messageId,document.name,document.mimeType,documentContent]);
     }
     if (!inserted.rowCount) return {inserted:false,conversationId:thread.id};
 
@@ -173,10 +183,15 @@ export async function getWhatsAppConversation(query, id, {limit=50,before=null}=
   const {rows} = await query(`
     SELECT m.id,m.provider_id AS "providerId",m.direction,m.kind,m.text,m.sent_at AS "sentAt",
       EXISTS (SELECT FROM crm.whatsapp_audio a
-        WHERE a.conversation_id=m.conversation_id AND a.provider_id=m.provider_id) AS "audioAvailable"
+        WHERE a.conversation_id=m.conversation_id AND a.provider_id=m.provider_id) AS "audioAvailable",
+      tr.text AS "transcriptText",tr.status AS "transcriptStatus",
+      CASE WHEN d.conversation_id IS NOT NULL THEN
+        json_build_object('name',d.name,'mimeType',d.mime_type,'size',d.size) END AS attachment
     FROM crm.whatsapp_messages m
-    WHERE conversation_id=$1 AND ($2::timestamptz IS NULL OR (sent_at,id)<($2::timestamptz,$3::int))
-    ORDER BY sent_at DESC,id DESC LIMIT $4`,[id,date,cursorId,limit+1]);
+    LEFT JOIN crm.whatsapp_documents d ON d.conversation_id=m.conversation_id AND d.provider_id=m.provider_id
+    LEFT JOIN crm.whatsapp_audio_transcripts tr ON tr.conversation_id=m.conversation_id AND tr.provider_id=m.provider_id
+    WHERE m.conversation_id=$1 AND ($2::timestamptz IS NULL OR (m.sent_at,m.id)<($2::timestamptz,$3::int))
+    ORDER BY m.sent_at DESC,m.id DESC LIMIT $4`,[id,date,cursorId,limit+1]);
   return {conversation,...pageResult(rows,limit,row=>Buffer.from(JSON.stringify([new Date(row.sentAt).toISOString(),row.id])).toString('base64url'))};
 }
 
@@ -189,6 +204,17 @@ export async function getWhatsAppAudio(query, conversationId, messageId) {
     WHERE w.id=$1 AND m.id=$2 AND w.chat_id NOT LIKE 'group:%' AND m.kind='audio'`,
     [positiveInteger(conversationId,maxId),positiveInteger(messageId,maxId)]);
   return audio ?? null;
+}
+
+export async function getWhatsAppDocument(query, conversationId, messageId) {
+  const {rows:[document]} = await query(`
+    SELECT d.name,d.mime_type AS "mimeType",d.content
+    FROM crm.whatsapp_messages m
+    JOIN crm.whatsapp_documents d ON d.conversation_id=m.conversation_id AND d.provider_id=m.provider_id
+    JOIN crm.whatsapp_conversations w ON w.id=m.conversation_id
+    WHERE w.id=$1 AND m.id=$2 AND w.chat_id NOT LIKE 'group:%' AND m.kind='document'`,
+    [positiveInteger(conversationId,maxId),positiveInteger(messageId,maxId)]);
+  return document ?? null;
 }
 
 export async function getWhatsAppPhoto(query, conversationId) {

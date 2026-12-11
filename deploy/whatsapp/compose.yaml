@@ -9,6 +9,8 @@ services:
       - session:/state
     networks:
       - backend
+    tmpfs:
+      - /tmp:size=16777216,mode=1777,noexec,nosuid,nodev
     init: true
     restart: unless-stopped
     read_only: true

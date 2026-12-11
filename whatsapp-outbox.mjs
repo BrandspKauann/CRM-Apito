@@ -1,9 +1,15 @@
+import {createHash} from 'node:crypto';
+import {decodeWhatsAppDocument} from './whatsapp-documents.mjs';
+
 const directId = /^(?:[0-9]{7,15}(?:@(?:s\.whatsapp\.net|c\.us))?|[0-9]{1,30}@lid)$/;
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const receipt = /^[\w.-]{1,160}$/;
 const expiresAfter = "interval '10 minutes'";
 const itemFields = 'id,text,status,created_at AS "createdAt",updated_at AS "updatedAt"';
 const supportGroup = 'group:central-support';
+const attachmentFields = `CASE WHEN document_content IS NOT NULL THEN
+  json_build_object('name',document_name,'mimeType',document_mime_type,'size',octet_length(document_content))
+  END AS attachment`;
 
 export class WhatsAppOutboxError extends Error {
   constructor(status, message) {
@@ -88,10 +94,12 @@ export function queueWhatsAppSupportGroupText(transaction, message) {
   return queueText(transaction, null, message);
 }
 
-async function queueText(transaction, conversationId, {text,requestId,author}) {
+async function queueText(transaction, conversationId, {text,requestId,author,attachment}) {
   const group = conversationId === null;
+  const document = !group && attachment != null ? decodeWhatsAppDocument(attachment) : null;
+  const digest = document ? createHash('sha256').update(document.content).digest('hex') : null;
   text = typeof text === 'string' ? text.trim() : '';
-  if (!text || text.length > 4000 || text.includes('\u0000')) {
+  if ((!text && !document) || text.length > 4000 || text.includes('\u0000')) {
     throw new RangeError('Escreva uma mensagem de até 4.000 caracteres.');
   }
   validateRequest(requestId, author);
@@ -99,13 +107,16 @@ async function queueText(transaction, conversationId, {text,requestId,author}) {
     const query = client.query.bind(client);
     async function priorRequest() {
       const {rows:[previous]} = await query(`
-        SELECT ${itemFields}, conversation_id,author,
+        SELECT ${itemFields},${attachmentFields}, conversation_id,author,
+          CASE WHEN document_content IS NOT NULL THEN encode(sha256(document_content),'hex') END AS "documentDigest",
           (SELECT chat_id FROM crm.whatsapp_conversations WHERE id=o.conversation_id) AS "chatId"
         FROM crm.whatsapp_outbox o WHERE request_id=$1::uuid`,[requestId]);
       if (!previous) return null;
-      const {conversation_id: storedConversation, author: storedAuthor, chatId, ...item} = previous;
+      const {conversation_id: storedConversation, author: storedAuthor, chatId, documentDigest, ...item} = previous;
       const sameTarget = group ? chatId === supportGroup : storedConversation === conversationId && directId.test(chatId);
-      if (!sameTarget || storedAuthor !== author || item.text !== text) {
+      const sameDocument = (documentDigest ?? null) === digest && (!document ||
+        (item.attachment?.name === document.name && item.attachment.mimeType === document.mimeType));
+      if (!sameTarget || storedAuthor !== author || item.text !== text || !sameDocument) {
         throw new WhatsAppOutboxError(409,'Este pedido já está associado a outro envio.');
       }
       return item;
@@ -133,7 +144,12 @@ async function queueText(transaction, conversationId, {text,requestId,author}) {
         throw new WhatsAppOutboxError(409,'Esta conversa pertence a outro número conectado.');
       }
     }
-    const {rows:[created]} = await query(`
+    const {rows:[created]} = document ? await query(`
+      INSERT INTO crm.whatsapp_outbox(request_id,conversation_id,text,author,
+        document_name,document_mime_type,document_content)
+      VALUES($1::uuid,$2,$3,$4,$5,$6,$7)
+      ON CONFLICT (request_id) DO NOTHING RETURNING ${itemFields},${attachmentFields}`,
+      [requestId,targetId,text,author,document.name,document.mimeType,document.content]) : await query(`
       INSERT INTO crm.whatsapp_outbox(request_id,conversation_id,text,author)
       VALUES($1::uuid,$2,$3,$4) ON CONFLICT (request_id) DO NOTHING RETURNING ${itemFields}`,
       [requestId,targetId,text,author]);
@@ -157,7 +173,7 @@ export async function listWhatsAppOutbox(query, conversationId) {
     SELECT id FROM crm.whatsapp_conversations WHERE id=$1 AND chat_id NOT LIKE 'group:%'`,[conversationId]);
   if (!rowCount) return null;
   const {rows:items} = await query(`
-    SELECT o.id,o.text,o.provider_id AS "providerId", CASE WHEN status='queued' AND automation_run_id IS NULL AND created_at < now()-${expiresAfter}
+    SELECT o.id,o.text,o.provider_id AS "providerId",${attachmentFields},CASE WHEN status='queued' AND automation_run_id IS NULL AND created_at < now()-${expiresAfter}
       THEN 'failed' ELSE status END AS status, created_at AS "createdAt", updated_at AS "updatedAt"
     FROM crm.whatsapp_outbox o WHERE o.conversation_id=$1
       AND (o.status NOT IN ('accepted','unknown') OR NOT EXISTS (
@@ -204,7 +220,9 @@ export async function claimWhatsAppText(query, accountId) {
     )
     UPDATE crm.whatsapp_outbox o SET status='sending',updated_at=clock_timestamp()
     FROM reserved WHERE o.id=reserved.id
-    RETURNING o.id,o.conversation_id AS "conversationId",reserved.account_id AS "accountId",reserved.chat_id AS "chatId",o.text`,
+    RETURNING o.id,o.conversation_id AS "conversationId",reserved.account_id AS "accountId",
+      reserved.chat_id AS "chatId",o.text,o.document_name AS "documentName",
+      o.document_mime_type AS "documentMimeType",o.document_content AS "documentContent"`,
     [accountId]);
   return job ?? null;
 }
@@ -219,11 +237,19 @@ export async function finishWhatsAppText(query, id, status, providerId=null) {
   await query(`
     WITH finished AS (
       UPDATE crm.whatsapp_outbox SET status=$2,provider_id=$3,updated_at=clock_timestamp()
-      WHERE id=$1 AND status='sending' RETURNING conversation_id,status,provider_id,text,updated_at
+      WHERE id=$1 AND status='sending' RETURNING conversation_id,status,provider_id,text,updated_at,
+        document_name,document_mime_type,document_content
     ), recorded AS (
       INSERT INTO crm.whatsapp_messages(conversation_id,provider_id,direction,kind,text,sent_at)
-      SELECT conversation_id,provider_id,'outbound','text',text,updated_at
+      SELECT conversation_id,provider_id,'outbound',
+        CASE WHEN document_content IS NULL THEN 'text' ELSE 'document' END,text,updated_at
       FROM finished WHERE status='accepted'
+      ON CONFLICT (conversation_id,provider_id) DO NOTHING RETURNING conversation_id,provider_id
+    ), attached AS (
+      INSERT INTO crm.whatsapp_documents(conversation_id,provider_id,name,mime_type,content)
+      SELECT f.conversation_id,f.provider_id,f.document_name,f.document_mime_type,f.document_content
+      FROM finished f LEFT JOIN recorded r USING(conversation_id,provider_id)
+      WHERE f.status='accepted' AND f.document_content IS NOT NULL
       ON CONFLICT (conversation_id,provider_id) DO NOTHING
     )
     UPDATE crm.whatsapp_conversations w SET last_message_at=greatest(last_message_at,f.updated_at)

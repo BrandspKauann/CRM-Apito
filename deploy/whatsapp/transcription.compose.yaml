@@ -1,0 +1,53 @@
+services:
+  whisper:
+    image: apito-whisper-local:small
+    build:
+      context: ../..
+      dockerfile: deploy/whatsapp/whisper.Dockerfile
+    networks:
+      - reconhecimento
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    cpus: 0.85
+    mem_limit: 1900m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 45s
+      start_period: 60s
+      timeout: 5s
+      retries: 3
+
+  transcricao:
+    build:
+      context: ../..
+      dockerfile: deploy/whatsapp/transcription.Dockerfile
+    secrets:
+      - database_url
+    networks:
+      - reconhecimento
+      - backend
+    depends_on:
+      whisper:
+        condition: service_healthy
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+
+secrets:
+  database_url:
+    file: ${TRANSCRIPTION_DB_URL_FILE:?Configure o arquivo privado de conexão da transcrição}
+
+networks:
+  reconhecimento:
+    internal: true
+  backend:
+    name: apito-whatsapp-backend
+    external: true

@@ -1,4 +1,4 @@
-import { audioSourceOf } from './audio.mjs';
+import { audioSourceOf, documentSourceOf } from './audio.mjs';
 
 const phoneJid = /^([1-9]\d{6,14})(?::\d+)?@(?:s\.whatsapp\.net|c\.us)$/;
 const lidJid = /^(\d{7,30})(?::\d+)?@lid$/;
@@ -41,10 +41,12 @@ export function toMessage(message, {accountId, captureSince, historical = false}
   const chatId = phone ? phone + '@s.whatsapp.net' : primary;
   const sentAt = Number(message.messageTimestamp) * 1000;
   if (!Number.isFinite(sentAt) || sentAt < captureSince || sentAt > Date.now() + 300_000) return null;
-  const content = message.message?.deviceSentMessage?.message ?? message.message;
+  const outer = message.message?.deviceSentMessage?.message ?? message.message;
+  const content = outer?.documentWithCaptionMessage?.message ?? outer;
   const [kind, text] = bodyOf(content);
   if (!kind || (kind === 'text' && !text?.trim())) return null;
   const audioSource = kind === 'audio' ? audioSourceOf(content.audioMessage) : null;
+  const documentSource = kind === 'document' ? documentSourceOf(content.documentMessage) : null;
   return {
     accountId,
     chatId,
@@ -56,6 +58,7 @@ export function toMessage(message, {accountId, captureSince, historical = false}
     kind,
     text: String(text ?? '').trim().slice(0, 16000),
     ...(historical ? { historical: true } : {}),
-    ...(audioSource ? { audioSource } : {})
+    ...(audioSource ? { audioSource } : {}),
+    ...(documentSource ? { documentSource } : {})
   };
 }

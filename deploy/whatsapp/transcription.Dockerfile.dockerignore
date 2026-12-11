@@ -1,0 +1,8 @@
+**
+!deploy/
+!deploy/whatsapp/
+!deploy/whatsapp/package.json
+!deploy/whatsapp/package-lock.json
+!deploy/whatsapp/transcription.mjs
+!deploy/whatsapp/transcription-worker.mjs
+!whatsapp-audio.mjs

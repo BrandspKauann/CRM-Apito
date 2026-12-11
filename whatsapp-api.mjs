@@ -1,12 +1,14 @@
 import {
   listWhatsAppConversations, getWhatsAppConversation, getWhatsAppProfile, getWhatsAppAudio,
-  getWhatsAppPhoto, requestWhatsAppPhoto
+  getWhatsAppPhoto, requestWhatsAppPhoto, getWhatsAppDocument
 } from './whatsapp-store.mjs';
 import {saveWhatsAppLinks, searchWhatsAppLinks} from './whatsapp-links.mjs';
 import {
   getWhatsAppSupportGroupText, listWhatsAppOutbox, openWhatsAppConversation,
   queueWhatsAppSupportGroupText, queueWhatsAppText, WhatsAppOutboxError
 } from './whatsapp-outbox.mjs';
+
+import {maxWhatsAppMessageJsonBytes, whatsappDocumentDisposition} from './whatsapp-documents.mjs';
 
 const prefix = '/api/whatsapp/';
 const connectionSql = `
@@ -106,6 +108,18 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
       const result = await saveWhatsAppLinks(transaction,id,body);
       return result ? send(200,result) : send(404,{error:'Conversa não encontrada.'});
     }
+    const document = /^conversations\/([^/]+)\/messages\/([^/]+)\/document$/.exec(endpoint);
+    if (document) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, {error:'Método inválido.'});
+      const file = await getWhatsAppDocument(query,identifier(document[1]),identifier(document[2]));
+      if (!file) return send(404, {error:'Documento indisponível.'});
+      res.writeHead(200,{
+        'Content-Type':file.mimeType,'Content-Length':file.content.length,'Cache-Control':'private, no-store',
+        'Content-Disposition':whatsappDocumentDisposition(file.name),
+        'X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'
+      }).end(req.method === 'HEAD' ? undefined : file.content);
+      return true;
+    }
     const audio = /^conversations\/([^/]+)\/messages\/([^/]+)\/audio$/.exec(endpoint);
     if (audio) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(405,{error:'Método inválido.'});
@@ -143,10 +157,10 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
       }
       if (outbox[2] !== 'messages' || req.method !== 'POST') return send(405, {error:'Método inválido.'});
       if (!allowedWrite()) return send(403, {error:'Origem ou formato inválido.'});
-      const body = await readJson(req, res);
+      const body = await readJson(req, res, maxWhatsAppMessageJsonBytes);
       if (body === undefined) return true;
       return send(202, await queueWhatsAppText(transaction, id, {
-        text: body?.text, requestId: body?.requestId, author: username(req)
+        text: body?.text, requestId: body?.requestId, attachment:body?.attachment, author: username(req)
       }));
     }
     if (endpoint === 'pair') {

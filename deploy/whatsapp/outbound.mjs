@@ -35,10 +35,11 @@ export function createWhatsAppSender({connection, claim, finish, messageId}) {
       let status = 'failed';
       let providerId = null;
       let destination;
+      const document = Buffer.isBuffer(job.documentContent) && job.documentContent.length > 0;
       if (current?.socket === available.socket && current.accountId === job.accountId &&
-          typeof job.text === 'string' && job.text.trim()) {
+          typeof job.text === 'string' && (document || job.text.trim())) {
         if (directJid.test(job.chatId)) destination = job.chatId;
-        if (job.chatId === supportGroupRoute) {
+        if (!document && job.chatId === supportGroupRoute) {
           const resolved = await resolveSupportGroup(current.socket);
           const latest = connection();
           if (latest?.socket === current.socket && latest.accountId === job.accountId) destination = resolved;
@@ -49,9 +50,11 @@ export function createWhatsAppSender({connection, claim, finish, messageId}) {
         status = 'unknown';
         try {
           // A preview would make the worker fetch a URL supplied in the message.
-          const sent = await current.socket.sendMessage(destination, {text:job.text, linkPreview:null}, {
-            messageId:providerId
-          });
+          const payload = document ? {
+            document:job.documentContent, fileName:job.documentName, mimetype:job.documentMimeType,
+            ...(job.text ? {caption:job.text} : {})
+          } : {text:job.text, linkPreview:null};
+          const sent = await current.socket.sendMessage(destination,payload,{messageId:providerId});
           if (sent?.key?.id === providerId) status = 'accepted';
         } catch {
           // A transport error can occur after WhatsApp received the message.

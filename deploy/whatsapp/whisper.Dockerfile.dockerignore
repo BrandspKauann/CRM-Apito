@@ -1,0 +1,4 @@
+**
+!deploy/
+!deploy/whatsapp/
+!deploy/whatsapp/whisper-api.py

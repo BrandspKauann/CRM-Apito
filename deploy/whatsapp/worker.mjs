@@ -6,7 +6,7 @@ import { Pool } from 'pg';
 import QRCode from 'qrcode';
 import pino from 'pino';
 import { openAuth } from './auth.mjs';
-import { downloadAudio } from './audio.mjs';
+import { downloadAudio, downloadDocument } from './audio.mjs';
 import { accountIdOf, numberOf, toMessage } from './messages.mjs';
 import { createWhatsAppSender } from './outbound.mjs';
 import { createWhatsAppProfilePhotoWorker } from './profile-photos.mjs';
@@ -138,11 +138,11 @@ function drainQueue() {
   draining = (async () => {
     for (const { seq, message } of auth.queued()) {
       if (stopping) break;
-      const { audioSource, ...packet } = message;
-      if (audioSource) {
-        const audio = await downloadAudio(audioSource);
+      const { audioSource, documentSource, ...packet } = message;
+      if (audioSource || documentSource) {
+        if (audioSource) packet.audio = await downloadAudio(audioSource);
+        if (documentSource) packet.document = await downloadDocument(documentSource);
         if (stopping) break;
-        if (audio) packet.audio = audio;
         auth.updateQueued(seq, packet);
       }
       await ingestWhatsAppMessage(transaction, packet);

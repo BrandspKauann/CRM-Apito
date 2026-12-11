@@ -2,6 +2,9 @@ window.WhatsAppCRM = (() => {
   const base = '/api/whatsapp';
   const pairWindow = 120_000;
   const maxMessageLength = 4000;
+  const documentLimit = 2 * 1024 * 1024;
+  const documentExtensions = ['pdf', 'txt', 'csv', 'docx', 'xlsx', 'pptx', 'doc', 'xls', 'ppt', 'jpeg', 'jpg', 'png'];
+  const emojis = ['😀','😊','😂','😉','😍','🥳','🤔','🙏','👍','👋','👏','🙌','❤️','💜','🎉','🎵','🎶','🥁','✨','✅','📅','📍','💼','📎'];
   const refreshInterval = 5_000;
   const dateTime = new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
@@ -98,9 +101,9 @@ window.WhatsAppCRM = (() => {
     return el;
   }
 
-  async function request(apiFetch, path, options) {
-    const timeout = AbortSignal.timeout(15_000);
-    const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  async function request(apiFetch, path, {signal: cancellation, timeoutMs = 15_000, ...options} = {}) {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = cancellation ? AbortSignal.any([cancellation, timeout]) : timeout;
     const response = await apiFetch(base + path, {cache: 'no-store', ...options, signal});
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw Error(typeof body.error === 'string' ? body.error : 'Não foi possível concluir a consulta ao WhatsApp.');
@@ -330,9 +333,87 @@ window.WhatsAppCRM = (() => {
     return path + '?' + params;
   }
 
+  function messageText(value) {
+    const paragraph = node('p', 'wa-message-text');
+    const text = String(value ?? '');
+    let offset = 0;
+    for (const match of text.matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"']+/giu)) {
+      const bare = match[0].toLowerCase().startsWith('www.');
+      if (bare && text[match.index - 1] === '@') continue;
+      let label = match[0].replace(/[.,;:!?]+$/g, '');
+      while (label.endsWith(')') && label.split(')').length > label.split('(').length) label = label.slice(0, -1);
+      let url;
+      try {
+        url = new URL(bare ? 'https://' + label : label);
+      } catch {
+        continue;
+      }
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) continue;
+      const link = node('a', '', label);
+      link.href = url.href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      paragraph.append(text.slice(offset, match.index), link);
+      offset = match.index + label.length;
+    }
+    paragraph.append(text.slice(offset));
+    return paragraph;
+  }
+
+  function fileSize(size) {
+    if (size >= 1024 * 1024) return number.format(Math.round(size / 1024 / 1024 * 10) / 10) + ' MB';
+    if (size >= 1024) return number.format(Math.round(size / 1024)) + ' KB';
+    return number.format(size) + ' bytes';
+  }
+
+  function readAttachment(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.addEventListener('load', () => {
+        const data = String(reader.result).split(',', 2)[1];
+        if (data) resolve({name:file.name, mimeType:file.type, data});
+        else reject(Error('Não foi possível ler o documento.'));
+      });
+      reader.addEventListener('error', () => reject(Error('Não foi possível ler o documento.')));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function attachmentLine(attachment, path) {
+    const details = node('div', 'wa-message-attachment');
+    details.append(node('strong', '', attachment.name));
+    if (Number.isFinite(attachment.size)) details.append(node('span', 'wa-muted', fileSize(attachment.size)));
+    if (path) {
+      const download = node('a', 'wa-download', 'Baixar documento');
+      download.href = base + path;
+      download.download = '';
+      details.append(download);
+    }
+    return details;
+  }
+
+  function updateTranscript(line, row) {
+    const box = line.querySelector('.wa-transcript');
+    if (!box) return;
+    const status = row.transcriptStatus;
+    const label = {
+      pending:'Transcrição na fila',
+      processing:'Transcrevendo áudio…',
+      unavailable:'Transcrição indisponível'
+    }[status];
+    box.hidden = status !== 'done' && !label;
+    box.replaceChildren();
+    if (status === 'done') {
+      box.append(node('strong', '', 'Transcrição'), messageText(row.transcriptText || 'Nenhuma fala identificada.'));
+    } else if (label) {
+      box.append(node('span', 'wa-muted', label));
+    }
+  }
+
   function messageLine(row, path) {
     const received = row.direction !== 'outbound';
     const line = node('li', received ? 'wa-message wa-inbound' : 'wa-message wa-outbound');
+    const audioMessage = row.kind === 'audio' || row.kind === 'voice' || row.audioAvailable;
     if (row.audioAvailable) {
       const audio = node('audio', 'wa-audio');
       const feedback = node('p', 'wa-muted');
@@ -345,10 +426,17 @@ window.WhatsAppCRM = (() => {
         feedback.textContent = 'Não foi possível reproduzir este áudio.';
       });
       line.append(audio, feedback);
+    } else if (row.attachment) {
+      line.append(attachmentLine(row.attachment, path + '/messages/' + encodeURIComponent(row.id) + '/document'));
+      if (row.text) line.append(messageText(row.text));
     } else {
-      const isAudio = row.kind === 'audio' || row.kind === 'voice';
-      line.append(node('p', 'wa-message-text', row.text ||
-        (isAudio ? 'Áudio indisponível' : media[row.kind] || 'Mensagem sem texto')));
+      const unavailable = audioMessage ? 'Áudio indisponível' : row.kind === 'document' ? 'Documento indisponível' : '';
+      line.append(messageText(row.text || unavailable || media[row.kind] || 'Mensagem sem texto'));
+    }
+    if (audioMessage) {
+      const transcript = node('section', 'wa-transcript');
+      transcript.setAttribute('aria-live', 'polite');
+      line.append(transcript);
     }
     const meta = node('div', 'wa-message-meta');
     meta.append(timeElement(row.sentAt, true));
@@ -361,7 +449,9 @@ window.WhatsAppCRM = (() => {
     line.dataset.status = row.status;
     const meta = node('div', 'wa-message-meta');
     meta.append(node('strong', '', sendStates[row.status] || 'Envio sem confirmação'), timeElement(row.createdAt));
-    line.append(node('p', 'wa-message-text', row.text), meta);
+    if (row.attachment) line.append(attachmentLine(row.attachment));
+    if (row.text || !row.attachment) line.append(messageText(row.text));
+    line.append(meta);
     if (row.status === 'unknown') {
       line.append(node('p', 'wa-muted', 'Confira a conversa no celular antes de enviar novamente.'));
     }
@@ -809,7 +899,7 @@ window.WhatsAppCRM = (() => {
       selectedId = id;
       const path = '/conversations/' + encodeURIComponent(id);
       const active = () => current() && !controller.signal.aborted;
-      const draft = drafts.get(id) || {text: '', requestId: null, sending: false, feedback: '', lastId: null};
+      const draft = drafts.get(id) || {text: '', attachment: null, requestId: null, sending: false, feedback: '', lastId: null};
       drafts.set(id, draft);
       layout.dataset.thread = 'open';
       showContext(false, false);
@@ -844,6 +934,8 @@ window.WhatsAppCRM = (() => {
       const list = node('ol', 'wa-messages');
       list.setAttribute('aria-label', 'Mensagens da conversa');
       const form = node('form', 'wa-composer');
+      const toolbar = node('div', 'wa-compose-toolbar');
+      const composerTools = node('div', 'wa-compose-tools');
       const channel = node('div', 'wa-compose-channel');
       const channelIcon = node('span');
       channelIcon.innerHTML = whatsAppIcon;
@@ -859,10 +951,7 @@ window.WhatsAppCRM = (() => {
       input.value = draft.text;
       input.addEventListener('input', () => {
         draft.text = input.value;
-        draft.requestId = null;
-        draft.feedback = '';
-        draft.lastId = null;
-        updateComposer();
+        changeDraft();
       });
       input.addEventListener('keydown', event => {
         if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
@@ -870,6 +959,81 @@ window.WhatsAppCRM = (() => {
         if (!send.disabled) form.requestSubmit();
       });
       label.append(input);
+      const fileInput = node('input');
+      fileInput.type = 'file';
+      fileInput.accept = documentExtensions.map(extension => '.' + extension).join(',');
+      fileInput.hidden = true;
+      const attach = button('📎', () => fileInput.click(), 'wa-button wa-icon-button wa-composer-icon');
+      attach.setAttribute('aria-label', 'Anexar documento');
+      attach.title = 'Anexar documento de até 2 MB';
+      const fileCard = node('div', 'wa-selected-file');
+      const fileCaption = node('div', 'wa-selected-file-caption');
+      const fileName = node('strong');
+      const fileDetails = node('span', 'wa-muted');
+      fileCaption.append(fileName, fileDetails);
+      const remove = button('Remover anexo', () => {
+        draft.attachment = null;
+        changeDraft();
+        attach.focus();
+      });
+      fileCard.append(fileCaption, remove);
+      fileCard.hidden = true;
+      fileInput.addEventListener('change', () => {
+        const file = fileInput.files?.[0];
+        fileInput.value = '';
+        if (!file) return;
+        if (file.size > documentLimit || file.size < 1) {
+          draft.feedback = 'Selecione um documento de até 2 MB que não esteja vazio.';
+          updateComposer();
+          return;
+        }
+        if (!documentExtensions.includes(file.name.split('.').at(-1)?.toLowerCase()) || !file.name.includes('.')) {
+          draft.feedback = 'Selecione um PDF, TXT, CSV, arquivo do Office, JPEG ou PNG.';
+          updateComposer();
+          return;
+        }
+        draft.attachment = file;
+        changeDraft();
+      });
+      const emojiBox = node('div', 'wa-emoji');
+      const emojiPicker = node('div', 'wa-emoji-picker');
+      emojiPicker.id = 'wa-composer-emojis';
+      emojiPicker.hidden = true;
+      emojiPicker.setAttribute('role', 'group');
+      emojiPicker.setAttribute('aria-label', 'Emojis');
+      const emojiToggle = button('☺', () => setEmojiOpen(emojiPicker.hidden), 'wa-button wa-icon-button wa-composer-icon');
+      emojiToggle.setAttribute('aria-label', 'Inserir emoji');
+      emojiToggle.setAttribute('aria-expanded', 'false');
+      emojiToggle.setAttribute('aria-controls', emojiPicker.id);
+      emojiToggle.title = 'Inserir emoji';
+      for (const value of emojis) {
+        const choice = button(value, () => {
+          const start = input.selectionStart;
+          const end = input.selectionEnd;
+          if (input.value.length - (end - start) + value.length <= maxMessageLength) {
+            input.setRangeText(value, start, end, 'end');
+            draft.text = input.value;
+            changeDraft();
+          }
+          setEmojiOpen(false);
+          input.focus();
+        }, 'wa-emoji-option');
+        choice.setAttribute('aria-label', 'Inserir ' + value);
+        emojiPicker.append(choice);
+      }
+      emojiBox.append(emojiToggle, emojiPicker);
+      emojiBox.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !emojiPicker.hidden) {
+          event.preventDefault();
+          setEmojiOpen(false);
+          emojiToggle.focus();
+        }
+      });
+      document.addEventListener('pointerdown', event => {
+        if (!emojiBox.contains(event.target)) setEmojiOpen(false);
+      }, {signal:controller.signal});
+      composerTools.append(attach, emojiBox, fileInput);
+      toolbar.append(composerTools, channel);
       const composeActions = node('div', 'wa-compose-row');
       const feedback = node('p', 'wa-muted');
       feedback.setAttribute('role', 'status');
@@ -879,7 +1043,7 @@ window.WhatsAppCRM = (() => {
       send.title = 'Enviar mensagem';
       send.type = 'submit';
       composeActions.append(label, send);
-      form.append(channel, composeActions, feedback);
+      form.append(toolbar, fileCard, composeActions, feedback);
       form.hidden = true;
       let cursor;
       let conversation;
@@ -1077,13 +1241,33 @@ window.WhatsAppCRM = (() => {
         }
       }
 
+      function changeDraft() {
+        draft.requestId = null;
+        draft.feedback = '';
+        draft.lastId = null;
+        updateComposer();
+      }
+
+      function setEmojiOpen(open) {
+        emojiPicker.hidden = !open;
+        emojiToggle.setAttribute('aria-expanded', String(open));
+        if (open) emojiPicker.firstElementChild?.focus();
+      }
+
       function updateComposer() {
         const connected = canSend();
         const enabled = connected && conversation && conversation.canSend !== false;
         form.hidden = !conversation;
         if (input.value !== draft.text) input.value = draft.text;
-        input.disabled = draft.sending || !enabled;
-        send.disabled = input.disabled || !input.value.trim();
+        input.disabled = attach.disabled = emojiToggle.disabled = remove.disabled = draft.sending || !enabled;
+        if (emojiToggle.disabled) setEmojiOpen(false);
+        input.required = !draft.attachment;
+        send.disabled = input.disabled || (!input.value.trim() && !draft.attachment);
+        fileCard.hidden = !draft.attachment;
+        if (draft.attachment) {
+          fileName.textContent = draft.attachment.name;
+          fileDetails.textContent = fileSize(draft.attachment.size);
+        }
         feedback.textContent = draft.sending ? 'Registrando envio…' : draft.feedback ||
           (!connected ? 'Conecte o WhatsApp para responder.' :
             conversation?.canSend === false ? 'Essa conversa pertence a outro número conectado anteriormente.' : '');
@@ -1117,7 +1301,9 @@ window.WhatsAppCRM = (() => {
         }
         let next = list.firstElementChild;
         for (const {key, row, pending, day} of groupedTimeline) {
-          const signature = day || JSON.stringify(row);
+          const {transcriptStatus, transcriptText, ...content} = row || {};
+          const signature = day || JSON.stringify(content);
+          const transcript = JSON.stringify([transcriptStatus, transcriptText]);
           let bubble = bubbles.get(key);
           if (!bubble || bubble.signature !== signature) {
             const element = day ? node('li', 'wa-date-divider', day) : pending ? outgoingLine(row) : messageLine(row, path);
@@ -1125,6 +1311,10 @@ window.WhatsAppCRM = (() => {
             bubble?.element.remove();
             bubble = {element, signature};
             bubbles.set(key, bubble);
+          }
+          if (row && !pending && transcript !== bubble.transcript) {
+            bubble.transcript = transcript;
+            updateTranscript(bubble.element, row);
           }
           if (bubble.element === next) next = next.nextElementSibling;
           else list.insertBefore(bubble.element, next);
@@ -1172,17 +1362,21 @@ window.WhatsAppCRM = (() => {
       form.addEventListener('submit', async event => {
         event.preventDefault();
         const text = input.value.trim();
-        if (!active() || send.disabled || !text || text.length > maxMessageLength) return;
+        const file = draft.attachment;
+        if (!active() || send.disabled || (!text && !file) || text.length > maxMessageLength) return;
         draft.requestId ||= crypto.randomUUID();
         draft.sending = true;
         updateComposer();
         try {
+          const attachment = file ? await readAttachment(file) : undefined;
           const item = await request(apiFetch, path + '/messages', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({text, requestId: draft.requestId})
+            body: JSON.stringify({text, requestId: draft.requestId, attachment}),
+            timeoutMs: file ? 45_000 : 15_000
           });
           draft.text = '';
+          draft.attachment = null;
           draft.requestId = null;
           draft.feedback = sendStates[item.status] || 'Envio registrado.';
           draft.lastId = item.id;
@@ -1197,7 +1391,7 @@ window.WhatsAppCRM = (() => {
             pollOutbox();
           }
         } catch (error) {
-          draft.feedback = error.message + ' O texto continua no rascunho.';
+          draft.feedback = error.message + (file ? ' O documento continua no rascunho.' : ' O texto continua no rascunho.');
           if (active()) {
             void readConnection();
             void refreshThread();
