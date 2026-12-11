@@ -1,0 +1,11 @@
+[Unit]
+Description=Supervisionar a sessão da Central de Suporte a cada minuto
+
+[Timer]
+OnBootSec=60
+OnUnitInactiveSec=60
+AccuracySec=5
+Unit=apito-support-connection.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,17 @@
+[Unit]
+Description=Verificar a conexão do WhatsApp da Central de Suporte Apito
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/apito-support-connection/connection_watch.py
+StateDirectory=apito-support-connection
+StateDirectoryMode=0700
+TimeoutStartSec=90
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
