@@ -37,6 +37,9 @@
     },
     {
       "name": "Webhooks de entrada"
+    },
+    {
+      "name": "WhatsApp"
     }
   ],
   "x-apito-events": [
@@ -1910,6 +1913,184 @@
           },
           "503": {
             "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/whatsapp": {
+      "get": {
+        "summary": "Listar conversas",
+        "operationId": "listWhatsApp",
+        "tags": [
+          "WhatsApp"
+        ],
+        "x-apito-scope": "whatsapp:read",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Valor next_cursor da página anterior."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Página de resultados.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "id": 12,
+                      "name": "Exemplo"
+                    }
+                  ],
+                  "next_cursor": null
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/whatsapp/{id}": {
+      "get": {
+        "summary": "Ler mensagens e transcrições",
+        "operationId": "readWhatsApp",
+        "tags": [
+          "WhatsApp"
+        ],
+        "x-apito-scope": "whatsapp:read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "ID da conversa"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Valor next_cursor da página anterior."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Página de resultados.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "conversation": {
+                    "id": 12
+                  },
+                  "items": [
+                    {
+                      "kind": "audio",
+                      "transcript_status": "done",
+                      "transcript_text": "Olá!"
+                    }
+                  ],
+                  "next_cursor": null
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Enfileirar resposta de texto",
+        "operationId": "replyWhatsApp",
+        "tags": [
+          "WhatsApp"
+        ],
+        "x-apito-scope": "whatsapp:write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "ID da conversa"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Na fila. A entrega não está confirmada.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "queued"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                }
+              },
+              "example": {
+                "text": "Obrigado pelo contato!"
+              }
+            }
           }
         }
       }

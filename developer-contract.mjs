@@ -1,6 +1,6 @@
 import {createCipheriv,createDecipheriv,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 
-export const publicResources = ['contacts','companies','opportunities','tasks','leads','pipelines','stages'];
+export const publicResources = ['contacts','companies','opportunities','tasks','leads','pipelines','stages','whatsapp'];
 export const writableResources = ['contacts','companies','opportunities','tasks','leads'];
 const names = {
   contacts:'contatos',companies:'empresas',opportunities:'oportunidades',
@@ -25,10 +25,11 @@ events.push(
 );
 
 export const catalog = {
-  scopes:Object.entries(names).flatMap(([resource,label])=>[
+  scopes:[{id:'whatsapp:read',label:'Ler mensagens e transcrições do WhatsApp'},
+    {id:'whatsapp:write',label:'Responder pelo WhatsApp'},...Object.entries(names).flatMap(([resource,label])=>[
     {id:resource+':read',label:'Consultar '+label},
     ...(writableResources.includes(resource)?[{id:resource+':write',label:'Criar e editar '+label}]:[]),
-  ]),
+  ])],
   events,
   operations:writableResources.flatMap(resource=>[
     {id:resource+'.create',label:'Criar '+names[resource]},

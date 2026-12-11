@@ -1,3 +1,4 @@
+import {handleDeveloperWhatsApp} from './developer-whatsapp.mjs';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {
   catalog,constantEqual,publicResources,sealDestinationAuthorization,signWebhook,signingKey,webhookSecret,writableResources,
@@ -222,14 +223,18 @@ export async function handleDeveloperPublic(req,res,dependencies) {
     const [resource,rawId,...rest]=url.pathname.slice(apiBase.length+1).split('/');
     if (rest.length || !publicResources.includes(resource) || (resource==='stages' && rawId)) throw notFound();
     const id=rawId===undefined?null:externalId(rawId);
-    const canWrite=writableResources.includes(resource) && (resource!=='leads' || id===null);
-    const writeMethod=id?'PATCH':'POST';
+    const canWrite=resource==='whatsapp' ? id!==null : writableResources.includes(resource) && (resource!=='leads' || id===null);
+    const writeMethod=id && resource!=='whatsapp'?'PATCH':'POST';
     const isWrite=canWrite && req.method===writeMethod;
     if (req.method!=='GET' && !isWrite) throw methodNotAllowed(canWrite?'GET, '+writeMethod:'GET');
     const {query,transaction,legacyUsers}=dependencies;
     const key=await authenticateKey(req,query);
     const scope=(resource==='stages'?'pipelines':resource)+':'+(isWrite?'write':'read');
     if (!key.scopes.includes(scope)) throw new ApiError(403,'insufficient_scope','A chave precisa da permissão '+scope+'.');
+    if (resource==='whatsapp') {
+      await handleDeveloperWhatsApp({req,res,id,query,transaction,key,respond,rawBody,parseJson,invalid});
+      return true;
+    }
     if (!isWrite) {
       respond(res,200,await readDeveloperResource({resource,id,searchParams:url.searchParams,query}));
       return true;
