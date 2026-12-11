@@ -19,7 +19,7 @@ window.Nfse = (() => {
     return Math.round(Number(amount.replaceAll('.', '').replace(',', '.')) * 100);
   }
 
-  function render(host, {apiFetch}) {
+  function render(host, {apiFetch, eventId, prefill, openEvent}) {
     host.innerHTML = `<div class="nfse">
       <p class="nfse-status" data-nfse-status role="status">Carregando rascunhos…</p>
       <button class="nfse-button" data-nfse-retry type="button" hidden>Tentar novamente</button>
@@ -85,6 +85,14 @@ window.Nfse = (() => {
       </div>
     </div>`;
     const root = host.firstElementChild;
+    if (eventId && openEvent) {
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'nfse-button';
+      back.textContent = '← Voltar ao evento';
+      back.onclick = () => { if (!defaults || canSwitchDraft()) openEvent(eventId); };
+      root.prepend(back);
+    }
     const pick = selector => root.querySelector(selector);
     const form = pick('.nfse-form');
     const status = pick('[data-nfse-status]');
@@ -267,7 +275,15 @@ window.Nfse = (() => {
         status.textContent = '';
         retry.hidden = true;
         pick('.nfse-workspace').hidden = false;
-        if (firstLoad) openDraft(null);
+        if (firstLoad) {
+          const linked = eventId && drafts.find(draft => Number(draft.eventId) === Number(eventId));
+          openDraft(linked || null);
+          if (eventId && !linked && prefill) {
+            for (const key of fields) if (prefill[key]) form.elements[key].value = prefill[key];
+            if (Number(prefill.amountCents) > 0) form.elements.amount.value = decimal.format(prefill.amountCents / 100);
+            baseline = JSON.stringify(formValues());
+          }
+        }
         else {
           drawDrafts();
           renderIssuance();
@@ -299,6 +315,7 @@ window.Nfse = (() => {
       if (busy || !defaults) return;
       const payload = dataForAction();
       if (!payload) return;
+      if (!selected && eventId) payload.eventId = eventId;
       if (selected) payload.revision = selected.revision;
       setBusy(true);
       feedback.textContent = 'Salvando rascunho…';

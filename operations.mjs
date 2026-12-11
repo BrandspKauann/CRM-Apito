@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 
-class OperationsError extends Error {
+export class OperationsError extends Error {
   constructor(status,message) {
     super(message);
     this.status=status;
@@ -156,11 +156,11 @@ const entities={
   },
 };
 
-const eventReadSql=`
+export const eventReadSql=`
   WITH totals AS (
     SELECT e.*,v.name AS venue_name,p.name AS partner_name,
       coalesce(i.items,'[]'::jsonb) AS items,coalesce(x.expenses,'[]'::jsonb) AS expenses,
-      round(coalesce(i.item_cost,0)+coalesce(x.planned_cost,0),2) AS estimated_cost,
+      coalesce(e.confirmed_estimated_cost,round(coalesce(i.item_cost,0)+coalesce(x.planned_cost,0),2)) AS estimated_cost,
       round(coalesce(i.item_price,0),2) AS listed_price,
       coalesce(x.actual_revenue,0) AS actual_revenue,
       coalesce(x.actual_cost,0) AS actual_cost
@@ -173,7 +173,7 @@ const eventReadSql=`
       FROM crm.operation_items i WHERE i.event_id=e.id
     ) i ON true
     LEFT JOIN LATERAL (
-      SELECT sum(amount) FILTER(WHERE kind='expense' AND status='planned') AS planned_cost,
+      SELECT sum(amount) FILTER(WHERE kind='expense' AND status='planned' AND NOT sale_forecast) AS planned_cost,
         sum(amount) FILTER(WHERE kind='expense' AND status='realized') AS actual_cost,
         sum(amount) FILTER(WHERE kind='revenue' AND status='realized') AS actual_revenue,
         jsonb_agg(to_jsonb(x) ORDER BY x.id) AS expenses
@@ -302,7 +302,14 @@ async function linkPartnerReference(query,resource,id,body) {
 
 async function saveEvent(query,id,values) {
   if (id) {
-    await loadEvent(query,id);
+    const stored=await loadEvent(query,id);
+    if (stored.confirmed_estimated_cost!=null) {
+      const protectedValues=['proposal_price','target_margin','tax_percent','commission_percent'];
+      if (!['confirmed','completed','cancelled'].includes(values.status) || values.deal_id!==stored.deal_id ||
+          protectedValues.some(key=>Number(stored[key])!==Number(values[key]))) {
+        throw new OperationsError(409,'A venda está confirmada. Preserve o valor, as condições comerciais e a oportunidade vinculada.');
+      }
+    }
     if (['completed','cancelled'].includes(values.status)) {
       const held=await query(`SELECT inventory_id FROM crm.operation_movements
         WHERE event_id=$1 AND kind IN ('reserve','release','consume')
@@ -323,7 +330,7 @@ async function saveEvent(query,id,values) {
   return id ? update(query,entities.events.table,id,values) : insert(query,entities.events.table,values);
 }
 
-async function createStaffing(query,id) {
+export async function createStaffing(query,id) {
   const event=await loadEvent(query,id);
   if (event.staffing_event_id) return {id:event.staffing_event_id};
   if (!event.starts_at || !event.ends_at) invalid('Informe a data e o horário antes de criar a escala.');
@@ -337,7 +344,7 @@ async function createStaffing(query,id) {
 }
 
 
-async function stockMovement(query,id,{kind,quantity:amount,event_id,notes,request_id}) {
+export async function stockMovement(query,id,{kind,quantity:amount,event_id,notes,request_id}) {
   // Bloqueie o evento antes do item, para serializar reservas e encerramento.
   const event=event_id && await loadEvent(query,event_id);
   const {rows:[stock]}=await query('SELECT id FROM crm.operation_inventory WHERE id=$1 FOR UPDATE',[id]);
@@ -709,14 +716,17 @@ export async function handleOperations(req,res,{query,transaction,readMeEventos,
       }
     } else if (relation) {
       const owner=identifier(relation[1],true),spec=entities[relation[2]];
-      if (method==='DELETE') {
-        const deleted=await query('DELETE FROM crm.'+spec.table+' WHERE id=$1 AND event_id=$2 RETURNING id',[id,owner]);
-        if (!deleted.rowCount) throw new OperationsError(404,'Registro não encontrado.');
-        result=deleted.rows[0];
-      } else {
+      result=await transaction(async client=>{
+        const write=client.query.bind(client);
+        await loadEvent(write,owner);
+        if (method==='DELETE') {
+          const deleted=await write('DELETE FROM crm.'+spec.table+' WHERE id=$1 AND event_id=$2 RETURNING id',[id,owner]);
+          if (!deleted.rowCount) throw new OperationsError(404,'Registro não encontrado.');
+          return deleted.rows[0];
+        }
         const values=spec.values(body);
-        result=id?await update(query,spec.table,id,values,owner):await insert(query,spec.table,{...values,event_id:owner});
-      }
+        return id?update(write,spec.table,id,values,owner):insert(write,spec.table,{...values,event_id:owner});
+      });
     } else if (movement) {
       const inventory=identifier(movement[1],true),values=movementValues(body);
       result=await transaction(client=>stockMovement(client.query.bind(client),inventory,values));

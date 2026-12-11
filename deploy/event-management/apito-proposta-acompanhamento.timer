@@ -1,0 +1,11 @@
+[Unit]
+Description=Acompanhar respostas e envios de propostas da Apito
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+AccuracySec=15s
+Unit=apito-proposta-acompanhamento.service
+
+[Install]
+WantedBy=timers.target

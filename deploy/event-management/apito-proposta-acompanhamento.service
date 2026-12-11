@@ -1,0 +1,12 @@
+[Unit]
+Description=Atualizar o funil e os retornos das propostas da Apito
+After=docker.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=45
+ExecStart=/usr/bin/docker exec apito-crm-postgres sh -ec 'exec psql -X -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d brain_apito -c "SET ROLE brain_crm; SET statement_timeout=30000; SET lock_timeout=3000; SELECT crm.sync_event_proposal_activity()"'
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes

@@ -14,6 +14,9 @@ import {handleTaskReminders} from './task-reminders.mjs';
 import {handleStaffing, handleStaffingInvite} from './staffing.mjs';
 import {handleStaffingCast} from './staffing-cast.mjs';
 import {handleIntegration, readKommoChanges, readKommoIncoming, readMeEventos} from './integrations.mjs';
+import {handleEventTravel} from './event-travel.mjs';
+import {handleEventWorkflow} from './event-workflow.mjs';
+import {handleEventProposals, handlePublicEventProposal} from './event-proposals.mjs';
 import {handleOperations} from './operations.mjs';
 import {handleCommercialWorkspace, opportunityLinkRequired} from './commercial-workspace.mjs';
 import {handleRecordActivity, normalizeLeadOriginOverride} from './record-activity.mjs';
@@ -72,6 +75,12 @@ const assets = {
   '/staffing.css': ['staffing.css','text/css'],
   '/staffing-cast.js': ['staffing-cast.js','text/javascript'],
   '/staffing-cast.css': ['staffing-cast.css','text/css'],
+  '/gestao-eventos.js': ['gestao-eventos.js','text/javascript'],
+  '/gestao-eventos.css': ['gestao-eventos.css','text/css'],
+  '/event-proposals.js': ['event-proposals.js','text/javascript'],
+  '/event-travel.js': ['event-travel.js','text/javascript'],
+  '/event-proposals.css': ['event-proposals.css','text/css'],
+  '/event-travel.css': ['event-travel.css','text/css'],
   '/operations.js': ['operations.js','text/javascript'],
   '/operations.css': ['operations.css','text/css'],
   '/task-reminders.js': ['task-reminders.js','text/javascript'],
@@ -169,6 +178,8 @@ export async function handler(req, res) {
     if (await handleNfseConnector(req, res, {query, transaction, readJson, json})) return;
     if (await handleKommoSyncWorker(req,res,{query,transaction})) return;
     if (await handleDeveloperPublic(req,res,{query,transaction,legacyUsers:legacyAccountUsernames()})) return;
+    const eventDeps = {query, transaction, json, readJson, sameOrigin, username:authenticatedUsername, authenticatedUsername};
+    if (await handlePublicEventProposal(req, res, eventDeps)) return;
     if (!await requireAuth(req, res)) return;
     if (await handleKommoSyncHealth(req,res,query)) return;
     if (await handleDeveloperManagement(req,res,{query,transaction,sameOrigin,username:authenticatedUsername})) return;
@@ -203,6 +214,9 @@ export async function handler(req, res) {
     if (await handleBrainSegments(req,res)) return;
     if (await handleStaffingCast(req, res, {query, transaction})) return;
     if (await handleStaffing(req, res, {query, transaction})) return;
+    if (await handleEventProposals(req, res, eventDeps)) return;
+    if (await handleEventWorkflow(req, res, eventDeps)) return;
+    if (await handleEventTravel(req, res, eventDeps)) return;
     if (await handleOperations(req, res, {query, transaction, readMeEventos, authenticatedUsername})) return;
     if (await handleRecordActivity(req, res, {query, json})) return;
     if (await handleCommercialWorkspace(req, res, stages, readKommoIncoming)) return;

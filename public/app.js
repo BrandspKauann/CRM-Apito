@@ -13,6 +13,7 @@ const pages = {
   leadOrigins: 'Origem dos leads',
   commercialConversations: 'Conversas',
   whatsapp: 'WhatsApp',
+  eventManagement: 'Gestão de Eventos',
   operations: 'Produção e cadastros',
   venueList: 'Locais de eventos',
   inventoryList: 'Estoque',
@@ -25,7 +26,7 @@ const pages = {
 const navigationGroups = [
   {title: 'CRM', pages: ['dashboard']},
   {title: 'Comercial', pages: ['commercialInbox', 'leadOrigins', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'whatsapp', 'contacts', 'companies', 'segments']},
-  {title: 'Operação', pages: ['operations', 'venueList', 'inventoryList', 'partnerList', 'casting', 'staffing']},
+  {title: 'Operação', pages: ['eventManagement', 'operations', 'venueList', 'inventoryList', 'partnerList', 'casting', 'staffing']},
   {title: 'Gestão', pages: ['finance', 'nfse', 'integrations', 'automations']}
 ];
 const commercialPages = ['commercialPipelines', 'commercialTasks', 'commercialInbox', 'commercialConversations'];
@@ -34,7 +35,7 @@ const operationViews = {
   inventoryList: 'operations:inventory', partnerList: 'operations:partners'
 };
 const pageAnchors = {
-  dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
+  eventManagement: '#gestao-de-eventos', dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
   partnerList: '#parceiros', casting: '#casting', staffing: '#escalas', whatsapp: '#whatsapp', automations: '#automacoes',
   segments: '#segmentacao-de-contatos', nfse: '#notas-fiscais', deals: '#negocios', commercialTasks: '#tarefas'
 };
@@ -94,6 +95,7 @@ const navEmblems = {
   commercialInbox: '<path d="M4 4h16l3 10v7H1v-7z"/><path class="ink-cut" d="M6 7h12l2 6h-4l-2 3h-4l-2-3H4z"/><path class="ink-accent" d="M7 8h10v2H7z"/>',
   commercialConversations: '<path class="ink-accent" d="M8 7h14v11h-3v4l-5-4H8z"/><path d="M2 2h15v12H9l-5 4v-4H2z"/><path class="ink-cut" d="M5 6h9v2H5zm0 4h6v1H5z"/>',
   whatsapp: '<path d="M12 2a9 9 0 0 0-7.8 13.5L2 22l6.7-1.9A9.1 9.1 0 1 0 12 2z"/><path class="ink-cut" d="m8 6-1 2c0 4 4 8 8 8l2-1v-2l-3-1-1 1c-1.5-.5-2.5-1.5-3-3l1-1-1-3z"/>',
+  eventManagement: '<path d="M3 5h18v16H3z"/><path class="ink-cut" d="M5 10h14v9H5z"/><path class="ink-accent" d="M6 2h3v5H6zm9 0h3v5h-3zM7 12h4v3H7z"/>',
   operations: '<path d="m2 6 4-4h12l4 4v15H2z"/><path class="ink-cut" d="M4 10h16v9H4z"/><path class="ink-accent" d="M8 12h8v3H8z"/>',
   venueList: '<path d="M12 2a7 7 0 0 1 7 7c0 4.4-7 12-7 12S5 13.4 5 9a7 7 0 0 1 7-7z"/><circle class="ink-cut" cx="12" cy="9" r="2.5"/><path class="ink-accent" d="M5 21h14v2H5z"/>',
   inventoryList: '<path d="M3 4h18v5H3zm1 7h16v11H4z"/><path class="ink-accent" d="M8 14h8v2H8z"/>',
@@ -1202,6 +1204,10 @@ function draw() {
       openDeal: id => openWorkspaceRecord('deals', id)});
     return;
   }
+  if (page === 'eventManagement') {
+    ApitoGestaoEventos.render($('#content'), {apiFetch, data, directory, navigate: changePage, eventId:pageContextId?.eventId});
+    return;
+  }
   if (page === 'finance') {
     FinanceDashboard.mount($('#content'), {
       apiFetch, openOperations: () => changePage('operations'),
@@ -1221,7 +1227,8 @@ function draw() {
     return;
   }
   if (page === 'nfse') {
-    Nfse.mount($('#content'), {apiFetch});
+    Nfse.mount($('#content'), {apiFetch, eventId:pageContextId?.eventId, prefill:pageContextId?.prefill,
+      openEvent: id => changePage('eventManagement', {eventId:id})});
     return;
   }
   if (Object.hasOwn(operationViews, page)) {

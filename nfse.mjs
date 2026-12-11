@@ -12,7 +12,7 @@ const defaults = {
 };
 const maximumAmountCents = 9_999_999_999_999;
 const table = 'crm_fiscal.nfse_drafts';
-const fields = `id, customer_name AS "customerName", customer_tax_id AS "customerTaxId",
+const fields = `id, operation_event_id AS "eventId", customer_name AS "customerName", customer_tax_id AS "customerTaxId",
   service_municipality AS "serviceMunicipality", municipal_tax_code AS "municipalTaxCode",
   competence, description, amount_cents::double precision AS "amountCents", nbs, tax_code AS "taxCode",
   revision, created_at AS "createdAt", updated_at AS "updatedAt"`;
@@ -181,12 +181,15 @@ export async function handleNfse(req, res, {query, transaction, json, sameOrigin
     throw error;
   }
   if (!id) {
+    const eventId = body.eventId ?? null;
+    if (eventId !== null && (!Number.isSafeInteger(eventId) || eventId <= 0)) return respond(400, {error:'Evento inválido.'});
+    if (eventId && !(await query('SELECT id FROM crm.operation_events WHERE id=$1',[eventId])).rowCount) return respond(404,{error:'Evento não encontrado.'});
     const {rows:[draft]} = await query(`
       INSERT INTO ${table} (
         customer_name, customer_tax_id, service_municipality, municipal_tax_code,
-        competence, description, amount_cents, nbs, tax_code, created_by, updated_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
-      RETURNING ${fields}`, [...values, actor]);
+        competence, description, amount_cents, nbs, tax_code, created_by, updated_by, operation_event_id
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11)
+      RETURNING ${fields}`, [...values, actor, eventId]);
     return respond(201, {draft});
   }
   if (!isRevision(body.revision)) {
