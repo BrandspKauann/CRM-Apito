@@ -1,3 +1,5 @@
+# A publicação do CRM não deve tocar na sessão comercial.
+x-manutencao: ${APITO_WHATSAPP_MANUTENCAO:?Sessao protegida. Exige autorizacao especifica de Kauann para manutencao do WhatsApp.}
 services:
   whatsapp:
     build:

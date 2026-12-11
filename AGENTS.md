@@ -13,3 +13,9 @@ Uma publicação de código não implica implantação. Consulte o projeto da Ve
 Publique cada alteração concluída e testada na produção do CRM em https://crm-apito.vercel.app/ e verifique a funcionalidade nesse endereço.
 
 Acione o subagente `whatsapp-apito` para alterações ou diagnósticos da caixa de conversas, da sessão comercial e do processamento de mensagens do WhatsApp.
+
+## Preservar a sessão comercial do WhatsApp
+
+Publique a interface e a API do CRM apenas na Vercel. Mantenha o conector comercial na VPS separado das publicações do CRM, MCP e transcrição. Verifique a conexão e o horário de início do contêiner antes e depois de alterações relacionadas.
+Nunca pare, reinicie, recrie ou substitua o conector, solicite novo pareamento ou remova credenciais por conta própria. Uma atualização do CRM não autoriza intervenção na sessão. A variável APITO_WHATSAPP_MANUTENCAO é exclusiva de uma operação de manutenção autorizada expressamente por Kauann. Não a defina em arquivo de ambiente, perfil ou automação.
+Se a sessão cair, preserve o vínculo salvo. Verifique a causa e o estado atual antes de tentar recuperar a conexão, sem forçar logout ou QR.
