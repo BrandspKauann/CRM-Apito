@@ -1,0 +1,11 @@
+[Unit]
+Description=Consultar áudios autorizados do grupo de suporte
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+Unit=apito-voice-tasks.service
+
+[Install]
+WantedBy=timers.target

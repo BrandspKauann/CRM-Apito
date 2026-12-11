@@ -15,6 +15,7 @@ import {handleStaffing, handleStaffingInvite} from './staffing.mjs';
 import {handleStaffingCast} from './staffing-cast.mjs';
 import {handleIntegration, readKommoChanges, readKommoIncoming, readMeEventos} from './integrations.mjs';
 import {handleEventTravel} from './event-travel.mjs';
+import {handleVoiceTasks} from './voice-tasks.mjs';
 import {handleEventWorkflow} from './event-workflow.mjs';
 import {handleEventProposals, handlePublicEventProposal} from './event-proposals.mjs';
 import {handleOperations} from './operations.mjs';
@@ -80,6 +81,8 @@ const assets = {
   '/event-proposals.js': ['event-proposals.js','text/javascript'],
   '/event-travel.js': ['event-travel.js','text/javascript'],
   '/event-proposals.css': ['event-proposals.css','text/css'],
+  '/voice-tasks.js': ['voice-tasks.js','text/javascript'],
+  '/voice-tasks.css': ['voice-tasks.css','text/css'],
   '/event-travel.css': ['event-travel.css','text/css'],
   '/operations.js': ['operations.js','text/javascript'],
   '/operations.css': ['operations.css','text/css'],
@@ -183,6 +186,7 @@ export async function handler(req, res) {
     if (!await requireAuth(req, res)) return;
     if (await handleKommoSyncHealth(req,res,query)) return;
     if (await handleDeveloperManagement(req,res,{query,transaction,sameOrigin,username:authenticatedUsername})) return;
+    if (await handleVoiceTasks(req,res,{...eventDeps,legacyUsers:legacyAccountUsernames()})) return;
     if (await handleTaskReminders(req, res, {
       query, json, sameOrigin, readJson, username:authenticatedUsername,
       sessionDigest:authenticatedSessionDigest, legacyUsers:legacyAccountUsernames(),

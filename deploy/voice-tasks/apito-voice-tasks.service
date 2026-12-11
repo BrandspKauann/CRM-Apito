@@ -1,0 +1,12 @@
+[Unit]
+Description=Processar solicitações do grupo de suporte da Apito
+After=docker.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=110
+ExecStart=/usr/bin/docker run --rm --name apito-voice-tasks-job --network apito-whatsapp-backend --env-file /etc/apito-voice-tasks.env --read-only --security-opt=no-new-privileges --cap-drop=ALL --memory=128m --cpus=0.5 apito-voice-tasks:installed
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict

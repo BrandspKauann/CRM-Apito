@@ -121,7 +121,7 @@ test('bloqueia alterações de etapa, funil e novas tarefas de oportunidades leg
       INSERT INTO crm.deals VALUES (11,'Sem vínculo','Prospecção',NULL,NULL),(12,'Ligada à empresa','Prospecção',NULL,1);
     `);
     await fixture.exec(await readFile(new URL('../migrations/008_commercial_workspace.sql',import.meta.url),'utf8'));
-    for (const path of ['019_crm_accounts.sql','025_task_reminders.sql','026_task_outcome.sql']) {
+    for (const path of ['019_crm_accounts.sql','025_task_reminders.sql','026_task_outcome.sql','043_voice_tasks.sql']) {
       await fixture.exec(await readFile(new URL('../migrations/'+path,import.meta.url),'utf8'));
     }
     const migration = await readFile(new URL('../migrations/024_deal_requires_link.sql',import.meta.url),'utf8');
@@ -149,7 +149,7 @@ test('bloqueia alterações de etapa, funil e novas tarefas de oportunidades leg
     const linkedBoard = tasks+'/board?date=2026-12-10';
     const initialBoard = await api('GET',linkedBoard,{});
     assert.equal(initialBoard.status,200);
-    assert.deepEqual(Object.keys(initialBoard.body.columns),['overdue','today','scheduled','completed','not_done']);
+    assert.deepEqual(Object.keys(initialBoard.body.columns),['overdue','today','scheduled','undated','completed','not_done']);
     assert.equal(initialBoard.body.columns.today.total,3);
     assert.ok(initialBoard.body.columns.today.items.every(item=>item.due_on==='2026-12-10' && item.status==='pending'));
     assert.equal((await api('GET',tasks+'/board?date=2026-02-30',{})).status,400);
@@ -178,6 +178,11 @@ test('bloqueia alterações de etapa, funil e novas tarefas de oportunidades leg
     await fixture.query(`INSERT INTO crm.commercial_tasks(title,kind,responsible,due_on,created_by)
       SELECT 'Agendada '||number,'task','teste',date '2026-12-11'+number,'teste'
       FROM generate_series(1,26) AS number`);
+    const undatedTask=await api('POST',tasks,{...task,deal_id:12,due_on:null,reminder_time:''});
+    assert.equal(undatedTask.status,201);
+    const undated=(await api('GET',linkedBoard,{})).body.columns.undated;
+    assert.equal(undated.total,1);
+    assert.equal(undated.items[0].due_on,null);
     const first = (await api('GET',linkedBoard,{})).body.columns.scheduled;
     const last = (await api('GET',linkedBoard+'&column=scheduled&offset='+first.next,{})).body.columns;
     assert.equal(first.total,26);

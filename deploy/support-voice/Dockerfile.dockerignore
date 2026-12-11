@@ -1,0 +1,10 @@
+**
+!deploy
+!deploy/support-voice
+!deploy/support-voice/package.json
+!deploy/support-voice/package-lock.json
+!deploy/support-voice/evolution.mjs
+!deploy/support-voice/worker.mjs
+!deploy/whatsapp
+!deploy/whatsapp/transcription.mjs
+!whatsapp-audio.mjs

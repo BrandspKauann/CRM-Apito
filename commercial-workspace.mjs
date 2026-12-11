@@ -61,7 +61,7 @@ async function readBody(req) {
 const record = result => result.rows[0] || fail('Registro não encontrado.',404);
 const taskStatus = `CASE WHEN t.completed_at IS NULL THEN 'pending'
   WHEN t.not_done_reason IS NOT NULL THEN 'not_done' ELSE 'completed' END`;
-const publicTask = `t.id,t.title,t.kind,t.responsible,t.due_on::text AS due_on,t.notes,
+const publicTask = `t.id,t.title,t.kind,t.responsible,t.requester_name,t.voice_request_id,t.due_on::text AS due_on,t.notes,
   t.deal_id,t.contact_id,t.company_id,t.completed_at,t.created_at,t.created_by,t.assignee_username,
   left(t.reminder_time::text,5) AS reminder_time,t.remind_at,t.not_done_reason,${taskStatus} AS status,
   d.name AS deal_name,p.name AS contact_name,c.name AS company_name`;
@@ -118,7 +118,7 @@ async function listTasks(url) {
     AND ($2::int IS NULL OR t.id<$2) ORDER BY t.id DESC LIMIT 101`,[status,before]);
   return {items:rows.slice(0,100), next:rows.length>100 ? rows[99].id : null};
 }
-const taskColumns = ['overdue','today','scheduled','completed','not_done'];
+const taskColumns = ['overdue','today','scheduled','undated','completed','not_done'];
 const taskColumnPageSize = 24;
 const taskCalendarDay = new Intl.DateTimeFormat('sv-SE',{
   timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',
@@ -139,6 +139,7 @@ async function taskBoard(url) {
       SELECT t.id, t.due_on, t.reminder_time, t.completed_at,
         CASE WHEN t.completed_at IS NOT NULL THEN
           CASE WHEN t.not_done_reason IS NOT NULL THEN 'not_done' ELSE 'completed' END
+        WHEN t.due_on IS NULL THEN 'undated'
         WHEN t.due_on<$1::date THEN 'overdue'
         WHEN t.due_on=$1::date THEN 'today' ELSE 'scheduled' END AS bucket
       FROM crm.commercial_tasks t
@@ -192,13 +193,14 @@ async function saveTask(body, taskId, author) {
   if (time && !/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)) fail('Informe um horário válido para o lembrete.');
   const notes = text(body.notes,{name:'observações',max:2000});
   if (!taskKinds.includes(body.kind)) fail('Selecione um tipo de tarefa.');
-  if (!body.due_on || followUpError({follow_up_on:body.due_on})) fail('Informe um prazo válido.');
+  if (time && !body.due_on) fail('Informe o prazo para agendar um lembrete.');
+  if (body.due_on && followUpError({follow_up_on:body.due_on})) fail('Informe um prazo válido.');
   const dealId = id(body.deal_id);
   return withLinkedDeal(dealId, async run => {
     const assignee = await resolveTaskAssignee(run,legacyAccountUsernames(),explicitAssignee ? assigneeValue : label);
     if (assigneeValue && !assignee) fail('Selecione uma conta de responsável válida.');
     if (time && !assignee) fail('Selecione um usuário do CRM para ativar o lembrete.');
-    const values = [title,body.kind,assignee?.name.slice(0,140) || label,body.due_on,notes,
+    const values = [title,body.kind,assignee?.name.slice(0,140) || label,body.due_on || null,notes,
       dealId,id(body.contact_id),id(body.company_id),assignee?.username ?? null,time || null];
     return record(taskId
       ? await run(`UPDATE crm.commercial_tasks SET title=$1,kind=$2,responsible=$3,due_on=$4,notes=$5,

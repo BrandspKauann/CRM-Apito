@@ -1,0 +1,21 @@
+services:
+  escuta:
+    build:
+      context: ../..
+      dockerfile: deploy/support-voice/Dockerfile
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - state:/state
+      - /srv/apito-support-voice/private/connection:/run/secrets/connection:ro
+      - /srv/apito-support-voice/private/source:/run/secrets/source:ro
+      - /srv/apito-support-voice/private/database_url:/run/secrets/database_url:ro
+    networks: [backend,reconhecimento]
+volumes:
+  state:
+networks:
+  backend: {external: true, name: apito-whatsapp-backend}
+  reconhecimento: {external: true, name: apito-whatsapp-transcription_reconhecimento}

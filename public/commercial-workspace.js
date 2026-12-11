@@ -11,6 +11,7 @@ window.CommercialWorkspace = (() => {
     overdue:{label:'Atrasadas',icon:'clock',empty:'Nenhuma tarefa atrasada'},
     today:{label:'Para hoje',icon:'calendar',empty:'Nenhuma tarefa nesta data'},
     scheduled:{label:'Agendadas',icon:'calendar',empty:'Nenhuma tarefa agendada'},
+    undated:{label:'Sem prazo',icon:'calendar',empty:'Nenhuma tarefa sem prazo'},
     completed:{label:'Realizadas',icon:'check',empty:'Nenhuma tarefa realizada'},
     not_done:{label:'Não realizadas',icon:'x',empty:'Nenhuma tarefa não realizada'}
   };
@@ -155,6 +156,7 @@ window.CommercialWorkspace = (() => {
           toolbar.innerHTML = '<div class="cw-task-controls"><label class="cw-task-day">'+taskIcon('calendar')+
             '<span data-cw-task-day-caption></span>'+taskIcon('chevron')+
             '<input type="date" data-cw-task-date aria-label="Data de referência" min="0001-01-01" max="9999-12-31"></label>'+
+            '<button type="button" class="cw-button" data-cw-action="voice-review">Pedidos por áudio</button>'+
             '<button type="button" class="cw-button cw-primary cw-task-new" data-cw-action="new-task">'+taskIcon('plus')+'Nova tarefa</button></div>';
           const input = toolbar.querySelector('[data-cw-task-date]');
           input.addEventListener('click',()=>{ try { input.showPicker?.(); } catch { /* The native input remains editable. */ } });
@@ -237,13 +239,13 @@ window.CommercialWorkspace = (() => {
           const hour = row.reminder_time ? ' às '+row.reminder_time.slice(0,5) : '';
           const annotation = late ? ' <strong>('+late+' '+(late === 1 ? 'dia' : 'dias')+' em atraso)</strong>' : '';
           meta = owner+'<span class="cw-task-meta cw-task-deadline">'+taskIcon('calendar')+
-            '<span>'+esc(onDate+hour)+annotation+'</span></span>';
+            '<span>'+esc(row.due_on?onDate+hour:'Sem prazo')+annotation+'</span></span>';
         }
       }
       return '<button type="button" class="cw-task-card" data-cw-action="edit-task" data-cw-value="'+row.id+
         '" aria-label="'+esc('Editar tarefa '+row.title)+'">'+
         '<span class="cw-task-mark">'+taskIcon(taskColumns[column].icon)+'</span><span class="cw-task-card-copy">'+
-        title+meta+(details ? '<span class="cw-task-link">'+esc(details)+'</span>' : '')+'</span></button>';
+        title+meta+(row.requester_name?'<span class="cw-task-link">Solicitante · '+esc(row.requester_name)+'</span>':'')+(details ? '<span class="cw-task-link">'+esc(details)+'</span>' : '')+'</span></button>';
     }
     function taskReturns() {
       const next = data.deals.filter(row=>row.follow_up_on && !['Perdido','Ganho','Clientes','Finalizado sem desfecho'].includes(row.stage))
@@ -257,7 +259,7 @@ window.CommercialWorkspace = (() => {
     }
     function drawTasks() {
       const scroll = output.querySelector('[data-cw-task-board]')?.scrollLeft ?? 0;
-      const columns = Object.entries(taskColumns).map(([key,column]) => {
+      const columns = Object.entries(taskColumns).filter(([key])=>key!=='undated'||records.taskColumns?.undated?.total).map(([key,column]) => {
         const data = records.taskColumns?.[key] ?? {items:[],total:0,next:null};
         const label = key === 'today' && taskDay !== taskToday() ? 'Na data' : column.label;
         return '<section class="cw-task-column" data-cw-task-column="'+key+'" aria-label="'+label+
@@ -267,7 +269,7 @@ window.CommercialWorkspace = (() => {
           (data.next === null ? '' : button('Mostrar mais','task-more',key))+'</div></section>';
       }).join('');
       output.innerHTML = '<div class="cw-task-board" data-cw-task-board tabindex="0" role="region" aria-label="Quadro de tarefas">'+
-        '<div class="cw-task-columns">'+columns+'</div></div>'+taskReturns();
+        '<div class="cw-task-columns'+(records.taskColumns?.undated?.total?' cw-with-undated':'')+'">'+columns+'</div></div>'+taskReturns();
       output.querySelector('[data-cw-task-board]').scrollLeft = scroll;
     }
     async function loadTaskBoard(column) {
@@ -340,7 +342,7 @@ window.CommercialWorkspace = (() => {
       const markup = '<h2>'+(row.id ? 'Editar tarefa' : 'Nova tarefa')+'</h2><form class="cw-form">'+
         '<div class="cw-grid">'+field('Título','<input name="title" required maxlength="200" value="'+esc(row.title)+'">')+
         field('Tipo','<select name="kind">'+Object.entries(taskKinds).map(([key,value])=>option(key,value,row.kind)).join('')+'</select>')+
-        field('Prazo','<input name="due_on" type="date" required value="'+esc(row.due_on || taskDay)+'">')+
+        field('Prazo','<input name="due_on" type="date" value="'+esc(row.id?(row.due_on || ''):taskDay)+'">')+
         TaskReminders.taskFields()+'</div>'+
         '<div class="cw-grid">'+picker('deals','deal_id',row.deal_id)+picker('contacts','contact_id',row.contact_id)+picker('companies','company_id',row.company_id)+'</div>'+
         field('Observações','<textarea name="notes" maxlength="2000">'+esc(row.notes)+'</textarea>')+editorFoot()+'</form>'+
@@ -351,6 +353,18 @@ window.CommercialWorkspace = (() => {
         void TaskReminders.refresh();
       });
       TaskReminders.mountTaskFields(editor, {apiFetch, row});
+      const source = document.createElement('div');
+      source.className = 'vt-source';
+      const who = document.createElement('span');
+      who.textContent = 'Solicitante · ' + (row.requester_name || row.created_by || 'Usuário conectado');
+      source.append(who);
+      if (row.voice_request_id) {
+        const listen = document.createElement('button');
+        listen.type='button'; listen.className='cw-button'; listen.textContent='Ver pedido do WhatsApp';
+        listen.onclick=()=>VoiceTaskReview.open(apiFetch,loadTaskBoard,row.voice_request_id);
+        source.append(listen);
+      }
+      editor.querySelector('.cw-form').before(source);
       taskStatusActions();
     }
     async function openInitialTask() {
@@ -507,6 +521,7 @@ window.CommercialWorkspace = (() => {
         if (action==='open-contact') form('contacts',Number(value));
         if (action==='new-pipeline' || action==='copy-pipeline') editPipeline(null,value);
         if (action==='edit-pipeline') editPipeline(records.pipelines.find(item=>String(item.id)===value));
+        if (action==='voice-review') VoiceTaskReview.open(apiFetch,loadTaskBoard);
         if (action==='new-task') editTask();
         if (action==='edit-task' && row) editTask(row);
         if (action==='task-more') await loadTaskBoard(value);

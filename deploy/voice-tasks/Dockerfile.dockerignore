@@ -1,0 +1,9 @@
+**
+!package*.json
+!voice-tasks.mjs
+!voice-task-intent.mjs
+!task-reminders.mjs
+!task-push-target.mjs
+!deploy/
+!deploy/voice-tasks/
+!deploy/voice-tasks/process.mjs
