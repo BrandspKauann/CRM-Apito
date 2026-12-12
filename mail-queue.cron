@@ -1,0 +1,1 @@
+* * * * * root /usr/bin/docker exec -i apito-automation-flows-automation-flows-1 node --input-type=module - < /root/mail-queue.mjs
