@@ -18,8 +18,8 @@ function mockTransaction({duplicate=false, matches=[]}={}) {
       return {rows:[{id:1,phone:packet.phone,name:packet.name,contact_id:null}]};
     }
     if (sql.includes('INSERT INTO crm.whatsapp_messages')) return {rowCount:duplicate ? 0 : 1};
-    if (sql.includes('FROM brain.contacts')) {
-      assert.deepEqual(values,[['5511999900001','005511999900001','11999900001']]);
+    if (sql.includes('FROM brain.contact_phones')) {
+      assert.deepEqual(values,['5511999900001']);
       return {rows:matches};
     }
     writes.push({sql,values});
@@ -69,6 +69,16 @@ test('cursor preserva data e identificador em conversas e mensagens',async()=>{
   },8,{limit:1,before:first.nextCursor});
   assert.equal(olderMessage.nextCursor,null);
   await assert.rejects(listWhatsAppConversations(async()=>assert.fail(),{before:'invalid'}),RangeError);
+});
+
+test('conversa mostra origem rastreada e alternativa WhatsApp',async()=>{
+  const fetchConversation = row => getWhatsAppConversation(async sql =>
+    sql.includes('FROM crm.whatsapp_conversations w') ? {rows:[row]} : {rows:[]}, 4);
+  const traced=await fetchConversation({source:'form', attribution:{utm_source:'google',utm_medium:'cpc',utm_campaign:'teste'}});
+  assert.equal(traced.conversation.originLabel,'Google Ads');
+  assert.equal(traced.conversation.campaign,'teste');
+  const direct=await fetchConversation({source:'whatsapp', attribution:{}});
+  assert.equal(direct.conversation.originLabel,'Mensagem no WhatsApp');
 });
 
 test('um áudio entregue de novo completa uma mensagem já registrada',async()=>{

@@ -24,7 +24,7 @@ async function readDataset(){
   await c.query("SET LOCAL statement_timeout='15s'");
   const data={};
   for(const [key,sql] of Object.entries({
-   contacts:'SELECT * FROM brain.contacts ORDER BY id',companies:'SELECT * FROM brain.companies ORDER BY id',
+   contacts:'SELECT * FROM brain.contacts WHERE merged_into IS NULL ORDER BY id',companies:'SELECT * FROM brain.companies ORDER BY id',
    sources:`SELECT m.*,k.account_id FROM crm_enrichment.crm_contact_sources m LEFT JOIN (SELECT source_id,min(account_id) AS account_id FROM kommo_import.contacts GROUP BY source_id HAVING count(DISTINCT account_id)=1) k ON m.source='kommo' AND k.source_id=m.source_id`,
    leads:`SELECT l.*,r.payload->'closed_at' AS closed_at,r.payload->'created_at' AS created_at,r.payload#>'{_embedded,contacts}' AS people,r.payload->>'is_deleted' AS is_deleted FROM kommo_import.leads l LEFT JOIN kommo_import.records r ON r.account_id=l.account_id AND r.source_id=l.source_id AND r.kind='leads'`,
    metadata:`SELECT account_id,kind,source_id,payload,synced_at FROM kommo_import.records WHERE kind IN ('pipelines','statuses','leads.custom_fields','contacts.custom_fields','companies.custom_fields')`,

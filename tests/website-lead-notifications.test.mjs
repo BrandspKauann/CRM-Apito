@@ -40,7 +40,7 @@ test('inclui os dados do formulário e o rastreamento, sem novas linhas ou marca
   }
   assert.match(message,/Recebido em: 07\/12\/2026,? 12:03 \(horário de Brasília\)/);
   await queueWebsiteLeadNotification(query,{...lead,attribution:{},origin:undefined});
-  assert.match(message,/^Origem desconhecida$/m);
+  assert.match(message,/Formulário do site/);
   assert.doesNotMatch(message,/\bUTM:/);
 });
 
@@ -74,12 +74,14 @@ test('o formulário continua ativo com avisos desativados, e um reenvio gera uma
       INSERT INTO crm.commercial_pipelines VALUES (1, '[{"key":"entrada"}]', true);
       CREATE TABLE crm.commercial_inbox (
         id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, title text, source text,
-        source_ref text, contact_name text, phone text, notes text, created_by text, attribution jsonb,
+        source_ref text, contact_name text, email text, phone text, notes text, created_by text, attribution jsonb,
         created_at timestamptz NOT NULL DEFAULT clock_timestamp(), status text, converted_deal_id integer,
         UNIQUE(source, source_ref)
       );
       CREATE TABLE brain.contacts (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text, email text,
         phone text, company integer);
+      CREATE FUNCTION brain.phone_key(raw text) RETURNS text LANGUAGE sql AS 'SELECT raw';
+      CREATE VIEW brain.contact_identities AS SELECT id AS contact_id,'phone' AS kind, phone AS key FROM brain.contacts;
       CREATE TABLE crm.deals (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text, contact integer,
         company integer, stage text, amount integer, notes text);
       CREATE TABLE crm.commercial_deal_pipelines (deal_id integer, pipeline_id integer);

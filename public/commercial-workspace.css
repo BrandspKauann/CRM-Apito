@@ -43,6 +43,19 @@
 .cw-row h3 { font-size: 15px; overflow-wrap: anywhere; }
 .cw-row-copy { flex: 1 1 175px; min-width: 0; }
 .cw-row-copy p { overflow-wrap: anywhere; }
+.cw-lead { padding-block: 18px; align-items: flex-start; }
+.cw-lead .cw-row-copy { flex-basis: min(100%, 340px); }
+.cw-lead .lead-info { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13px; }
+.cw-lead .lead-source { align-items: baseline; gap: 5px; }
+.cw-lead .lead-source small { font-size: 12px; }
+.cw-lead .lead-whatsapp { min-height: 39px; padding-inline: 11px; font-size: 13px; }
+.cw-lead-history { margin-top: 10px; font-size: 13px; }
+.cw-lead-history summary { width: fit-content; color: var(--accent); cursor: pointer; font-weight: 650; }
+.cw-lead-history ol { padding-left: 18px; margin: 8px 0 0; list-style: disc; }
+.cw-lead-history li { padding-block: 3px; overflow-wrap: anywhere; }
+.cw-lead-history li::marker { color: var(--accent); }
+.cw-lead-history time { display: inline-block; margin-right: 10px; color: var(--muted); font-size: 12px; }
+.cw-lead-history span { white-space: pre-wrap; }
 .cw-row-controls { align-items: end; }
 .cw-row-controls select { max-width: 180px; font-size: 13px; min-height: 39px; }
 .cw-badge { border-radius: 100px; background: var(--canvas); padding: 3px 8px; color: var(--muted); font-size: 12px; }

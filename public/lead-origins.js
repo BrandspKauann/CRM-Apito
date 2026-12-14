@@ -31,7 +31,7 @@ window.LeadOrigins = (() => {
         feedback.textContent = '';
         target.innerHTML = '<div class="lead-origin-cards">' +
           [['Leads do formulário',data.total],['Origem identificada',data.summary.identified],
-            ['Origem provável',data.summary.probable],['Origem desconhecida',data.summary.unknown]]
+            ['Origem provável',data.summary.probable],['Formulário sem referência',data.summary.unknown]]
           .map(([label,count]) => '<article class="dashboard-card"><span>'+label+'</span><strong>'+number.format(count)+'</strong></article>').join('') +
           '</div><article class="dashboard-card"><h2>Leads por origem</h2>' +
           table(['Origem','Meio','Campanha','Leads'],data.origins.map(row =>

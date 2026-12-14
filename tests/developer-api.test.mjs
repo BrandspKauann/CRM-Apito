@@ -51,7 +51,7 @@ test('rotas da API validam credenciais e gravam recibos e entregas na base do CR
   });
   const apply=async path=>db.exec(await readFile(new URL('../'+path,import.meta.url),'utf8'));
   await apply('schema.sql');
-  for (const migration of ['007_event_operations','008_commercial_workspace','019_crm_accounts',
+  for (const migration of ['007_event_operations','008_commercial_workspace','015_website_lead_attribution','019_crm_accounts',
     '023_record_activity','025_task_reminders','026_task_outcome','029_developer_api']) {
     await apply('migrations/'+migration+'.sql');
   }

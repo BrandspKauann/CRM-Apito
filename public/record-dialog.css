@@ -609,3 +609,9 @@
 
   #record-dialog .record-dialog-main > .actions { margin-block-start: 16px; }
 }
+.contact-methods { display:grid; gap:.45rem; align-content:start; }
+.contact-methods > div { display:grid; gap:.45rem; }
+.contact-method-row { display:flex; gap:.5rem; align-items:center; }
+.contact-method-row input { min-width:0; flex:1; }
+.contact-method-add,.contact-method-remove { border:1px solid #d8c6cc; border-radius:8px; color:#801739; background:#fff; padding:.5rem .75rem; font:inherit; cursor:pointer; }
+.contact-method-add { justify-self:start; }

@@ -171,6 +171,20 @@ let directoryPage = 1, directoryFilter = '', directory;
 function normalizeSearch(value) {
   return String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR').trim();
 }
+function contactValues(row, key) {
+  const extra = row[key + 's'];
+  return [...new Set([row[key], ...(Array.isArray(extra) ? extra : [])].filter(value => typeof value === 'string' && value.trim()))];
+}
+function searchDigits(value) {
+  return String(value || '').replace(/\D/g, '').replace(/^0055/, '55');
+}
+function entryPhones(phones) {
+  // Keep numbers separate so a search cannot match the end of one and the start of another.
+  return phones.map(value => {
+    const digits = searchDigits(value);
+    return !String(value).trim().startsWith('+') && /^[1-9]\d{9,10}$/.test(digits) ? '55' + digits : digits;
+  }).filter(Boolean).join(' ');
+}
 function buildDirectory(records) {
   const companies = new Map(records.companies.map(row => [row.id, row]));
   const contacts = new Map(records.contacts.map(row => [row.id, row]));
@@ -179,9 +193,12 @@ function buildDirectory(records) {
   for (const row of records.contacts) {
     if (row.company != null) contactCounts.set(row.company, (contactCounts.get(row.company) || 0) + 1);
     const company = companies.get(row.company);
+    const emails = contactValues(row, 'email');
+    const phones = contactValues(row, 'phone');
     entries.set(row, {
-      text: normalizeSearch([row.name, company?.name, row.email, row.phone, ...(row.commercial_tags || [])].filter(Boolean).join(' ')),
-      digits: String(row.phone || '').replace(/\D/g, '')
+      text: normalizeSearch([row.name, company?.name, ...emails, ...phones, ...(row.commercial_tags || [])].filter(Boolean).join(' ')),
+      digits: entryPhones(phones),
+      hasEmail: emails.length > 0
     });
   }
   for (const row of records.companies) {
@@ -200,10 +217,10 @@ const directoryFilters = {
 };
 function directoryMatch(query) {
   const term = normalizeSearch(query);
-  const digits = /^[+\d\s().-]+$/.test(term) ? term.replace(/\D/g, '') : '';
+  const digits = /^[+\d\s()\[\].-]+$/.test(term) ? searchDigits(term) : '';
   return row => {
     const entry = directory.entries.get(row);
-    return entry.text.includes(term) || Boolean(digits && entry.digits.includes(digits));
+    return Boolean(entry && (entry.text.includes(term) || (digits && entry.digits.includes(digits))));
   };
 }
 function directoryRows() {
@@ -212,9 +229,9 @@ function directoryRows() {
     if (!matches(row)) return false;
     if (directoryFilter.startsWith('tag/')) return row.commercial_tags?.includes(directoryFilter.slice(4));
     switch (directoryFilter) {
-      case 'phone': return Boolean(row.phone?.trim());
-      case 'email': return Boolean(row.email?.trim());
-      case 'missingEmail': return !row.email?.trim();
+      case 'phone': return Boolean(directory.entries.get(row).digits);
+      case 'email': return directory.entries.get(row).hasEmail;
+      case 'missingEmail': return !directory.entries.get(row).hasEmail;
       case 'withoutCompany': return row.company == null;
       case 'hasContacts': return directory.contactCounts.has(row.id);
       case 'noContacts': return !directory.contactCounts.has(row.id);
@@ -486,7 +503,7 @@ function mountOpportunityPicker(key, id) {
     if (!query) return;
     const matches = data[table].filter(directoryMatch(query));
     for (const row of matches.slice(0, 12)) {
-      const detail = isContact ? [linked('companies', row.company), row.email, row.phone] : [row.city];
+      const detail = isContact ? [linked('companies', row.company), ...contactValues(row,'email'), ...contactValues(row,'phone')] : [row.city];
       const option = button([row.name, ...detail].filter(Boolean).join(' · '), () => {
         choose(row);
         input.focus();
@@ -844,7 +861,7 @@ function summary(row, table) {
       .filter(Boolean).join(' · ') || 'Cidade não informada';
   }
   if (table === 'contacts') {
-    return [...(row.commercial_tags || []), linked('companies', row.company), row.email, row.phone].filter(Boolean).join(' · ');
+    return [...(row.commercial_tags || []), linked('companies', row.company), ...contactValues(row,'email'), ...contactValues(row,'phone')].filter(Boolean).join(' · ');
   }
   return [dealContactLabel(row), money(row.amount)].filter(Boolean).join(' · ');
 }
@@ -1022,6 +1039,52 @@ function renderPipelineFilters(board, counts) {
     radio.parentElement.querySelector('[data-count]').textContent = counts[radio.value];
   }
 }
+function leadWhatsAppPhone(raw) {
+  const value = String(raw || '').trim();
+  if (!/^\+?[0-9 .()\[\]-]+$/.test(value)) return '';
+  const digits = entryPhones([value]);
+  if (/^55[1-9]\d{9,10}$/.test(digits)) return digits;
+  return value.startsWith('+') && /^[1-9]\d{7,14}$/.test(digits) ? digits : '';
+}
+
+function leadCard(row, contact, {hideOrigin = false, fallback = ''} = {}) {
+  const email = row.email || contact?.email || contact?.emails?.[0];
+  const phone = row.phone || contact?.phone || contact?.phones?.[0];
+  const origin = row.lead_origin_override || row.originLabel || fallback;
+  const channel = row.channelLabel;
+  const same = (a, b) => normalizeSearch(a) === normalizeSearch(b);
+  const knownMedia = {cpc:'Custo por clique',ppc:'Pagamento por clique',organic:'Busca orgânica',
+    referral:'Referência',paidsearch:'Busca paga',email:'E-mail',social:'Redes sociais',
+    paid:'Mídia paga',paid_social:'Redes sociais pagas','paid-social':'Redes sociais pagas','google-ads':'Google Ads'};
+  const key = normalizeSearch(row.medium);
+  const medium = Object.hasOwn(knownMedia, key) ? knownMedia[key] : row.medium;
+  const redundant = same(channel, origin) || (same(origin, 'Mensagem no WhatsApp') && same(channel, 'WhatsApp'));
+  const properties = [
+    ['Origem', !hideOrigin && origin],
+    ['Origem capturada', hideOrigin && !same(row.capturedOrigin, origin) && !same(row.capturedOrigin, channel) && row.capturedOrigin],
+    ['Canal', !redundant && channel],
+    ['Meio', !same(medium, channel) && !same(medium, origin) && medium],
+    ['Campanha', row.campaign]
+  ].filter(([, value]) => value);
+  const contactFields = [['envelope', 'E-mail', email], ['phone', 'Telefone', phone]].filter(([, , value]) => value);
+  const info = properties.length || contactFields.length ? '<span class="lead-info">' +
+    properties.map(([caption, value]) => '<span class="lead-source"><small>'+caption+'</small><span>'+
+      esc(value)+'</span></span>').join('') +
+    contactFields.map(([glyph, caption, value]) => '<span class="lead-address">'+icon(glyph,14)+
+      '<span class="sr-only">'+caption+'</span><span>'+esc(value)+'</span></span>').join('') + '</span>' : '';
+  const phoneDigits = leadWhatsAppPhone(phone);
+  const thread = /^[1-9]\d{0,9}$/.test(row.conversationId) ? row.conversationId : '';
+  const action = thread || phoneDigits ? '<button type="button" class="lead-whatsapp" data-lead-phone="'+
+    phoneDigits+'" data-lead-thread="'+thread+'">'+navIcon('whatsapp')+'Chamar no WhatsApp</button>' : '';
+  return {info, action};
+}
+
+function openLeadWhatsApp(button) {
+  const {leadThread, leadPhone} = button.dataset;
+  if (leadThread) changePage('whatsapp', leadThread);
+  else if (leadPhone) changePage('whatsapp', {phone:leadPhone});
+}
+
 function recordButton(row, table, variant = '', status) {
   const target = 'type="button" data-table="' + table + '" data-id="' + esc(row.id) + '"';
   if (variant === 'deal') {
@@ -1032,12 +1095,14 @@ function recordButton(row, table, variant = '', status) {
     const title = nameIncludesContact ? row.name.slice(0, separator) : row.name;
     const relationship = dealContactLabel(row);
     const detail = nameIncludesContact ? row.name.slice(separator + 3) : relationship || 'Vínculo pendente';
-    return '<button ' + target + ' class="record deal-card"><span class="deal-card-top">' +
+    const lead = leadCard(row, directory.contacts.get(row.contact));
+    return '<article class="record deal-card" data-table="deals" data-id="'+esc(row.id)+'">' +
+      '<button type="button" class="deal-card-main"><span class="deal-card-top">' +
       '<strong>' + esc(title) + '</strong>' + icon('chevron', 16) + '</span>' +
       '<span class="deal-card-contact"' + (nameIncludesContact && relationship ? ' title="' + esc(relationship) + '"' : '') +
       '>' + esc(detail) + '</span><span class="deal-card-bottom"><b>' +
       (row.amount == null || row.amount === '' ? 'A definir' : money(row.amount)) + '</b></span>' +
-      followUpLine(row, status) + '</button>';
+      lead.info + followUpLine(row, status) + '</button>' + lead.action + '</article>';
   }
   if (variant === 'recent') {
     return '<button ' + target + ' class="record recent-row"><span class="recent-row-copy"><strong>' +
@@ -1078,8 +1143,12 @@ function renderRows() {
     return;
   }
   const term = normalizeSearch(search);
-  const rows = page === 'deals' ? data.deals.filter(row => !term || normalizeSearch(
-    [row.name, row.stage, row.next_action, summary(row, page)].join(' ')).includes(term)) : directoryRows();
+  const matches = directoryMatch(term);
+  const phoneTerm = /^[+\d\s()\[\].-]+$/.test(term) ? searchDigits(term) : '';
+  const rows = page === 'deals' ? data.deals.filter(row => !term || matches(directory.contacts.get(row.contact)) ||
+    (phoneTerm && row.phone && entryPhones([row.phone]).includes(phoneTerm)) || normalizeSearch(
+    [row.name, row.stage, row.next_action, summary(row, page), row.originLabel, row.lead_origin_override,
+      row.channelLabel, row.campaign, row.email, row.phone].join(' ')).includes(term)) : directoryRows();
   const target = $('#rows');
   if (page === 'deals') {
     const today = localCalendarDay();
@@ -1217,7 +1286,8 @@ function draw() {
   }
   if (page === 'whatsapp') {
     WhatsAppCRM.mount($('#content'), {
-      apiFetch, initialThreadId: pageContextId,
+      apiFetch, initialThreadId: typeof pageContextId === 'object' ? undefined : pageContextId,
+      initialPhone: pageContextId?.phone,
       getIcon: name => icon(name, 16), whatsAppIcon: navIcon('whatsapp'),
       openDeal: id => openWorkspaceRecord('deals', id),
       openContact: id => openWorkspaceRecord('contacts', id),
@@ -1250,7 +1320,7 @@ function draw() {
     return;
   }
   if (commercialPages.includes(page)) {
-    CommercialWorkspace.mount($('#content'), {view: page, apiFetch, data, form, changePage, refresh,
+    CommercialWorkspace.mount($('#content'), {view: page, apiFetch, data, form, changePage, refresh, leadCard, directoryMatch,
       taskId:pageContextId, taskToolbar:page === 'commercialTasks' ? periodHost : undefined});
     return;
   }
@@ -1608,7 +1678,8 @@ function parseRecordAmount(value) {
 }
 
 function recordField(table, row, key) {
-  const name = key === 'name' ? 'Nome '+(table === 'contacts' ? 'do ' : 'da ')+singular[table] : labels[key];
+  const name = key === 'name' ? 'Nome '+(table === 'contacts' ? 'do ' : 'da ')+singular[table] :
+    table === 'contacts' && ['email','phone'].includes(key) ? labels[key]+' principal' : labels[key];
   let input;
   if (key === 'contact' || key === 'company') {
     input = '<select name="' + key + '"></select>';
@@ -1683,7 +1754,7 @@ function mountDealContactDetails(contactSelect) {
   show();
 }
 
-function mountRecordSummary(table, id, editor, relationships) {
+function mountRecordSummary(table, id, editor, relationships, initial, onWhatsApp) {
   const fields = editor.elements;
   const snapshot = $('#record-summary');
   const kind = {deals:'Oportunidade',contacts:'Contato',companies:'Empresa'}[table];
@@ -1699,7 +1770,8 @@ function mountRecordSummary(table, id, editor, relationships) {
   const links = snapshot.querySelector('.record-summary-links');
   const actions = snapshot.querySelector('.record-summary-actions');
   const amount = snapshot.querySelector('.record-summary-value');
-  let capturedOrigin = null;
+  let lead = initial;
+  let capturedOrigin = lead.capturedOrigin || lead.originLabel;
 
   function identity() {
     title.textContent = fields.name.value.trim() || (id ? kind : (table === 'contacts' ? 'Novo ' : 'Nova ')+singular[table]);
@@ -1714,10 +1786,16 @@ function mountRecordSummary(table, id, editor, relationships) {
   function showLinks() {
     const contact = linkedRow('contact');
     const company = linkedRow('company');
+    const origin = fields.lead_origin_override?.value.trim() || capturedOrigin;
+    const card = table === 'deals' && id ? leadCard({
+      ...lead, lead_origin_override:origin,
+      ...(String(lead.contact || '') !== fields.contact.value ? {email:null,phone:null,conversationId:null} : {})
+    },contact,{hideOrigin:true}) : null;
     links.innerHTML = table === 'deals'
       ? summaryLink('users', contact?.name || 'Sem contato vinculado', 'Contato', 'contact', Boolean(contact && relationships))+
         summaryLink('building', company?.name || 'Sem empresa vinculada', 'Empresa', 'company', Boolean(company && relationships))+
-        summaryLink('globe', fields.lead_origin_override.value.trim() || capturedOrigin || 'Não informada', 'Origem do lead', 'lead_origin_override')
+        summaryLink('globe', origin || 'Não informada', 'Origem do lead', 'lead_origin_override')+
+        (card ? card.info+card.action : '')
       : table === 'contacts'
         ? summaryLink('building', company?.name || 'Sem empresa vinculada', 'Empresa', 'company', Boolean(company && relationships))+
           summaryLink('envelope', fields.email.value || 'Não informado', 'E-mail', 'email')+
@@ -1743,6 +1821,8 @@ function mountRecordSummary(table, id, editor, relationships) {
     showStage();
   }
   links.onclick = event => {
+    const whatsapp = event.target.closest('[data-lead-phone]');
+    if (whatsapp) { onWhatsApp(whatsapp); return; }
     const read = event.target.closest('[data-record-open]');
     if (read && !recordEditorBusy()) {
       const record = linkedRow(read.dataset.recordOpen);
@@ -1760,7 +1840,8 @@ function mountRecordSummary(table, id, editor, relationships) {
   identity();
   showLinks();
   return {actions, updateOrigin(result) {
-    capturedOrigin = Object.hasOwn(result,'capturedOrigin') ? result.capturedOrigin : result.origin;
+    lead = {...initial, ...result};
+    capturedOrigin = result.capturedOrigin || result.originLabel || initial.capturedOrigin || initial.originLabel || result.origin;
     showLinks();
   }};
 }
@@ -1805,7 +1886,10 @@ function form(table, id, trail = [], initial = {}) {
   } else {
     fields.innerHTML = keys[table].map(field).join('');
   }
-  if (table === 'contacts') mountLinkPicker('company', row.company);
+  if (table === 'contacts') {
+    mountLinkPicker('company', row.company);
+    ContactMethods.mount(editor, row);
+  }
   if (deal) {
     mountOpportunityPicker('contact', row.contact);
     mountOpportunityPicker('company', row.company);
@@ -1815,7 +1899,11 @@ function form(table, id, trail = [], initial = {}) {
   }
   const relationships = RecordRelationships.mount(table, row, data, trail, form);
   $('#modalTitle').textContent = title;
-  const summary = mountRecordSummary(table, id, editor, relationships);
+  const summary = mountRecordSummary(table, id, editor, relationships, row, button => {
+    if (!leaveEditor()) return;
+    dialog.close();
+    openLeadWhatsApp(button);
+  });
   const reloadHistory = id ? RecordDialog.mountActivity(activity, {table,id,apiFetch,updateOrigin:summary.updateOrigin}) : undefined;
   const groups = fields.querySelector('.rel-groups');
   if (groups) {
@@ -2066,6 +2154,7 @@ async function settleDealPreview(drag, destination) {
   }
 }
 content.addEventListener('pointerdown', event => {
+  if (event.target.closest('[data-lead-phone]')) return;
   const card = event.target.closest('.deal-card');
   const board = card?.closest('.board');
   if (!board || gesture || card.classList.contains('dragging') ||
@@ -2154,6 +2243,8 @@ content.addEventListener('pointerup', async event => {
   }
 });
 $('#content').addEventListener('click', async event => {
+  const whatsapp = event.target.closest('[data-lead-phone]');
+  if (whatsapp) { openLeadWhatsApp(whatsapp); return; }
   const view = event.target.closest('[data-board-view]');
   if (view) {
     boardView = view.dataset.boardView;
@@ -2265,6 +2356,11 @@ $('#record-editor').onsubmit = async event => {
   try {
     const { table, id } = editing;
     const values = Object.fromEntries(new FormData(editor));
+    if (table === 'contacts') {
+      Object.assign(values, ContactMethods.values(editor));
+      delete values.emails_extra;
+      delete values.phones_extra;
+    }
     if (table === 'deals') {
       if (!hasOpportunityLink()) throw Error('Vincule a oportunidade a um contato ou a uma empresa.');
       const amount = values.amount.trim() ? parseRecordAmount(values.amount) : 0;

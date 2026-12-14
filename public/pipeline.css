@@ -285,10 +285,55 @@
   box-shadow: 0 1px 3px rgb(37 27 32 / 8%);
 }
 #content.opportunity-view .deal-card:hover,
-#content.opportunity-view .deal-card:focus-visible {
+#content.opportunity-view .deal-card:focus-within {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent), 0 1px 3px rgb(37 27 32 / 8%);
 }
+#content .deal-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+  padding: 0;
+  cursor: inherit;
+  text-align: left;
+}
+.lead-info {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  margin-block: 5px 1px;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.lead-source, .lead-address { display: flex; min-width: 0; gap: 6px; align-items: baseline; }
+.lead-source small { flex: none; color: var(--muted); font-size: 11px; }
+.lead-source > span { font-weight: 650; }
+.lead-address { align-items: flex-start; color: #574d53; }
+.lead-address svg { flex: none; color: var(--accent); margin-top: 1px; }
+.lead-whatsapp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border: 1px solid #cee6d9;
+  border-radius: 8px;
+  background: #f1faf5;
+  color: #176744;
+  font-size: 12px;
+  font-weight: 680;
+  line-height: 1.35;
+}
+.lead-whatsapp:hover { background: #dff2e8; border-color: #76ad92; }
+.lead-whatsapp svg { flex: none; width: 17px; height: 17px; }
+.lead-whatsapp .ink-cut { fill: white; }
+.deal-card .lead-whatsapp { margin-top: 6px; padding-inline: 4px; gap: 4px; }
+#record-dialog .record-summary .lead-info { margin: 0; font-size: 14px; }
+#record-dialog .lead-source small { color: #e3d7dc; font-size: 13px; }
+#record-dialog .lead-address, #record-dialog .lead-address svg { color: white; }
+#record-dialog .lead-whatsapp { min-height: 40px; font-size: 14px; }
 #content.opportunity-view .deal-card-top strong {
   color: #191518;
   font-size: clamp(16px, .8rem + .56cqi, 22px);

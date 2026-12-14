@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {syncKommoInbox,backfillKommoInbox} from './kommo-intake.mjs';
 
 const lists = {
   leads:{with:'contacts,catalog_elements,loss_reason,source,source_id,is_price_modified_by_robot'},
@@ -153,13 +154,36 @@ async function writeRecords(query,account,kind,rows) {
   if (!rows.length) return 0;
   const current=kommoRecordRevisionSql('records');
   const incoming=kommoRecordRevisionSql('excluded');
-  const update=`CASE WHEN (${incoming})=(${current}) THEN ${equalRevisionPayload('records','excluded')} ELSE excluded.payload END`;
+  // Sparse updates may omit the existing contact links or all custom fields.
+  // Keep omitted keys but respect fields explicitly cleared in the new revision.
+  const update=`CASE WHEN (${incoming})=(${current}) OR excluded.kind IN ('leads','contacts','companies')
+    THEN ${equalRevisionPayload('records','excluded')} ELSE excluded.payload END`;
   const {rows:[{changed}]}=await query(`WITH written AS (
     INSERT INTO kommo_import.records(account_id,kind,source_id,payload)
     SELECT $1,$2,item->>'id',item FROM jsonb_array_elements($3::jsonb) item
     ON CONFLICT(account_id,kind,source_id) DO UPDATE SET payload=${update},synced_at=statement_timestamp()
     WHERE (${incoming})>=(${current}) AND records.payload IS DISTINCT FROM (${update})
-    RETURNING 1
+    RETURNING account_id,kind,source_id,payload
+  ), links AS (
+    SELECT w.account_id,w.kind,w.source_id,l.key,l.value->>'id' AS target,l.value
+    FROM written w CROSS JOIN LATERAL (
+      SELECT name.key,obj.value FROM (VALUES ('contacts'),('leads'),('companies')) name(key)
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(w.payload->'_embedded'->name.key)='array'
+        THEN w.payload->'_embedded'->name.key ELSE '[]'::jsonb END) obj
+    ) l WHERE w.kind IN ('leads','contacts','companies') AND l.value->>'id' ~ '^[1-9][0-9]*$'
+    UNION ALL
+    SELECT account_id,kind,source_id,
+      CASE payload->>'entity_type' WHEN 'lead' THEN 'leads' WHEN 'contact' THEN 'contacts'
+        WHEN 'company' THEN 'companies' WHEN 'task' THEN 'tasks' ELSE payload->>'entity_type' END,
+      payload->>'entity_id','{}'::jsonb
+    FROM written WHERE kind IN ('tasks','events') AND payload->>'entity_type' IS NOT NULL AND payload->>'entity_id' ~ '^[1-9][0-9]*$'
+  ), attached AS (
+    INSERT INTO kommo_import.edges(account_id,from_kind,from_id,relation,to_kind,to_id,payload)
+    SELECT DISTINCT ON (account_id,kind,source_id,links.key,target) account_id,kind,source_id,
+      CASE WHEN kind IN ('tasks','events') THEN 'entity' ELSE key END AS relation,key,target,value FROM links
+    ON CONFLICT (account_id,from_kind,from_id,relation,to_kind,to_id)
+      DO UPDATE SET payload=edges.payload || excluded.payload
+      WHERE edges.payload IS DISTINCT FROM edges.payload || excluded.payload
   ) SELECT count(*)::int AS changed FROM written`,[account,kind,JSON.stringify(rows)]);
   return changed;
 }
@@ -225,9 +249,77 @@ async function report(query,account,cutoff,counters,forcedStatus) {
   return {...counters,status,hasMore:status==='more',streams:rows.map(({has_work,waiting,...record})=>record)};
 }
 
+// Unsorted uses UID + created_at, not incremental entity IDs + updated_at.
+// Read newest first and resume the page only after the raw data and inbox commit together.
+async function refreshInbox({query,transaction,account,lease,deadline,cutoff,readKommo}) {
+  const {rows:[record]}=await query(`SELECT cursor->'intake' AS intake FROM kommo_import.sync_state
+    WHERE account_id=$1 AND stream='@source'`,[account]);
+  const previous=record?.intake ?? {};
+  // A denied or delayed /unsorted request cannot stop attribution of WABA
+  // messages already present in the events stream.
+  const cached=()=>transaction(async client=>{
+    await verifyLease(client.query.bind(client),account,lease);
+    return backfillKommoInbox(client,account,{days:3});
+  });
+  if (previous.retryAfter>cutoff) return {status:'backoff',code:previous.error,direct:await cached()};
+  const page=previous.nextPage || 1;
+  const since=previous.since || Math.max(1,(previous.through || cutoff)-day);
+  const target=previous.target || cutoff;
+  const params=new URLSearchParams({page:String(page),limit:'250','order[created_at]':'desc'});
+  const writeCursor=(run,data)=>run(`UPDATE kommo_import.sync_state SET cursor=jsonb_set(cursor,'{intake}',$2::jsonb)
+    WHERE account_id=$1 AND stream='@source'`,[account,JSON.stringify(data)]);
+  let rows,more;
+  try {
+    const timeout=Math.max(1,Math.min(7000,Math.floor(deadline-performance.now()-1200)));
+    const response=await readKommo('/api/v4/leads/unsorted?'+params,{signal:AbortSignal.timeout(timeout)});
+    const body=response?.payload;
+    rows=response?.status===204 ? [] : response?.status===200 && body?._embedded?.unsorted;
+    if (!Array.isArray(rows) || rows.length>250 || (body?._page!=null && Number(body._page)!==page) ||
+        rows.some(row=>String(row?.account_id)!==String(account) || typeof row.uid!=='string' ||
+          !/^[^\s:]{1,200}$/.test(row.uid) || !Number.isSafeInteger(row.created_at) || row.created_at<=0)) throw invalidPage();
+    if (new Set(rows.map(row=>row.uid)).size!==rows.length ||
+        rows.some((row,n)=>n && rows[n-1].created_at<row.created_at)) throw invalidPage();
+    const next=body?._links?.next?.href;
+    if (next && Number(URL.parse(next,'https://fixture.invalid')?.searchParams.get('page'))!==page+1) throw invalidPage();
+    more=Boolean((next || rows.length===250) && rows.at(-1)?.created_at>=since);
+    if (more && page>=maxPages) throw invalidPage('source_window_saturated');
+  } catch (error) {
+    const failure=sourceFailure(error,{consecutive_failures:previous.failures || 0});
+    await transaction(async client=>{
+      const run=client.query.bind(client);
+      await verifyLease(run,account,lease);
+      await writeCursor(run,{...previous,since,error:failure.code,failures:(previous.failures||0)+1,
+        retryAfter:cutoff+failure.seconds});
+      if (failure.global) await run(`UPDATE kommo_import.incremental_runs SET
+        pause_until=now()+make_interval(secs=>$2::double precision) WHERE account_id=$1`,[account,failure.seconds]);
+    });
+    return {status:'backoff',code:failure.code,direct:await cached()};
+  }
+  return transaction(async client=>{
+    const run=client.query.bind(client);
+    await verifyLease(run,account,lease);
+    await run(`INSERT INTO kommo_import.records(account_id,kind,source_id,payload)
+      SELECT $1,'unsorted',item->>'uid',item FROM jsonb_array_elements($2::jsonb) item
+      ON CONFLICT(account_id,kind,source_id) DO UPDATE SET
+        payload=records.payload || excluded.payload,synced_at=statement_timestamp()
+      WHERE records.payload IS DISTINCT FROM records.payload || excluded.payload`,[account,JSON.stringify(rows)]);
+    // Include saved UIDs on every pass to pick up newly populated contacts, without
+    // turning old, unreviewed historical records into new CRM opportunities.
+    const {rows:prior}=await run(`SELECT source_ref FROM crm.commercial_inbox
+      WHERE source='kommo' AND source_ref=ANY($1::text[])`,[rows.map(row=>account+':'+row.uid)]);
+    const saved=new Set(prior.map(row=>row.source_ref));
+    const intake=await syncKommoInbox(client,account,rows.filter(row=>row.created_at>=since || saved.has(account+':'+row.uid)));
+    const direct=page===1 ? await backfillKommoInbox(client,account,{
+      days:Math.min(365,Math.max(2,Math.ceil((cutoff-since)/day)+1))
+    }) : null;
+    await writeCursor(run,more ? {since,target,nextPage:page+1} : {through:target});
+    return {status:more?'more':'idle',intake,direct};
+  });
+}
+
 export async function runKommoIncremental({
   query,transaction,origin,readKommo,
-  budgetMs=10000,pageSize=250,windowSeconds=day,windowByKind={},overlapSeconds=900,initialOverlapSeconds=day,now=Date.now,
+  budgetMs=10000,pageSize=250,windowSeconds=day,windowByKind={},overlapSeconds=900,initialOverlapSeconds=day,now=Date.now,withInbox=false,
 }) {
   const deadline=performance.now()+Math.min(budgetMs,20000);
   const cutoff=Math.floor(now()/1000)-settlementSeconds;
@@ -263,7 +355,16 @@ export async function runKommoIncremental({
       }
       counters.changed+=await checkpoint(transaction,account,lease,stream.kind,progress);
     }
-    return await report(query,account,cutoff,counters,globalBackoff ? 'backoff' : undefined);
+    let status=globalBackoff ? 'backoff' : undefined;
+    if (withInbox && !globalBackoff) {
+      if (counters.processed>=maxRequests || deadline-performance.now()<1800) status='more';
+      else {
+        counters.processed++;
+        counters.inbox=await refreshInbox({query,transaction,account,lease,deadline,cutoff,readKommo});
+        if (counters.inbox.status!=='idle') status=counters.inbox.status;
+      }
+    }
+    return await report(query,account,cutoff,counters,status);
   } finally {
     await query(`UPDATE kommo_import.incremental_runs SET lease_id=NULL,lease_until=NULL
       WHERE account_id=$1 AND lease_id=$2`,[account,lease]);

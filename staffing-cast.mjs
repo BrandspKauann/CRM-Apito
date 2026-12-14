@@ -100,7 +100,7 @@ async function checkDuplicate(client, {name, email, phone}, company, contactId =
   const normalizedEmail = email?.toLowerCase() || '';
   const phones = phoneVariants(phone);
   const {rows} = await client.query(
-    'SELECT id,name,email,phone FROM brain.contacts WHERE ($4::integer IS NULL OR id<>$4)' +
+    'SELECT id,name,email,phone FROM brain.contacts WHERE merged_into IS NULL AND ($4::integer IS NULL OR id<>$4)' +
     ' AND (company IS NOT DISTINCT FROM $1::integer OR ($2::text<>\'\' AND lower(btrim(email))=$2)' +
     ' OR regexp_replace(phone,\'[^0-9]\',\'\',\'g\')=ANY($3::text[]))',
     [company, normalizedEmail, phones, contactId]

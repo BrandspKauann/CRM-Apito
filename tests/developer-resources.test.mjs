@@ -14,10 +14,13 @@ test('recursos da API usam os cadastros e as transações do CRM',{
   t.after(()=>db.close());
   const apply=async path=>db.exec(await readFile(new URL('../'+path,import.meta.url),'utf8'));
   await apply('schema.sql');
-  for (const migration of ['008_commercial_workspace','016_automation_flows','019_crm_accounts',
+  for (const migration of ['008_commercial_workspace','013_whatsapp','015_website_lead_attribution','016_automation_flows','019_crm_accounts',
     '023_record_activity','024_deal_requires_link','025_task_reminders','026_task_outcome']) {
     await apply('migrations/'+migration+'.sql');
   }
+  await db.exec('CREATE ROLE brain_crm; CREATE ROLE brain_owner; CREATE ROLE crm_web_vps; CREATE ROLE apito_whatsapp; BEGIN;');
+  await apply('migrations/050_contact_identity.sql');
+  await db.exec('COMMIT;');
   await db.exec(`
     ALTER TABLE crm.deals DROP CONSTRAINT deal_requires_link;
     INSERT INTO crm.deals(name,amount,stage,notes) VALUES('Registro legado',0,'Prospecção','');
@@ -61,6 +64,37 @@ test('recursos da API usam os cadastros e as transações do CRM',{
     await assert.rejects(()=>write('contacts',{company_id:999},contact.id),{status:422,code:'invalid_reference'});
     assert.deepEqual(await read('contacts',contact.id),patch);
     assert.equal((await write('companies',{city:'Campinas'},company.id)).name,company.name);
+  });
+
+  await t.test('busca por dados adicionais, normaliza telefones e bloqueia duplicatas e contatos arquivados',async()=>{
+    const methods={emails:['primeiro@example.test','outro@example.test'],phones:['(11) 3333-1010','+55 21 98888-0101']};
+    const created=await write('contacts',{name:'Cadastro múltiplo',...methods});
+    assert.equal(created.email,methods.emails[0]);
+    assert.equal(created.phone,methods.phones[0]);
+    assert.deepEqual(created.emails,methods.emails);
+    assert.deepEqual(created.phones,methods.phones);
+    for (const q of ['OUTRO@','21 98888-0101','5521988880101','98888-01','021988880101','1133331010']) {
+      assert.deepEqual((await read('contacts',null,new URLSearchParams({q}))).items,[created]);
+    }
+    await assert.rejects(()=>write('contacts',{name:'Outro',company_id:company.id,phones:['21988880101']}),
+      {status:409,code:'duplicate_contact'});
+    await assert.rejects(()=>write('contacts',{emails:['joao@example.test','OUTRO@example.test']},contact.id),
+      {status:409,code:'duplicate_contact'});
+    await assert.rejects(()=>write('contacts',{phones:['sim']},created.id),{status:400});
+    await assert.rejects(()=>write('contacts',{emails:['invalido']},created.id),{status:400});
+    const changed=await write('contacts',{phone:'(11) 3333-2222'},created.id);
+    assert.deepEqual(changed.phones,[changed.phone,methods.phones[1]]);
+    const single=await write('contacts',{phones:[],emails:null},created.id);
+    assert.equal(single.phones,null);
+    assert.equal(single.emails,null);
+    assert.equal(single.phone,changed.phone);
+    assert.equal(single.email,created.email);
+    await db.query('UPDATE brain.contacts SET merged_into=$1 WHERE id=$2',[contact.id,created.id]);
+    assert.equal((await read('contacts',null,'q=primeiro')).items.length,0);
+    await assert.rejects(()=>read('contacts',created.id),{status:404});
+    await assert.rejects(()=>write('contacts',{phone:'11999990101'},created.id),{status:404});
+    await assert.rejects(()=>write('opportunities',{name:'Teste',contact_id:created.id}),{status:422,code:'invalid_reference'});
+    await assert.rejects(()=>write('tasks',{title:'Teste',contact_id:created.id}),{status:422,code:'invalid_reference'});
   });
 
   await t.test('preserva etapa, histórico, automações e rollback da oportunidade',async()=>{
@@ -135,11 +169,24 @@ test('recursos da API usam os cadastros e as transações do CRM',{
     await assert.rejects(()=>write('leads',{title:'Autor inválido',created_by:'outra-conta'}),{status:400});
     const lead=await write('leads',{title:'Pedido de orçamento',email:'lead@example.test'});
     assert.equal(lead.source,'manual');
+    assert.equal(lead.origin_label,'Cadastro manual');
+    assert.equal(lead.channel_label,'Cadastro manual');
+    assert.equal(lead.campaign,null);
+    assert.equal(lead.medium,null);
     assert.equal(lead.created_by,actor);
     assert.equal(lead.status,'new');
     assert.equal(lead.opportunity_id,null);
     assert.deepEqual(await read('leads',lead.id),lead);
     assert.deepEqual(await read('leads',null,'status=new'),{items:[lead],next_cursor:null});
     await assert.rejects(()=>write('leads',{title:'Editar'},lead.id),{status:405});
+  });
+  await t.test('expõe a origem e o canal reais sem compartilhar metadados da integração',async()=>{
+    const lead=await write('leads',{title:'Demanda'});
+    await db.query(`UPDATE crm.commercial_inbox SET source='kommo',attribution=$1::jsonb WHERE id=$2`,[
+      JSON.stringify({channel:'whatsapp',utm_source:'google',utm_medium:'cpc',utm_campaign:'Equipe',
+        kommo_lead_id:'oculto',history:['interno'],contact_id:321,conversation_id:123}),lead.id]);
+    const expected={...lead,source:'kommo',origin_label:'Google Ads',channel_label:'Mensagem no WhatsApp',medium:'cpc',campaign:'Equipe'};
+    assert.deepEqual(await read('leads',lead.id),expected);
+    assert.deepEqual((await read('leads',null,'q=Demanda')).items,[expected]);
   });
 });

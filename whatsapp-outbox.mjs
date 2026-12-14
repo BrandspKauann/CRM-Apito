@@ -63,12 +63,9 @@ export async function openWhatsAppConversation(transaction, {phone:value}) {
       ORDER BY (chat_id=$3) DESC,id LIMIT 1`,[accountId,phone,chatId]);
     if (existing) return existing;
 
-    const aliases = [phone,'00'+phone];
-    if (/^55[1-9][0-9]{9,10}$/.test(phone)) aliases.push(phone.slice(2));
     const {rows:contacts} = await query(`
-      SELECT id FROM brain.contacts
-      WHERE phone ~ '^[+]?[0-9 .() -]+$' AND regexp_replace(phone,'[^0-9]','','g')=ANY($1::text[])
-      LIMIT 2`,[aliases]);
+      SELECT DISTINCT contact_id AS id FROM brain.contact_phones
+      WHERE key=brain.phone_key($1) LIMIT 2`,[phone]);
     const {rows:[created]} = await query(`
       INSERT INTO crm.whatsapp_conversations(account_id,chat_id,phone,contact_id,last_message_at)
       VALUES($1,$2,$3,$4,now()) ON CONFLICT (account_id,chat_id) DO NOTHING RETURNING id`,

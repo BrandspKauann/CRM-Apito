@@ -31,7 +31,7 @@ test('a escala acompanha convites, conflitos e vínculo do grupo com dados exist
   await database.exec(`
     CREATE SCHEMA crm;
     CREATE SCHEMA brain;
-    CREATE TABLE brain.contacts(id integer PRIMARY KEY,name text,email text,phone text);
+    CREATE TABLE brain.contacts(id integer PRIMARY KEY,name text,email text,phone text,merged_into integer);
     INSERT INTO brain.contacts SELECT id,'Contato '||id,'contato'||id||'@example.test','1190000000'||id
     FROM generate_series(1,4) id;
   `);

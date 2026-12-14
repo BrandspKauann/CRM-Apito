@@ -26,11 +26,12 @@ export async function searchWhatsAppLinks(query, conversationId, {kind, q}) {
   const {rows:items} = await query(`
     SELECT p.id,p.name,p.email,p.phone,p.company AS "companyId",b.name AS "companyName"
     FROM brain.contacts p LEFT JOIN brain.companies b ON b.id=p.company
-    WHERE ($1<>'' AND (strpos(lower(p.name),lower($1))>0 OR strpos(lower(p.email),lower($1))>0))
-      OR ($2<>'' AND strpos(regexp_replace(p.phone,'[^0-9]','','g'),$2)>0)
-      OR ($4 AND regexp_replace(p.phone,'[^0-9]','','g')=ANY($3::text[]))
-    ORDER BY (regexp_replace(p.phone,'[^0-9]','','g')=ANY($3::text[])) DESC,
-      lower(p.name)=lower($1) DESC,lower(p.name),p.id LIMIT 15`,[search,digits,aliases,suggestByPhone]);
+    WHERE p.merged_into IS NULL AND (($1<>'' AND strpos(lower(p.name),lower($1))>0)
+      OR ($1<>'' AND EXISTS(SELECT FROM brain.contact_identities x WHERE x.contact_id=p.id AND x.kind='email' AND strpos(x.key,lower($1))>0))
+      OR ($2<>'' AND EXISTS(SELECT FROM brain.contact_identities x WHERE x.contact_id=p.id AND x.kind='phone' AND strpos(x.key,$2)>0))
+      OR ($3<>'' AND EXISTS(SELECT FROM brain.contact_identities x WHERE x.contact_id=p.id AND x.kind='phone' AND x.key=brain.phone_key($3))))
+    ORDER BY (EXISTS(SELECT FROM brain.contact_identities x WHERE x.contact_id=p.id AND x.kind='phone' AND x.key=brain.phone_key($3))) DESC,
+      lower(p.name)=lower($1) DESC,lower(p.name),p.id LIMIT 15`,[search,digits,suggestByPhone ? thread.phone : '']);
   return {items};
 }
 
@@ -76,7 +77,11 @@ async function companyRecord(query, id, create) {
 async function contactRecord(query, {id,create,linked,company,phone}) {
   if (create) {
     await query('SELECT pg_advisory_xact_lock(91372,$1::integer)',[company || 0]);
-    const {rows} = await query('SELECT id,name,email,phone FROM brain.contacts WHERE company IS NOT DISTINCT FROM $1::integer',[company]);
+    const {rows:identities} = await query(`SELECT DISTINCT contact_id AS id FROM brain.contact_identities
+      WHERE (kind='email' AND $1<>'' AND key=lower(btrim($1))) OR (kind='phone' AND $2<>'' AND key=brain.phone_key($2)) LIMIT 2`,[create.email,phone]);
+    if (identities.length && !(identities.length===1 && identities[0].id===linked))
+      throw new WhatsAppOutboxError(409,'Este telefone ou e-mail já pertence a outro contato.');
+    const {rows} = await query('SELECT id,name,email,phone FROM brain.contacts WHERE merged_into IS NULL AND company IS NOT DISTINCT FROM $1::integer',[company]);
     const aliases = phone ? phoneAliases(phone) : [];
     const duplicate = rows.find(row => normalize(row.name)===normalize(create.name)
       || (create.email && row.email.trim().toLowerCase()===create.email));
@@ -90,7 +95,7 @@ async function contactRecord(query, {id,create,linked,company,phone}) {
     return added.id;
   }
   if (id == null) return id;
-  const {rowCount} = await query('SELECT id FROM brain.contacts WHERE id=$1',[id]);
+  const {rowCount} = await query('SELECT id FROM brain.contacts WHERE merged_into IS NULL AND id=$1',[id]);
   if (!rowCount) throw new WhatsAppOutboxError(404,'Contato não encontrado.');
   return id;
 }

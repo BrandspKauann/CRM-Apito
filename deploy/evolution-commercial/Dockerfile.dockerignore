@@ -12,6 +12,7 @@ deploy/evolution-commercial/*
 !deploy/evolution-commercial/*.mjs
 deploy/evolution-commercial/*.test.mjs
 !whatsapp-store.mjs
+!lead-presentation.mjs
 !whatsapp-audio.mjs
 !whatsapp-documents.mjs
 !whatsapp-outbox.mjs

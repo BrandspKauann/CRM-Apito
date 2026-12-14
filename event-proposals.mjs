@@ -147,7 +147,7 @@ export async function handleEventProposals(req,res,{query,transaction,authentica
     }else if(req.method==='GET'&&id==='contacts'){
       const term=(url.searchParams.get('q')||'').trim().slice(0,100);
       const cid=url.searchParams.get('id');
-      const {rows}=await query("SELECT id,name,email,phone FROM brain.contacts WHERE id=$1 OR ($2<>'' AND position(lower($2) in lower(name))>0) ORDER BY lower(name),id LIMIT 25",[/^[1-9]\d{0,8}$/.test(cid??'')?Number(cid):null,term]);
+      const {rows}=await query("SELECT id,name,email,phone FROM brain.contacts WHERE merged_into IS NULL AND (id=$1 OR ($2<>'' AND position(lower($2) in lower(name))>0)) ORDER BY lower(name),id LIMIT 25",[/^[1-9]\d{0,8}$/.test(cid??'')?Number(cid):null,term]);
       json(res,200,rows);
     }else if(req.method==='GET'&&!id){
       json(res,200,(await query(listSql,[eventId])).rows);

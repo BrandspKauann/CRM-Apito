@@ -13,6 +13,8 @@ import {maxWhatsAppMessageJsonBytes, whatsappDocumentDisposition} from './whatsa
 const prefix = '/api/whatsapp/';
 const connectionSql = `
   SELECT state, connected_phone, updated_at, transport, commercial_suffix, evolution_wrong,
+    EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='hold_commercial_enqueue' AND tgenabled<>'D'
+      AND tgrelid='crm.whatsapp_outbox'::regclass) AS paused,
     CASE WHEN transport='evolution' THEN evolution_requested_at ELSE pair_requested_at END AS pair_requested_at, qr_expires_at,
     updated_at >= now() - interval '90 seconds' AS available,
     CASE WHEN qr_expires_at > now() AND NOT evolution_wrong AND
@@ -29,6 +31,7 @@ async function connection(query) {
     provider: row?.transport ?? 'legacy',
     commercialSuffix: row?.commercial_suffix ?? null,
     wrongAccount: row?.evolution_wrong === true,
+    paused: row?.paused === true,
     state: row?.state ?? 'idle',
     connectedPhone: row?.connected_phone || null,
     updatedAt: row?.updated_at ?? null,
@@ -221,6 +224,7 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
     }
     return send(404, {error:'Recurso não encontrado.'});
   } catch (error) {
+    if (error?.code === '23505' && error.constraint === 'contact_identity_unique') return send(409, {error:'Este telefone ou e-mail já pertence a outro contato.'});
     if (error instanceof WhatsAppOutboxError) return send(error.status, {error:error.message});
     if (error instanceof RangeError) return send(400, {error:error.message});
     if (['42P01','42703'].includes(error.code)) return send(503, {error:'O serviço de WhatsApp ainda está sendo configurado.'});

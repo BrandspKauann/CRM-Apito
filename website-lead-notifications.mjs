@@ -40,7 +40,7 @@ export async function queueWebsiteLeadNotification(query, lead) {
     label('Atendimento', lead.attendance),
     label('Recebido em', dateTime.format(new Date(entry.created_at)) + ' (horário de Brasília)'),
     origin.source && origin.source !== 'Origem desconhecida'
-      ? label('Origem', origin.source) : 'Origem desconhecida',
+      ? label('Origem', origin.source) : label('Origem','Formulário do site'),
     label('Canal', origin.medium),
     ...Object.entries(trackingFields).map(([field, title]) => label(title, tracked[field], 253)),
     Array.isArray(tracked.click_signals) && label('Sinais de anúncio ou referência', tracked.click_signals.join(', ')),

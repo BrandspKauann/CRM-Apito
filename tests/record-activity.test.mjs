@@ -114,7 +114,7 @@ test('bloqueia alterações de etapa, funil e novas tarefas de oportunidades leg
       CREATE SCHEMA brain;
       SET search_path TO crm,brain,public;
       CREATE TABLE brain.companies(id integer PRIMARY KEY,name text);
-      CREATE TABLE brain.contacts(id integer PRIMARY KEY,name text,email text);
+      CREATE TABLE brain.contacts(id integer PRIMARY KEY,name text,email text,merged_into integer);
       CREATE TABLE crm.deals(id integer PRIMARY KEY,name text NOT NULL,stage text NOT NULL,
         contact integer REFERENCES brain.contacts(id), company integer REFERENCES brain.companies(id));
       INSERT INTO brain.companies VALUES (1);
@@ -220,6 +220,11 @@ test('reúne eventos persistidos do vínculo correto e pagina incluindo fraçõe
       await db.exec(await readFile(new URL('../migrations/'+path,import.meta.url),'utf8'));
     }
     await db.exec(`
+      ALTER TABLE crm.commercial_inbox ADD COLUMN IF NOT EXISTS attribution jsonb DEFAULT '{}';
+      CREATE TABLE crm.whatsapp_conversations(id int,contact_id int,chat_id text);
+      CREATE TABLE crm.whatsapp_messages(id int,conversation_id int,direction text,kind text,sent_at timestamptz,text text);
+      CREATE SCHEMA kommo_import;
+      CREATE TABLE kommo_import.records(account_id bigint,kind text,source_id text,payload jsonb);
       INSERT INTO brain.companies VALUES (1),(2),(3);
       INSERT INTO brain.contacts VALUES (101,1),(102,2);
       INSERT INTO crm.deals(id,name,stage,contact,company) VALUES

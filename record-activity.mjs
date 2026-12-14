@@ -1,12 +1,6 @@
+import {leadPresentation,leadEvents} from './lead-presentation.mjs';
 const base = '/api/record-activity';
 const pageSize = 10;
-const sources = {
-  manual:'Cadastro manual',
-  form:'Formulário do site',
-  email:'E-mail',
-  chat:'Conversa',
-  kommo:'Kommo',
-};
 const stages = new Map([
   ['Prospecção','Entrada'],
   ['Em contato','Em negociação'],
@@ -54,13 +48,39 @@ function activityQuery(type) {
       SELECT id, ${isDeal ? 'lead_origin_override' : 'NULL::text'} AS origin_override
       FROM ${scope.table} WHERE id=$1
     ), deals AS (
-      SELECT d.id,d.name FROM crm.deals d WHERE ${scope.deals}
+      SELECT d.id,d.name,d.contact FROM crm.deals d WHERE ${scope.deals}
+    ), leads AS (
+      SELECT i.id,i.source,i.source_ref,i.attribution,i.phone,i.email,i.created_at,d.name,d.contact
+      FROM deals d JOIN crm.commercial_inbox i ON i.converted_deal_id=d.id
+    ), threads AS (
+      SELECT w.id,min(l.name) AS name FROM crm.whatsapp_conversations w
+      LEFT JOIN leads l ON l.source='whatsapp' AND l.source_ref=w.id::text
+      WHERE w.chat_id NOT LIKE 'group:%' AND (l.id IS NOT NULL AND (w.contact_id IS NULL OR w.contact_id=l.contact)
+        ${type==='contacts'?'OR w.contact_id=$1':''})
+      GROUP BY w.id
     ), tasks AS (
       SELECT t.id,t.title,t.deal_id,t.created_at,t.completed_at,t.not_done_reason
       FROM crm.commercial_tasks t WHERE ${scope.tasks}
     ), events(event_id,kind,occurred_at,detail,deal_name) AS (
-      SELECT 'lead:' || i.id, 'lead_received', i.created_at, i.source, d.name
-      FROM deals d JOIN crm.commercial_inbox i ON i.converted_deal_id=d.id
+      SELECT 'lead:' || i.id,'lead_received',
+        CASE WHEN i.attribution->>'received_at' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' AND pg_input_is_valid(i.attribution->>'received_at','timestamptz')
+          THEN (i.attribution->>'received_at')::timestamptz ELSE i.created_at END,
+        jsonb_build_object('source',i.source,'attribution',i.attribution)::text,i.name FROM leads i
+      UNION ALL
+      SELECT 'wa:'||m.id,'whatsapp',m.sent_at,
+        CASE WHEN m.direction='inbound' THEN 'WhatsApp recebido' ELSE 'WhatsApp enviado' END || ' · ' ||
+        coalesce(nullif(left(m.text,280),''),CASE m.kind WHEN 'audio' THEN 'Áudio' WHEN 'document' THEN 'Documento' ELSE 'Mensagem' END),w.name
+      FROM threads w JOIN crm.whatsapp_messages m ON m.conversation_id=w.id
+      UNION ALL
+      SELECT 'kommo:'||md5(e.account_id::text||':'||e.source_id),'kommo_message',
+        to_timestamp((e.payload->>'created_at')::bigint),
+        CASE e.payload->>'type' WHEN 'incoming_chat_message' THEN 'Mensagem recebida' ELSE 'Mensagem enviada' END ||
+        CASE WHEN lower(e.payload#>>'{value_after,0,message,origin}') IN ('whatsapp','waba','com.amocrm.amocrmwa') THEN ' no WhatsApp' ELSE '' END || ' · Kommo',l.name
+      FROM leads l JOIN kommo_import.records e ON e.kind='events' AND e.account_id=CASE WHEN split_part(l.source_ref,':',1) ~ '^[0-9]{1,18}$'
+        THEN split_part(l.source_ref,':',1)::bigint END AND e.payload->>'entity_type'='lead'
+        AND e.payload->>'entity_id'=l.attribution->>'kommo_lead_id'
+      WHERE l.source='kommo' AND e.payload->>'type' IN ('incoming_chat_message','outgoing_chat_message')
+        AND e.payload->>'created_at' ~ '^[1-9][0-9]{8,9}$'
       UNION ALL
       SELECT 'stage:' || h.id, CASE WHEN h.created THEN 'deal_created' ELSE 'stage_changed' END,
         h.occurred_at, h.stage, d.name
@@ -78,8 +98,9 @@ function activityQuery(type) {
       ORDER BY occurred_at DESC,event_id DESC LIMIT $4
     )
     SELECT s.origin_override,
-      ${isDeal ? `(SELECT i.source FROM crm.commercial_inbox i WHERE i.converted_deal_id=s.id
-        ORDER BY i.created_at DESC, i.id DESC LIMIT 1)` : 'NULL::text'} AS source,
+      ${isDeal ? `(SELECT jsonb_build_object('source',l.source,'attribution',l.attribution,'phone',l.phone,'email',l.email)
+        FROM leads l ORDER BY (l.source='form') DESC,l.created_at DESC,l.id DESC LIMIT 1)` : 'NULL::jsonb'} AS entry,
+      (SELECT min(id) FROM threads HAVING count(*)=1) AS thread,
       p.event_id,p.kind,p.detail,p.deal_name,
       to_char(p.occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at
     FROM subject s LEFT JOIN page p ON true
@@ -95,7 +116,7 @@ function decodeCursor(raw) {
     if (!Array.isArray(values) || values.length !== 2) return null;
     const [at,id] = values;
     if (typeof at !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(at) ||
-        typeof id !== 'string' || !/^(lead|stage|task|completed|note):[1-9]\d{0,18}$/.test(id)) return null;
+        typeof id !== 'string' || !/^(?:(?:lead|stage|task|completed|note|wa):[1-9]\d{0,18}|kommo:[0-9a-f]{32})$/.test(id)) return null;
     const date = new Date(at);
     return Number.isFinite(date.valueOf()) && date.toISOString().slice(0,23) === at.slice(0,23) ? values : null;
   } catch {
@@ -105,14 +126,18 @@ function decodeCursor(raw) {
 
 function activityText(event) {
   const {kind,detail} = event;
+  if (kind==='whatsapp' || kind==='kommo_message') return detail;
   if (kind === 'lead_received') {
+    const raw=JSON.parse(detail);
+    if (raw.source==='whatsapp' || raw.source==='kommo' || Object.keys(raw.attribution||{}).length)
+      return leadEvents({...raw,created_at:event.occurred_at})[0]?.text || leadPresentation(raw).originLabel;
     return ({
       manual:'Lead cadastrado manualmente',
       form:'Lead recebido pelo formulário do site',
       email:'Lead recebido por e-mail',
       chat:'Lead recebido por conversa',
       kommo:'Lead recebido da Kommo',
-    })[detail] || 'Lead recebido';
+    })[raw.source] || 'Lead recebido';
   }
   if (kind === 'deal_created') return 'Oportunidade criada em ' + (stages.get(detail) || detail);
   if (kind === 'stage_changed') return 'Etapa alterada para ' + (stages.get(detail) || detail);
@@ -143,8 +168,12 @@ export async function handleRecordActivity(req,res,{query,json}) {
   const next = rows.length > pageSize
     ? Buffer.from(JSON.stringify([last.occurred_at,last.event_id])).toString('base64url')
     : null;
-  const capturedOrigin = sources[rows[0].source] || null;
+  const entry=rows[0].entry;
+  const details=entry ? {...leadPresentation({...entry,lead_origin_override:rows[0].origin_override}),
+    phone:entry.phone,email:entry.email,conversationId:rows[0].thread} : {};
+  const capturedOrigin = details.capturedOrigin || null;
   return result(200,{
+    ...details,
     origin:rows[0].origin_override || capturedOrigin,
     capturedOrigin,
     items:recent.map(event => ({

@@ -1,4 +1,5 @@
 import {followUpError} from './follow-up.mjs';
+import {leadPresentation} from './lead-presentation.mjs';
 import {normalizeLeadOriginOverride} from './record-activity.mjs';
 import {resolveTaskAssignee} from './task-reminders.mjs';
 
@@ -72,6 +73,17 @@ function leadOrigin(value) {
 
 const name=textField('name',200,true);
 const phone=textField('phone',100);
+function contactMethods(key,parse) {
+  return list=>{
+    if (list===null) return null;
+    if (!Array.isArray(list) || list.length>30) invalid('Informe uma lista de até 30 valores em '+key+'.');
+    return list.map(value=>{
+      const method=parse(value);
+      if (!method) invalid('Confira o campo '+key+'.');
+      return method;
+    });
+  };
+}
 const stage=textField('stage',100,true);
 const taskStatus=choice(['pending','completed','not_done'],'Selecione uma situação de tarefa válida.');
 const leadStatus=choice(['new','converted','archived'],'Selecione uma situação de entrada válida.');
@@ -82,10 +94,11 @@ const pipelineSql='coalesce(assignment.pipeline_id, main_pipeline.id)';
 const resources={
   contacts:{
     table:'brain.contacts',
-    select:'r.id,r.name,r.email,r.phone,r.company AS company_id',
+    select:'r.id,r.name,r.email,r.phone,r.emails,r.phones,r.company AS company_id',
+    visible:'r.merged_into IS NULL',
     search:['r.name','r.email','r.phone'],
     filters:{company_id:['r.company',reference]},
-    fields:{name,email,phone,company_id:reference},
+    fields:{name,email,phone,emails:contactMethods('emails',email),phones:contactMethods('phones',textField('phones',60)),company_id:reference},
   },
   companies:{
     table:'brain.companies',
@@ -119,7 +132,12 @@ const resources={
   leads:{
     table:'crm.commercial_inbox',
     select:`r.id,r.title,r.source,r.contact_name,r.email,r.phone,r.notes,r.status,
-      r.converted_deal_id AS opportunity_id,r.created_at,r.created_by`,
+      r.converted_deal_id AS opportunity_id,r.created_at,r.created_by,r.attribution`,
+    present(row) {
+      const {originLabel,channelLabel,medium,campaign}=leadPresentation(row);
+      const {attribution,...lead}=row;
+      return {...lead,origin_label:originLabel,channel_label:channelLabel,medium,campaign};
+    },
     search:['r.title','r.contact_name','r.email','r.phone'],
     filters:{status:['r.status',leadStatus]},
     fields:{title:textField('title',200,true),contact_name:textField('contact_name',200),email,phone,notes:textField('notes',3000)},
@@ -139,9 +157,9 @@ function resourceSql(def) {
   return `SELECT ${def.select} FROM ${def.table} r ${def.joins ?? ''}`;
 }
 async function readOne(query,def,id,lock=false) {
-  const {rows:[row]}=await query(`${resourceSql(def)} WHERE r.id=$1 ${lock ? 'FOR UPDATE OF r' : ''}`,[id]);
+  const {rows:[row]}=await query(`${resourceSql(def)} WHERE r.id=$1 ${def.visible ? 'AND '+def.visible : ''} ${lock ? 'FOR UPDATE OF r' : ''}`,[id]);
   if (!row) missing();
-  return row;
+  return def.present ? def.present(row) : row;
 }
 async function findPipeline(query,id) {
   const {rows:[pipeline]}=await query(`SELECT id,name,is_main,stages FROM crm.commercial_pipelines
@@ -161,20 +179,28 @@ export async function readDeveloperResource({resource,id,searchParams=new URLSea
   const limit=reference(searchParams.get('limit')) ?? 50;
   if (limit>100) invalid('Use um limite de 1 a 100 registros.');
   const values=[];
-  const where=[];
+  const where=def.visible ? [def.visible] : [];
   const cursor=reference(searchParams.get('cursor'));
   const search=textField('q',150)(searchParams.get('q') ?? '');
   if (cursor!==null) where.push('r.id<$'+values.push(cursor));
   if (search) {
     const param='$'+values.push(search);
-    where.push(`(${def.search.map(column=>`strpos(lower(${column}),lower(${param}))>0`).join(' OR ')})`);
+    const matches=def.search.map(column=>`strpos(lower(${column}),lower(${param}))>0`);
+    if (resource==='contacts') {
+      const digits=/^[+\d\s()[\].-]+$/.test(search) ? search.replace(/\D/g,'') : '';
+      const methods=[`(i.kind='email' AND strpos(i.key,lower(${param}))>0)`];
+      if (digits) methods.push(`(i.kind='phone' AND (i.key=brain.phone_key(${param}) OR strpos(i.key,$${values.push(digits)})>0))`);
+      matches.push(`EXISTS (SELECT FROM brain.contact_identities i WHERE i.contact_id=r.id AND (${methods.join(' OR ')}))`);
+    }
+    where.push(`(${matches.join(' OR ')})`);
   }
   for (const [key,[column,parse]] of Object.entries(def.filters ?? {})) {
     if (searchParams.has(key)) where.push(`(${column})=$${values.push(parse(searchParams.get(key)))}`);
   }
   const {rows}=await query(`${resourceSql(def)} ${where.length ? 'WHERE '+where.join(' AND ') : ''}
     ORDER BY r.id DESC LIMIT $${values.push(limit+1)}`,values);
-  return {items:rows.slice(0,limit),next_cursor:rows.length>limit ? rows[limit-1].id : null};
+  const items=rows.slice(0,limit);
+  return {items:def.present ? items.map(def.present) : items,next_cursor:rows.length>limit ? rows[limit-1].id : null};
 }
 
 const databaseNow=Symbol('databaseNow');
@@ -185,7 +211,8 @@ async function writeRow(query,table,data,id) {
   if (id!=null && !columns.length) return id;
   const sql=id==null
     ? `INSERT INTO ${table} (${columns.join(',')}) VALUES (${placeholders.join(',')}) RETURNING id`
-    : `UPDATE ${table} SET ${columns.map((column,i)=>column+'='+placeholders[i]).join(',')} WHERE id=$${values.push(id)} RETURNING id`;
+    : `UPDATE ${table} SET ${columns.map((column,i)=>column+'='+placeholders[i]).join(',')} WHERE id=$${values.push(id)}
+      ${table===resources.contacts.table ? 'AND merged_into IS NULL' : ''} RETURNING id`;
   const {rows:[row]}=await query(sql,values);
   if (!row) missing();
   return row.id;
@@ -208,6 +235,15 @@ function compareName(value) {
 }
 async function saveContact(query,id,data) {
   const def=resources.contacts;
+  const phones=[data.phone,...(data.phones ?? [])].filter(Boolean);
+  if (phones.length) {
+    const {rows}=await query('SELECT 1 FROM unnest($1::text[]) v WHERE brain.phone_key(v) IS NULL LIMIT 1',[phones]);
+    if (rows.length) invalid('Confira os telefones do contato, incluindo o DDD.');
+  }
+  for (const field of ['email','phone']) {
+    const list=data[field+'s'];
+    if (list?.length && !data[field]) data[field]=list[0];
+  }
   const changesIdentity=['name','company_id','email'].some(key=>Object.hasOwn(data,key));
   if (id==null) {
     required(data,'name');
@@ -223,7 +259,7 @@ async function saveContact(query,id,data) {
     const proposedName=compareName(data.name ?? current.name);
     const proposedEmail=(data.email ?? current.email).toLowerCase();
     const {rows}=await query(`SELECT id,name,email FROM brain.contacts WHERE company IS NOT DISTINCT FROM $1::int
-      AND ($2::int IS NULL OR id<>$2)`,[company,id ?? null]);
+      AND merged_into IS NULL AND ($2::int IS NULL OR id<>$2)`,[company,id ?? null]);
     const duplicate=rows.find(row=>compareName(row.name)===proposedName ||
       (proposedEmail && row.email?.trim().toLowerCase()===proposedEmail));
     if (duplicate) conflict('Já existe um contato com esse nome ou e-mail nessa empresa.','duplicate_contact',{id:duplicate.id});
@@ -342,6 +378,10 @@ export async function writeDeveloperResource({resource,id,body,actor,query,legac
   const data=parseBody(body,def.fields);
   try {
     let writtenId;
+    if (data.contact_id!=null) {
+      const {rows}=await query('SELECT 1 FROM brain.contacts WHERE id=$1 AND merged_into IS NULL FOR SHARE',[data.contact_id]);
+      if (!rows.length) throw new DeveloperResourceError(422,'invalid_reference','Um dos registros vinculados não existe.');
+    }
     if (resource==='contacts') writtenId=await saveContact(query,resourceId,data);
     else if (resource==='opportunities') writtenId=await saveOpportunity(query,resourceId,data);
     else if (resource==='tasks') writtenId=await saveTask(query,resourceId,data,actor,legacyUsers);
@@ -356,6 +396,9 @@ export async function writeDeveloperResource({resource,id,body,actor,query,legac
   } catch (error) {
     if (error.code==='23503') {
       throw new DeveloperResourceError(422,'invalid_reference','Um dos registros vinculados não existe.');
+    }
+    if (error.code==='23505' && error.constraint==='contact_identity_unique') {
+      conflict('Este telefone ou e-mail já pertence a outro contato.','duplicate_contact');
     }
     if (error.code==='23505') conflict('Já existe um registro com esses dados.');
     throw error;

@@ -114,7 +114,9 @@
                       "name": "Contato de exemplo",
                       "email": "contato@example.com",
                       "phone": "",
-                      "company_id": 10
+                      "company_id": 10,
+                      "emails": null,
+                      "phones": null
                     }
                   ],
                   "next_cursor": null
@@ -137,7 +139,8 @@
           "503": {
             "$ref": "#/components/responses/Error503"
           }
-        }
+        },
+        "description": "A busca por q inclui todos os e-mails e telefones com ou sem máscara. Registros consolidados em outro contato ficam fora dos resultados."
       },
       "post": {
         "tags": [
@@ -180,7 +183,9 @@
                   "name": "Contato de exemplo",
                   "email": "contato@example.com",
                   "phone": "",
-                  "company_id": 10
+                  "company_id": 10,
+                  "emails": null,
+                  "phones": null
                 }
               }
             },
@@ -253,7 +258,9 @@
                   "name": "Contato de exemplo",
                   "email": "contato@example.com",
                   "phone": "",
-                  "company_id": 10
+                  "company_id": 10,
+                  "emails": null,
+                  "phones": null
                 }
               }
             }
@@ -1395,7 +1402,11 @@
                       "status": "new",
                       "opportunity_id": null,
                       "created_at": "2026-12-08T13:00:00Z",
-                      "created_by": "integracao@example.com"
+                      "created_by": "integracao@example.com",
+                      "origin_label": "Cadastro manual",
+                      "channel_label": "Cadastro manual",
+                      "medium": null,
+                      "campaign": null
                     }
                   ],
                   "next_cursor": null
@@ -1468,7 +1479,11 @@
                   "status": "new",
                   "opportunity_id": null,
                   "created_at": "2026-12-08T13:00:00Z",
-                  "created_by": "integracao@example.com"
+                  "created_by": "integracao@example.com",
+                  "origin_label": "Cadastro manual",
+                  "channel_label": "Cadastro manual",
+                  "medium": null,
+                  "campaign": null
                 }
               }
             },
@@ -1547,7 +1562,11 @@
                   "status": "new",
                   "opportunity_id": null,
                   "created_at": "2026-12-08T13:00:00Z",
-                  "created_by": "integracao@example.com"
+                  "created_by": "integracao@example.com",
+                  "origin_label": "Cadastro manual",
+                  "channel_label": "Cadastro manual",
+                  "medium": null,
+                  "campaign": null
                 }
               }
             }
@@ -2668,12 +2687,12 @@
           },
           "email": {
             "type": "string",
-            "description": "Endereço de e-mail. Envie uma string vazia para limpar.",
+            "description": "E-mail principal. O primeiro adicional assume seu lugar se você limpar só o principal.",
             "maxLength": 254
           },
           "phone": {
             "type": "string",
-            "description": "Telefone. Envie uma string vazia para limpar.",
+            "description": "Telefone principal com DDD ou código internacional. O primeiro adicional assume seu lugar se você limpar só o principal.",
             "maxLength": 100
           },
           "company_id": {
@@ -2684,6 +2703,28 @@
             "description": "Identificador da empresa vinculada.",
             "minimum": 1,
             "maximum": 2147483647
+          },
+          "emails": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Lista de e-mails com o principal primeiro. Retorna null quando há menos de dois valores.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "phones": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Lista de telefones com o principal primeiro. Retorna null quando há menos de dois valores.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       },
@@ -2725,12 +2766,12 @@
           },
           "email": {
             "type": "string",
-            "description": "Endereço de e-mail. Envie uma string vazia para limpar.",
+            "description": "E-mail principal. O primeiro adicional assume seu lugar se você limpar só o principal.",
             "maxLength": 254
           },
           "phone": {
             "type": "string",
-            "description": "Telefone. Envie uma string vazia para limpar.",
+            "description": "Telefone principal com DDD ou código internacional. O primeiro adicional assume seu lugar se você limpar só o principal.",
             "maxLength": 100
           },
           "company_id": {
@@ -2741,6 +2782,32 @@
             "description": "Identificador da empresa vinculada.",
             "minimum": 1,
             "maximum": 2147483647
+          },
+          "emails": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Lista de e-mails. O campo singular preenchido tem prioridade. Na ausência dele, o primeiro valor da lista será o principal. Uma lista vazia ou null remove os adicionais.",
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 254
+            }
+          },
+          "phones": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Lista de telefones. O campo singular preenchido tem prioridade. Na ausência dele, o primeiro valor da lista será o principal. Uma lista vazia ou null remove os adicionais.",
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            }
           }
         },
         "additionalProperties": false
@@ -2756,12 +2823,12 @@
           },
           "email": {
             "type": "string",
-            "description": "Endereço de e-mail. Envie uma string vazia para limpar.",
+            "description": "E-mail principal. O primeiro adicional assume seu lugar se você limpar só o principal.",
             "maxLength": 254
           },
           "phone": {
             "type": "string",
-            "description": "Telefone. Envie uma string vazia para limpar.",
+            "description": "Telefone principal com DDD ou código internacional. O primeiro adicional assume seu lugar se você limpar só o principal.",
             "maxLength": 100
           },
           "company_id": {
@@ -2772,6 +2839,32 @@
             "description": "Identificador da empresa vinculada.",
             "minimum": 1,
             "maximum": 2147483647
+          },
+          "emails": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Lista de e-mails. O campo singular preenchido tem prioridade. Na ausência dele, o primeiro valor da lista será o principal. Uma lista vazia ou null remove os adicionais.",
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 254
+            }
+          },
+          "phones": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Lista de telefones. O campo singular preenchido tem prioridade. Na ausência dele, o primeiro valor da lista será o principal. Uma lista vazia ou null remove os adicionais.",
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            }
           }
         },
         "additionalProperties": false,
@@ -3579,13 +3672,14 @@
           },
           "source": {
             "type": "string",
-            "description": "Origem do lead.",
+            "description": "Sistema ou tipo de entrada do registro.",
             "enum": [
               "manual",
               "form",
               "email",
               "chat",
-              "kommo"
+              "kommo",
+              "whatsapp"
             ]
           },
           "status": {
@@ -3614,6 +3708,32 @@
           "created_by": {
             "type": "string",
             "description": "Conta do CRM vinculada à criação."
+          },
+          "origin_label": {
+            "type": "string",
+            "readOnly": true,
+            "description": "Origem de aquisição. Quando não há atribuição, indica o canal de entrada."
+          },
+          "channel_label": {
+            "type": "string",
+            "readOnly": true,
+            "description": "Canal de atendimento ou de cadastro do lead."
+          },
+          "medium": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "readOnly": true,
+            "description": "Meio de aquisição quando disponível."
+          },
+          "campaign": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "readOnly": true,
+            "description": "Nome da campanha identificada, se houver."
           }
         }
       },

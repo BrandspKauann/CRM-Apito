@@ -29,7 +29,7 @@ test('contabiliza escala confirmada no mês de São Paulo e disponibilidade da e
     await database.exec(`
       CREATE SCHEMA crm;
       CREATE SCHEMA brain;
-      CREATE TABLE brain.contacts(id integer PRIMARY KEY,name text,email text,phone text);
+      CREATE TABLE brain.contacts(id integer PRIMARY KEY,name text,email text,phone text,merged_into integer);
       INSERT INTO brain.contacts SELECT id,'Contato '||id,'','' FROM generate_series(1,9) id;
     `);
     for (const migration of ['004_event_staffing.sql','010_staffing_cast.sql']) {

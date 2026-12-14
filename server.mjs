@@ -22,6 +22,7 @@ import {handleOperations} from './operations.mjs';
 import {handleCommercialWorkspace, opportunityLinkRequired} from './commercial-workspace.mjs';
 import {handleRecordActivity, normalizeLeadOriginOverride} from './record-activity.mjs';
 import {handleDashboard} from './intelligent-dashboard.mjs';
+import {dealCardsSql,dealCard} from './lead-cards.mjs';
 import {leadOrigins} from './lead-origins.mjs';
 import {handleWebsiteLeads} from './website-leads.mjs';
 import {financeDashboardMonth, financeDashboardSql, buildFinanceDashboard} from './finance-dashboard.mjs';
@@ -67,6 +68,7 @@ const assets = {
   '/pipeline.css': ['pipeline.css', 'text/css'],
   '/relationships.css': ['relationships.css', 'text/css'],
   '/record-dialog.css': ['record-dialog.css', 'text/css'],
+  '/contact-methods.js': ['contact-methods.js', 'text/javascript'],
   '/record-dialog.js': ['record-dialog.js', 'text/javascript'],
   '/dialog-dismiss.js': ['dialog-dismiss.js', 'text/javascript'],
   '/brain-segments.js': ['brain-segments.js','text/javascript'],
@@ -240,7 +242,16 @@ export async function handler(req, res) {
     }
     if (req.method === 'GET' && req.url === '/api/crm') {
       const data = {stages};
-      const results = await Promise.all(Object.keys(fields).map(table => query(`SELECT * FROM ${table} ORDER BY id DESC`)));
+      const results = await Promise.all([
+        query('SELECT * FROM companies ORDER BY id DESC'),
+        query('SELECT id,name,email,phone,company,address_book_id,emails,phones FROM brain.contacts WHERE merged_into IS NULL ORDER BY id DESC'),
+        query(dealCardsSql),
+      ]);
+      results[2].rows=results[2].rows.map(dealCard);
+      for (const person of results[1].rows) {
+        if (!person.emails) delete person.emails;
+        if (!person.phones) delete person.phones;
+      }
       Object.keys(fields).forEach((table, index) => { data[table] = results[index].rows; });
       const {entries: brands} = await loadBrandRegister(query);
       for (const company of data.companies) {
@@ -318,7 +329,23 @@ export async function handler(req, res) {
       const error = (!body.contact && !body.company) ? opportunityLinkRequired : followUpError(body);
       if (error) { json(res, 400, {error}); return; }
     }
+    if (table==='deals' && body.contact && /^[1-9][0-9]{0,8}$/.test(String(body.contact))) {
+      const {rows:[contact]}=await query('SELECT merged_into FROM brain.contacts WHERE id=$1',[body.contact]);
+      if (contact?.merged_into) body.contact=contact.merged_into;
+    }
     const cols = writableFields(fields[table], body, Boolean(id));
+    if (table==='contacts') {
+      for (const key of ['phones','emails']) {
+        if (!Object.hasOwn(body,key)) continue;
+        const list=body[key];
+        if (!Array.isArray(list) || list.length>30 || list.some(value=>typeof value!=='string' ||
+          (key==='phones' ? value.length>60 || !/^[+\d\s()[\].-]+$/.test(value) || !/^\d{8,17}$/.test(value.replace(/\D/g,''))
+            : value.length>254 || !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(value)))) {
+          return json(res,400,{error:'Confira os telefones e e-mails do contato.'});
+        }
+        cols.push(key);
+      }
+    }
     let originOverride;
     if (table === 'deals' && Object.hasOwn(body, 'lead_origin_override')) {
       originOverride = normalizeLeadOriginOverride(body.lead_origin_override);
@@ -326,6 +353,7 @@ export async function handler(req, res) {
       cols.push('lead_origin_override');
     }
     const values = cols.map(key => {
+      if (key==='emails'||key==='phones') return body[key].map(value=>value.trim());
       if (key === 'contact' || key === 'company') return body[key] ? Number(body[key]) : null;
       if (key === 'amount') return Number(body[key] ?? 0);
       if (key === 'follow_up_on') return body[key] || null;
@@ -349,18 +377,32 @@ export async function handler(req, res) {
       const email = String(body.email || '').trim().toLowerCase();
       const result = await transaction(async client => {
         await client.query('SELECT pg_advisory_xact_lock(91372,$1::integer)',[company || 0]);
-        const candidates = await client.query('SELECT id,name,email FROM contacts WHERE company IS NOT DISTINCT FROM $1::integer AND ($2::integer IS NULL OR id<>$2)',[company,id || null]);
-        const duplicate = candidates.rows.find(row => normalizeName(row.name) === name || (email && row.email?.trim().toLowerCase() === email));
-        if (duplicate) return {duplicate:duplicate.id};
+        const existing = id ? (await client.query('SELECT id,name,company,email,merged_into FROM brain.contacts WHERE id=$1 FOR UPDATE',[id])).rows[0] : null;
+        if (existing?.merged_into) return {duplicate:existing.merged_into};
+        const matches = await client.query(`SELECT DISTINCT contact_id AS id FROM brain.contact_identities
+          WHERE ($1::int IS NULL OR contact_id<>$1) AND (
+            (kind='phone' AND key IN (SELECT brain.phone_key(v) FROM unnest($2::text[]) v)) OR
+            (kind='email' AND key IN (SELECT lower(trim(v)) FROM unnest($3::text[]) v))
+          ) AND NOT EXISTS (SELECT FROM brain.contact_identities prior WHERE prior.contact_id=$1
+             AND prior.kind=contact_identities.kind AND prior.key=contact_identities.key) LIMIT 1`,
+          [id||null,[body.phone,...(body.phones||[])],[email,...(body.emails||[])]]);
+        if (matches.rowCount) return {duplicate:matches.rows[0].id};
+        if (!existing || normalizeName(existing.name)!==name || existing.company!==company) {
+          const candidates = await client.query('SELECT id,name FROM contacts WHERE merged_into IS NULL AND company IS NOT DISTINCT FROM $1::integer AND ($2::integer IS NULL OR id<>$2)',[company,id || null]);
+          const duplicate=candidates.rows.find(row=>normalizeName(row.name)===name);
+          if (duplicate) return {duplicate:duplicate.id};
+        }
         return client.query(sql,params);
       });
-      if (result.duplicate) return json(res,409,{code:'duplicate_contact',id:result.duplicate,error:'Já existe um contato com esse nome ou e-mail nesse cadastro de empresa (#'+result.duplicate+').'});
+      if (result.duplicate) return json(res,409,{code:'duplicate_contact',id:result.duplicate,error:'Já existe um contato com este telefone, e-mail ou nome na empresa. Abra o cadastro existente (#'+result.duplicate+').'});
       return result.rowCount ? json(res,id ? 200 : 201,result.rows[0]) : json(res,404,{error:'Contato não encontrado.'});
     }
     const result = table === 'deals' ? await writeDeal(sql,params,id,!id && body.fromSegment === true && body.contact ? {contact:Number(body.contact),stage:body.stage} : null) : await query(sql,params);
     if (!result.rowCount) { json(res, 404, {error:'Registro não encontrado'}); return; }
     json(res, id || result.skipped ? 200 : 201, {id:result.rows[0].id, ...(result.skipped && {skipped:true})});
   } catch (error) {
+    if (error.code==='23505' && error.constraint==='contact_identity_unique')
+      return json(res,409,{code:'duplicate_contact',error:'Telefone ou e-mail já cadastrado. Abra o contato existente.'});
     console.error('Falha ao atender requisição do CRM:', error?.code || error?.name);
     json(res, isDatabaseInputError(error) ? 400 : 503, {
       error: isDatabaseInputError(error) ? 'Verifique os dados e os vínculos.' : 'Serviço temporariamente indisponível.',

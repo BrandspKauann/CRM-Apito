@@ -649,7 +649,7 @@ window.WhatsAppCRM = (() => {
     return el;
   }
 
-  function mount(host, {apiFetch, openContact, openCompany, openDeal, openTask, getIcon = () => '', whatsAppIcon = '', initialThreadId} = {}) {
+  function mount(host, {apiFetch, openContact, openCompany, openDeal, openTask, getIcon = () => '', whatsAppIcon = '', initialThreadId, initialPhone} = {}) {
     const root = node('div', 'wa-workspace');
     const current = () => root.isConnected && root.parentNode === host;
     const connection = node('section', 'wa-panel wa-connection');
@@ -722,6 +722,13 @@ window.WhatsAppCRM = (() => {
     newChatFeedback.setAttribute('role', 'status');
     createForm.append(phoneLabel, open, newChatFeedback);
     createForm.hidden = true;
+    const prefill = !initialThreadId && /^\+?[1-9]\d{7,14}$/.test(initialPhone || '');
+    if (prefill) {
+      phone.value = prettyPhone(initialPhone);
+      newChat.setAttribute('aria-expanded', 'true');
+      createForm.hidden = false;
+      newChatFeedback.textContent = 'Confira o número antes de abrir a conversa.';
+    }
     createForm.addEventListener('submit', createConversation);
     const searchLabel = node('label', 'wa-search');
     const search = node('input');
@@ -789,10 +796,11 @@ window.WhatsAppCRM = (() => {
     let connectionBusy = false;
     let connectionState;
     let connectionAvailable = false;
+    let commercialPaused = false;
     let creatingConversation = false;
     let refreshTimer;
     let refreshing = false;
-    let initialSelection = !initialThreadId;
+    let initialSelection = !initialThreadId && !prefill;
     let contextToggle;
     const collapsedGroups = new Set();
 
@@ -862,11 +870,15 @@ window.WhatsAppCRM = (() => {
     }
 
     function canSend() {
-      return connectionAvailable && connectionState === 'connected';
+      return !commercialPaused && connectionAvailable && connectionState === 'connected';
     }
 
     function updateSendingAvailability() {
       newChat.disabled = phone.disabled = open.disabled = !canSend() || creatingConversation;
+      if (prefill && !createForm.hidden && !creatingConversation) {
+        newChatFeedback.textContent = commercialPaused ? 'WhatsApp comercial em pausa. O envio está bloqueado.' :
+          canSend() ? 'Confira o número antes de abrir a conversa.' : 'Aguardando a conexão do WhatsApp comercial.';
+      }
       updateSelectedComposer?.();
     }
 
@@ -948,24 +960,27 @@ window.WhatsAppCRM = (() => {
       const commercial = evolution && /^\d{4}$/.test(body.commercialSuffix) ? String(body.commercialSuffix) : '';
       const digits = String(body.connectedPhone || '').replace(/\D/g, '');
       const wrongAccount = body.wrongAccount === true || (commercial && digits && !digits.endsWith(commercial));
+      commercialPaused = body.paused === true || body.state === 'paused';
       provider.hidden = !evolution;
       accountLabel.textContent = evolution ? 'WhatsApp comercial' : 'Conexão do WhatsApp';
       refreshLabel.textContent = evolution ? 'Atualizar status' : 'Verificar conexão';
       connectionAvailable = body.available !== false && !wrongAccount && (!evolution || Boolean(commercial));
       const state = connectionAvailable ? body.state : 'error';
       connectionState = state;
-      status.dataset.state = state || 'unknown';
-      status.textContent = [wrongAccount ? 'Conta incorreta' : states[state] || 'Conexão indisponível',
+      status.dataset.state = commercialPaused ? 'disconnected' : state || 'unknown';
+      status.textContent = [wrongAccount ? 'Conta incorreta' : commercialPaused ? 'Em pausa' : states[state] || 'Conexão indisponível',
         commercial ? 'Final ' + commercial : prettyPhone(body.connectedPhone)]
         .filter(Boolean).join(' · ');
       updateSendingAvailability();
       const now = Date.now();
-      pair.hidden = state === 'connected' || !connectionAvailable;
+      pair.hidden = commercialPaused || state === 'connected' || !connectionAvailable;
       if (pair.hidden) {
         pairUntil = 0;
         pairing.replaceChildren();
         if (wrongAccount) pairing.append(node('p', 'wa-account-warning',
           'Outra conta foi detectada. Envios e pareamento bloqueados. Confira o número com a equipe responsável.'));
+        else if (commercialPaused) pairing.append(node('p', 'wa-muted',
+          'WhatsApp comercial em pausa. Você pode consultar o histórico das conversas.'));
         return;
       }
       if (state === 'pairing' && (body.pairRequestedAt || !pairUntil)) {
@@ -1011,7 +1026,7 @@ window.WhatsAppCRM = (() => {
         connectionBusy = false;
         if (current()) {
           connectionRefresh.disabled = false;
-          pair.disabled = !connectionAvailable || connectionState === 'connected' ||
+          pair.disabled = commercialPaused || !connectionAvailable || connectionState === 'connected' ||
             (provider.hidden ? Date.now() < pairUntil : Boolean(pairing.querySelector('.wa-qr')));
         }
       }
@@ -1373,6 +1388,9 @@ window.WhatsAppCRM = (() => {
         if (contextSection === 'Comercial') {
           addField(grid, 'Contato', contactName || (contactId ? nameOf(conversation) : ''), contactId && openContact && (() => openContact(contactId)));
           addField(grid, 'Empresa', companyName, companyName && companyId && openCompany && (() => openCompany(companyId)));
+          addField(grid, 'Origem do lead', conversation.originLabel || 'Mensagem no WhatsApp');
+          if (conversation.channelLabel && conversation.channelLabel!==conversation.originLabel) addField(grid, 'Canal', conversation.channelLabel);
+          if (conversation.campaign) addField(grid, 'Campanha', conversation.campaign);
           addField(grid, 'Etapa do funil', dealStage);
           addField(grid, 'Valor potencial', dealAmount == null ? '' : currency.format(Number(dealAmount)));
           addField(grid, 'Oportunidade', dealName, dealName && dealId && openDeal && (() => openDeal(dealId)));
@@ -1511,7 +1529,8 @@ window.WhatsAppCRM = (() => {
           fileDetails.textContent = fileSize(draft.attachment.size);
         }
         feedback.textContent = draft.sending ? 'Registrando envio…' : draft.feedback ||
-          (!connected ? 'Conecte o WhatsApp para responder.' :
+          (commercialPaused ? 'WhatsApp comercial em pausa. O envio está bloqueado.' :
+            !connected ? 'Conecte o WhatsApp para responder.' :
             conversation?.canSend === false ? 'Essa conversa pertence a outro número conectado anteriormente.' : '');
       }
 

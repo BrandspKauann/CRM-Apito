@@ -1,5 +1,6 @@
 import {maxWhatsAppAudioBytes, normalizeWhatsAppAudioType} from './whatsapp-audio.mjs';
 import {maxWhatsAppDocumentBytes, whatsappDocumentDetails} from './whatsapp-documents.mjs';
+import {leadPresentation} from './lead-presentation.mjs';
 
 const maxId = 2147483647;
 const phonePattern = /^[0-9]{7,15}$/;
@@ -71,9 +72,8 @@ export async function ingestWhatsAppMessage(transaction, packet) {
     let contactId = thread.contact_id;
     if (contactId == null && phone && !thread.contact_manually_linked) {
       const {rows} = await client.query(`
-        SELECT id FROM brain.contacts
-        WHERE phone ~ '^[+]?[0-9 .() -]+$' AND regexp_replace(phone,'[^0-9]','','g')=ANY($1::text[])
-        LIMIT 2`,[phoneAliases(phone)]);
+        SELECT DISTINCT contact_id AS id FROM brain.contact_phones
+        WHERE key=brain.phone_key($1) LIMIT 2`,[phone]);
       if (rows.length === 1) contactId = rows[0].id;
     }
     await client.query(`
@@ -134,9 +134,15 @@ const photoJoin = `LEFT JOIN crm.whatsapp_profile_photos wp ON wp.conversation_i
     AND c.connected_account_id=w.account_id AND c.updated_at >= now()-interval '90 seconds')`;
 const commercialDetails = `
   b.name AS "companyName",d.name AS "dealName",d.amount AS "dealAmount",
+  coalesce(lead.source,i.source,'whatsapp') AS source,coalesce(lead.attribution,i.attribution,'{}'::jsonb) AS attribution,
+  d.lead_origin_override,
   nullif(d.next_action,'') AS "nextAction",d.follow_up_on::text AS "followUpOn",nr.task AS "nextTask"`;
 const commercialJoins = `
   LEFT JOIN brain.companies b ON b.id=${companyLink}
+  LEFT JOIN LATERAL (
+    SELECT source,attribution FROM crm.commercial_inbox WHERE converted_deal_id=d.id
+    ORDER BY (source='form') DESC,created_at DESC,id DESC LIMIT 1
+  ) lead ON true
   LEFT JOIN LATERAL (
     SELECT json_build_object('id',t.id,'title',t.title,'kind',t.kind,
       'responsible',t.responsible,'dueOn',t.due_on) AS task
@@ -193,6 +199,8 @@ export async function getWhatsAppConversation(query, id, {limit=50,before=null}=
     ) AS "canSend" FROM crm.whatsapp_conversations w ${links} ${commercialJoins} ${photoJoin}
     WHERE w.id=$1 AND w.chat_id NOT LIKE 'group:%'`,[id]);
   if (!conversation) return null;
+  Object.assign(conversation,leadPresentation(conversation));
+  if (!conversation.originLabel || conversation.originLabel === 'Não informada') conversation.originLabel='Mensagem no WhatsApp';
   const {rows} = await query(`
     SELECT m.id,m.provider_id AS "providerId",m.direction,m.kind,m.text,m.sent_at AS "sentAt",
       m.direction='outbound' AND EXISTS (SELECT FROM crm.whatsapp_outbox o

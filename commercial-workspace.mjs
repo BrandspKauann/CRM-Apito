@@ -8,6 +8,8 @@ const base = '/api/commercial-workspace';
 const taskKinds = ['followup', 'meeting', 'task'];
 export const opportunityLinkRequired = 'Vincule a oportunidade a um contato ou a uma empresa.';
 import {websiteAttribution} from './lead-origins.mjs';
+import {inboxCards} from './lead-cards.mjs';
+import {enrichKommoBatch,syncKommoInbox} from './kommo-intake.mjs';
 
 const leadSources = ['manual', 'form', 'email', 'chat'];
 const inboxStates = ['new', 'converted', 'archived'];
@@ -216,33 +218,53 @@ async function saveTask(body, taskId, author) {
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,[...values,author]));
   });
 }
-const importedLead = `SELECT concat(r.account_id,':',r.source_id) AS reference,
-  coalesce(nullif(r.payload#>>'{_embedded,leads,0,name}',''),nullif(r.payload#>>'{_embedded,0,leads,0,name}',''),nullif(r.payload->>'source_name',''),'Entrada da Kommo') AS title,
-  coalesce(r.payload#>>'{_embedded,contacts,0,name}',r.payload#>>'{_embedded,0,contacts,0,name}') AS contact_name,
-  r.payload->>'source_name' AS source_name,r.payload->>'category' AS category,
+const importedLead = `SELECT r.payload,r.account_id,concat(r.account_id,':',r.source_id) AS reference,
   CASE WHEN r.payload->>'created_at' ~ '^[0-9]{1,10}$' THEN to_timestamp((r.payload->>'created_at')::bigint) END AS received_at
   FROM kommo_import.records r JOIN active_account a USING(account_id)
   WHERE r.kind='unsorted'`;
+
 async function listInbox(url) {
   const state = url.searchParams.get('status') || 'new';
   if (!inboxStates.includes(state)) fail('Selecione uma situação válida.');
   const before = id(url.searchParams.get('before'));
   const [native,kommo] = await Promise.all([
-    query(`SELECT * FROM crm.commercial_inbox WHERE status=$1 AND ($2::int IS NULL OR id<$2)
-      ORDER BY id DESC LIMIT 51`,[state,before]),
+    query(`SELECT * FROM crm.commercial_inbox WHERE status=$1 AND
+      ($2::int IS NULL OR (created_at,id)<(SELECT created_at,id FROM crm.commercial_inbox WHERE id=$2))
+      ORDER BY created_at DESC,id DESC LIMIT 51`,[state,before]),
     state === 'new' && !before ? imported(importedLead + ` AND NOT EXISTS(
-      SELECT FROM crm.commercial_inbox i WHERE i.source='kommo' AND i.source_ref=concat(r.account_id,':',r.source_id))
+      SELECT FROM crm.commercial_inbox i WHERE (i.source='kommo' AND i.source_ref=concat(r.account_id,':',r.source_id))
+        OR i.attribution->>'kommo_ref'=concat(r.account_id,':',r.source_id)
+        OR (i.source='kommo' AND split_part(i.source_ref,':',1)=r.account_id::text
+          AND i.attribution->>'kommo_lead_id'=r.payload#>>'{_embedded,leads,0,id}'))
       ORDER BY received_at DESC NULLS LAST, reference LIMIT 30`) : [],
   ]);
-  return {items:native.rows.slice(0,50), next:native.rows.length>50 ? native.rows[49].id : null, kommo};
+  const rows=native.rows.slice(0,50);
+  const accounts=new Map();
+  for (const row of kommo) {
+    if (!accounts.has(row.account_id)) accounts.set(row.account_id,[]);
+    accounts.get(row.account_id).push(row.payload);
+  }
+  for (const [account,raw] of accounts) {
+    const batch=await enrichKommoBatch(query,account,raw);
+    for (const lead of batch) rows.push({...lead,source:'kommo',reference:lead.source_ref,
+      received_at:lead.attribution.received_at});
+  }
+  const cards=await inboxCards(query,rows);
+  return {items:cards.slice(0,Math.min(native.rows.length,50)),next:native.rows.length>50 ? native.rows[49].id : null,
+    kommo:cards.slice(Math.min(native.rows.length,50))};
 }
 async function saveInbox(body, author) {
   if (body.source === 'kommo') {
     const reference = text(body.source_ref,{name:'referência da Kommo',max:240,required:true});
     const source = (await imported(importedLead + ` AND concat(r.account_id,':',r.source_id)=$1 LIMIT 1`,[reference]))[0];
     if (!source) fail('Entrada da Kommo não encontrada.',404);
-    body = {title:source.title.slice(0,200),source:'kommo',source_ref:source.reference,
-      contact_name:source.contact_name?.slice(0,200),notes:[source.source_name,source.category].filter(Boolean).join(' · ').slice(0,3000)};
+    return transaction(async client=>{
+      await syncKommoInbox(client,source.account_id,[source.payload],author);
+      return record(await client.query(`SELECT id FROM crm.commercial_inbox
+        WHERE (source='kommo' AND source_ref=$1) OR attribution->>'kommo_ref'=$1
+        OR (source='kommo' AND split_part(source_ref,':',1)=$2 AND attribution->>'kommo_lead_id'=$3)
+        ORDER BY id LIMIT 1`,[reference,source.account_id,source.payload?._embedded?.leads?.[0]?.id??null]));
+    });
   } else if (!leadSources.includes(body.source)) fail('Selecione a origem da entrada.');
   const title = text(body.title,{name:'título',required:true});
   const reference = text(body.source_ref,{name:'referência',max:240}) || null;
@@ -257,10 +279,6 @@ async function saveInbox(body, author) {
     [title,body.source,reference,contact,email,phone,notes,author,attribution]);
   return created.rows[0] || record(await query('SELECT id FROM crm.commercial_inbox WHERE source=$1 AND source_ref=$2',[body.source,reference]));
 }
-const leadChannels = {sip:'Telefone',mail:'E-mail',chats:'Chat',forms:'Formulário'};
-const importedText = (value,max) => typeof value === 'string'
-  ? value.replace(/\u0000/g,'').trim().slice(0,max) : '';
-
 async function syncIncoming(readKommoIncoming, author) {
   if (typeof readKommoIncoming !== 'function') fail('Consulta da Kommo indisponível.',503);
   let raw;
@@ -268,32 +286,11 @@ async function syncIncoming(readKommoIncoming, author) {
   catch { fail('Não foi possível consultar os leads recebidos. Confira a conexão em Integrações.',502); }
   const leads = raw?._embedded?.unsorted ?? [];
   if (!Array.isArray(leads)) fail('A Kommo retornou um formato inesperado.',502);
-  const rows = [];
-  for (const lead of leads.slice(0,30)) {
-    const uid = importedText(lead?.uid,200);
-    const account = String(lead?.account_id ?? '');
-    if (!uid || !/^[1-9][0-9]{0,18}$/.test(account)) continue;
-    const linked = Array.isArray(lead._embedded) ? lead._embedded[0] : lead._embedded;
-    const person = linked?.contacts?.[0];
-    const origin = importedText(lead.source_name,200);
-    const fields = Array.isArray(person?.custom_fields_values) ? person.custom_fields_values : [];
-    const fieldValue = (key,max) => importedText(fields.find(field=>field?.field_code===key)?.values?.[0]?.value,max);
-    rows.push({
-      source_ref:account+':'+uid,
-      title:importedText(linked?.leads?.[0]?.name,200) || origin || 'Entrada da Kommo',
-      contact_name:importedText(person?.name,200),
-      email:fieldValue('EMAIL',254),
-      phone:fieldValue('PHONE',60),
-      notes:[origin,leadChannels[lead.category]].filter(Boolean).join(' · '),
-    });
-  }
-  if (leads.length && !rows.length) fail('A Kommo não informou os identificadores das entradas.',502);
-  const added = rows.length ? (await query(`INSERT INTO crm.commercial_inbox
-    (title,source,source_ref,contact_name,email,phone,notes,created_by)
-    SELECT title,'kommo',source_ref,contact_name,email,phone,notes,$2 FROM jsonb_to_recordset($1::jsonb)
-      AS lead(title text,source_ref text,contact_name text,email text,phone text,notes text)
-    ON CONFLICT(source,source_ref) DO NOTHING`,[JSON.stringify(rows),author])).rowCount : 0;
-  return {scanned:rows.length,added};
+  if (!leads.length) return {scanned:0,added:0,updated:0};
+  const account=String(leads[0]?.account_id ?? '');
+  if (!/^[1-9][0-9]{0,18}$/.test(account) || leads.some(lead=>String(lead?.account_id)!==account || !lead?.uid))
+    fail('A Kommo não informou os identificadores das entradas.',502);
+  return transaction(client=>syncKommoInbox(client,account,leads,author));
 }
 
 async function convertLead(leadId, body, stages) {

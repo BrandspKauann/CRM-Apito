@@ -83,7 +83,7 @@ export async function openKommoIncrementalReader() {
   return {
     origin,
     async readKommo(path, {signal = AbortSignal.timeout(7000)} = {}) {
-      if (!/^\/api\/v4\/(leads|contacts|companies|tasks|events)\?[^\r\n#]+$/.test(path)) {
+      if (!/^\/api\/v4\/(leads(?:\/unsorted)?|contacts|companies|tasks|events)\?[^\r\n#]+$/.test(path)) {
         throw Error('Consulta incremental inválida.');
       }
       const response=await fetchIntegration('kommo',{...config,baseUrl:origin},path,signal);

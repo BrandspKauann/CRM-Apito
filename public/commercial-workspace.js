@@ -5,6 +5,7 @@ window.CommercialWorkspace = (() => {
   const normalize = value => String(value ?? '').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR');
   const money = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
   const formatDate = new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeZone:'America/Sao_Paulo'});
+  const leadTime = new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
   const day = value => value ? formatDate.format(new Date(String(value).length === 10 ? value + 'T12:00:00Z' : value)) : '';
   const taskKinds = {followup:'Retorno',meeting:'Reunião',task:'Tarefa'};
   const taskColumns = {
@@ -61,7 +62,7 @@ window.CommercialWorkspace = (() => {
       field('Buscar '+recordNames[table].toLowerCase(),'<input type="search" value="'+esc(search)+'" maxlength="120" autocomplete="off">')+
       field(recordNames[table],'<select name="'+name+'"></select>')+'</div>';
   }
-  function mountPickers(host, records) {
+  function mountPickers(host, records, directoryMatch) {
     for (const box of host.querySelectorAll('[data-cw-pick]')) {
       const input = box.querySelector('input');
       const select = box.querySelector('select');
@@ -70,6 +71,7 @@ window.CommercialWorkspace = (() => {
       const render = () => {
         const selected = select.value;
         const term = normalize(input.value.trim());
+        const contactMatch = box.dataset.cwPick === 'contacts' ? directoryMatch(term) : null;
         const options = [];
         if (selected) {
           const current = rows.find(row=>String(row.id)===selected);
@@ -77,7 +79,8 @@ window.CommercialWorkspace = (() => {
         }
         for (const row of rows) {
           if (options.length >= 20) break;
-          if (String(row.id)!==selected && normalize([row.name,row.email,row.phone,row.city,row.id].filter(Boolean).join(' ')).includes(term)) {
+          if (String(row.id)!==selected && (contactMatch?.(row) ||
+              normalize([row.name,row.email,row.phone,row.city,row.id].filter(Boolean).join(' ')).includes(term))) {
             options.push(option(row.id,row.name,selected));
           }
         }
@@ -88,7 +91,7 @@ window.CommercialWorkspace = (() => {
     }
   }
 
-  function mount(host,{view,apiFetch,data,form,changePage,refresh,taskId,taskToolbar}) {
+  function mount(host,{view,apiFetch,data,form,changePage,refresh,taskId,taskToolbar,leadCard,directoryMatch}) {
     const version = Symbol(view);
     active.set(host,version);
     host.innerHTML = '<div class="cw-workspace"><p class="cw-message" role="status">Carregando…</p><div data-cw-toolbar></div><div data-cw-editor></div><div data-cw-body></div></div>';
@@ -128,7 +131,7 @@ window.CommercialWorkspace = (() => {
         },event.submitter);
       };
       editor.replaceChildren(shell);
-      mountPickers(shell,data);
+      mountPickers(shell,data,directoryMatch);
       shell.querySelector('input,select,textarea')?.focus();
     }
     function editorFoot(label='Salvar') {
@@ -376,16 +379,29 @@ window.CommercialWorkspace = (() => {
       if (current()) editTask(task);
     }
 
-    function drawInbox() {
-      const items = records.items.map(row=>'<article class="cw-row"><div class="cw-row-copy"><h3>'+esc(row.title)+'</h3><p>'+
-        esc([sources[row.source],row.contact_name,row.email,row.phone,day(row.created_at)].filter(Boolean).join(' · '))+'</p>'+
-        (row.notes ? '<p class="cw-notes">'+esc(row.notes)+'</p>' : '')+'</div><div class="cw-actions">'+
+    function inboxRow(row, imported = false) {
+      const fallback = imported ? row.source_name || 'Kommo' : sources[row.source];
+      const lead = leadCard(row, null, {fallback});
+      const metadata = [row.contact_name !== row.title && row.contact_name, day(row.created_at || row.received_at)].filter(Boolean);
+      const history = (row.history || []).filter(entry => entry.text).map(entry => {
+        const timestamp = Date.parse(entry.occurredAt);
+        return '<li>'+(Number.isFinite(timestamp) ? '<time datetime="'+new Date(timestamp).toISOString()+'">'+
+          leadTime.format(timestamp)+'</time>' : '')+'<span>'+esc(entry.text)+'</span></li>';
+      }).join('');
+      const actions = imported ? button('Trazer para a triagem','import-lead',row.reference) :
         (row.converted_deal_id ? button('Abrir oportunidade','open-deal',row.converted_deal_id) : '')+
-        (row.status==='new' ? button('Arquivar','archive-lead',row.id)+button('Converter','convert-lead',row.id,true) : '')+'</div></article>').join('');
+        (row.status==='new' ? button('Arquivar','archive-lead',row.id)+button('Converter','convert-lead',row.id,true) : '');
+      return '<article class="cw-row cw-lead"><div class="cw-row-copy"><h3>'+esc(row.title)+'</h3>'+
+        (metadata.length ? '<p>'+esc(metadata.join(' · '))+'</p>' : '')+lead.info+
+        (row.notes ? '<p class="cw-notes">'+esc(row.notes)+'</p>' : '')+
+        (history ? '<details class="cw-lead-history"><summary>Histórico do lead</summary><ol>'+history+'</ol></details>' : '')+
+        '</div><div class="cw-actions">'+lead.action+actions+'</div></article>';
+    }
+
+    function drawInbox() {
+      const items = records.items.map(row=>inboxRow(row)).join('');
       const imported = state==='new' && records.kommo.length ? '<section class="cw-panel"><header class="cw-panel-head"><h2>Entradas importadas da Kommo</h2></header>'+
-        records.kommo.map(row=>'<article class="cw-row"><div class="cw-row-copy"><h3>'+esc(row.title)+'</h3><p>'+
-          esc([row.contact_name,row.source_name,day(row.received_at)].filter(Boolean).join(' · '))+'</p></div>'+
-          button('Trazer para a triagem','import-lead',row.reference)+'</article>').join('')+'</section>' : '';
+        records.kommo.map(row=>inboxRow(row,true)).join('')+'</section>' : '';
       output.innerHTML = '<section class="cw-panel"><header class="cw-panel-head"><h2>Caixa de entrada</h2></header>'+
         (items || empty('Nenhuma entrada nesta situação.'))+
         (records.next ? '<div class="cw-actions">'+button('Mostrar mais','more')+'</div>' : '')+'</section>'+imported;
