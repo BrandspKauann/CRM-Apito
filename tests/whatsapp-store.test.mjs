@@ -135,3 +135,14 @@ test('envio ao grupo reaproveita o pedido e fica separado das conversas individu
   assert.equal(await getWhatsAppSupportGroupText(query,{...request,author:'outra conta'}),null);
   assert.equal(inserts,1);
 });
+
+test('atendimento preserva respostas e campanha filtra comunicados aceitos',async()=>{
+  for (const view of ['inbox','campaign','all']) {
+    await listWhatsAppConversations(async sql=>{
+      assert.equal(sql.includes("x.direction='inbound'"),view==='inbox');
+      assert.equal(sql.includes("o.status='accepted'"),view!=='all');
+      return {rows:[]};
+    },{view});
+  }
+  await assert.rejects(listWhatsAppConversations(async()=>assert.fail(),{view:'unknown'}),RangeError);
+});

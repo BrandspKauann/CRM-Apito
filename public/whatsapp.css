@@ -694,3 +694,7 @@
   .wa-link-footer { flex-wrap: wrap; }
   .wa-link-heading, .wa-link-tabs, .wa-link-body, .wa-link-footer { padding-inline: 12px; }
 }
+
+.wa-views { display:flex; gap:3px; padding:3px; background:#f6f3f4; border-radius:10px; }
+.wa-views .wa-button { flex:1; min-width:0; padding:7px 3px; font-size:12px; border:0; background:transparent; }
+.wa-views .wa-button[aria-pressed="true"] { background:#861637; color:white; }

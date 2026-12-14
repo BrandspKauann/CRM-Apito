@@ -149,14 +149,27 @@ const previewJoin = `LEFT JOIN LATERAL (
   SELECT direction,text,kind FROM crm.whatsapp_messages WHERE conversation_id=w.id ORDER BY sent_at DESC,id DESC LIMIT 1
 ) m ON true`;
 
-export async function listWhatsAppConversations(query, {limit=30,before=null,q=''}={}) {
+export async function listWhatsAppConversations(query, {limit=30,before=null,q='',view='all'}={}) {
   limit = positiveInteger(limit,100);
+  if (!['all','inbox','campaign'].includes(view)) throw new RangeError('Filtro de conversas inválido.');
+  const campaign = `EXISTS (SELECT 1 FROM crm.whatsapp_outbox o WHERE o.conversation_id=w.id
+    AND o.author='Apito de Mestre / comunicado' AND o.status='accepted')`;
+  // Replies stay in both views. Only hide threads consisting solely of notices.
+  const filter = view === 'campaign' ? `AND ${campaign}` : view === 'inbox' ? `AND (
+    NOT ${campaign} OR EXISTS (
+      SELECT 1 FROM crm.whatsapp_messages x WHERE x.conversation_id=w.id
+      AND (x.direction='inbound' OR NOT EXISTS (
+        SELECT 1 FROM crm.whatsapp_outbox y WHERE y.conversation_id=x.conversation_id
+          AND y.provider_id=x.provider_id AND y.author='Apito de Mestre / comunicado'
+      ))
+    ))` : '';
   const search = q.trim().slice(0,100);
   const [date,id] = timestampCursor(before);
   const {rows} = await query(`
     WITH recent AS (
       SELECT w.* FROM crm.whatsapp_conversations w ${search ? links : ''}
       WHERE w.chat_id NOT LIKE 'group:%'
+        ${filter}
         AND ($1::timestamptz IS NULL OR (w.last_message_at,w.id)<($1::timestamptz,$2::int))
         ${search ? `AND (strpos(lower(coalesce(nullif(p.name,''),w.name)),lower($4))>0
           OR ($5<>'' AND strpos(w.phone,$5)>0))` : ''}

@@ -186,7 +186,7 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
       before: params.get('before') ?? undefined
     };
     if (endpoint === 'conversations') {
-      return send(200, await listWhatsAppConversations(query,{...pagination,q:params.get('q') ?? ''}));
+      return send(200, await listWhatsAppConversations(query,{...pagination,view:params.get('view') ?? 'all',q:params.get('q') ?? ''}));
     }
     const thread = /^conversations\/([^/]+)$/.exec(endpoint);
     if (thread) {

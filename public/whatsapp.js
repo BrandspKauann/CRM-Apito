@@ -557,7 +557,19 @@ window.WhatsAppCRM = (() => {
     const inboxItems = node('div', 'wa-conversations');
     const moreConversations = button('Carregar mais conversas', () => loadConversations(true));
     moreConversations.hidden = true;
-    inbox.append(inboxHead, createForm, searchLabel, inboxStatus, inboxItems, moreConversations);
+    const views = node('div','wa-views');
+    let view = 'inbox';
+    for (const [id,label] of [['inbox','Atendimento'],['campaign','Campanha'],['all','Todas']]) {
+      const tab = button(label, () => {
+        if (view === id) return;
+        view = id;
+        for (const el of views.children) el.setAttribute('aria-pressed',String(el === tab));
+        resetList();
+      });
+      tab.setAttribute('aria-pressed',String(view === id));
+      views.append(tab);
+    }
+    inbox.append(inboxHead, createForm, searchLabel, views, inboxStatus, inboxItems, moreConversations);
     const thread = node('section', 'wa-panel wa-thread');
     const threadContent = node('div', 'wa-thread-content');
     const back = button('Voltar às conversas', closeConversation, 'wa-button wa-back');
@@ -652,6 +664,11 @@ window.WhatsAppCRM = (() => {
         const value = search.value.trim();
         if (searchTerm === value) return;
         searchTerm = value;
+        resetList();
+      }, 250);
+    });
+
+    function resetList() {
         conversationRequest?.abort();
         conversations = [];
         loadedConversationPages = false;
@@ -659,8 +676,7 @@ window.WhatsAppCRM = (() => {
         renderConversations();
         inboxStatus.textContent = 'Buscando conversas…';
         void loadConversations();
-      }, 250);
-    });
+    }
 
     function canSend() {
       return connectionAvailable && connectionState === 'connected';
@@ -836,7 +852,7 @@ window.WhatsAppCRM = (() => {
       update.disabled = moreConversations.disabled = true;
       try {
         const {items, nextCursor} = await request(apiFetch,
-          messagePagePath('/conversations', append ? conversationCursor : null, searchTerm),
+          messagePagePath('/conversations', append ? conversationCursor : null, searchTerm) + '&view=' + view,
           {signal:controller.signal});
         if (!current() || controller.signal.aborted || revision !== linksRevision) return;
         if (!Array.isArray(items)) throw Error('As conversas estão indisponíveis.');
