@@ -12,9 +12,11 @@ import {maxWhatsAppMessageJsonBytes, whatsappDocumentDisposition} from './whatsa
 
 const prefix = '/api/whatsapp/';
 const connectionSql = `
-  SELECT state, connected_phone, updated_at, pair_requested_at, qr_expires_at,
+  SELECT state, connected_phone, updated_at, transport, commercial_suffix, evolution_wrong,
+    CASE WHEN transport='evolution' THEN evolution_requested_at ELSE pair_requested_at END AS pair_requested_at, qr_expires_at,
     updated_at >= now() - interval '90 seconds' AS available,
-    CASE WHEN qr_expires_at > now() AND pair_requested_at > now() - interval '120 seconds'
+    CASE WHEN qr_expires_at > now() AND NOT evolution_wrong AND
+      (CASE WHEN transport='evolution' THEN evolution_requested_at ELSE pair_requested_at END) > now() - interval '120 seconds'
       AND updated_at >= now() - interval '90 seconds' AND state='pairing'
       THEN qr_png END AS qr_png
   FROM crm.whatsapp_connection WHERE id=1`;
@@ -24,6 +26,9 @@ async function connection(query) {
   const qr = row?.qr_png;
   return {
     available: row?.available === true,
+    provider: row?.transport ?? 'legacy',
+    commercialSuffix: row?.commercial_suffix ?? null,
+    wrongAccount: row?.evolution_wrong === true,
     state: row?.state ?? 'idle',
     connectedPhone: row?.connected_phone || null,
     updatedAt: row?.updated_at ?? null,
@@ -189,7 +194,8 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
       await query(`UPDATE crm.whatsapp_connection SET pair_requested_at=now()
         WHERE id=1 AND updated_at >= now() - interval '90 seconds'
           AND state <> 'connected'
-          AND (pair_requested_at IS NULL OR pair_requested_at <= now() - interval '120 seconds')`);
+          AND NOT evolution_wrong
+          AND (transport='evolution' OR pair_requested_at IS NULL OR pair_requested_at <= now() - interval '120 seconds')`);
       const state = await connection(query);
       if (!state.available) return send(503, {error:'Serviço de WhatsApp indisponível. Tente de novo em instantes.'});
       return send(200, state);

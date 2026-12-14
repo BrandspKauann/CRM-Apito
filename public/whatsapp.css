@@ -93,6 +93,20 @@
 .wa-muted:empty, .wa-pairing:empty { display: none; }
 .wa-connection { flex: 0 1 446px; padding: 8px 12px; }
 .wa-connection h2 { font-size: 13px; }
+.wa-connection:has(.wa-provider:not([hidden])) { flex-basis: 532px; }
+.wa-connection:has(.wa-provider:not([hidden])) .wa-panel-head { flex-wrap: wrap; }
+.wa-connection:has(.wa-provider:not([hidden])) .wa-actions { flex-shrink: 1; }
+.wa-provider {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--wa-pink);
+  color: var(--wa-burgundy);
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: middle;
+}
 .wa-connection .wa-panel-head { flex-wrap: nowrap; }
 .wa-connection .wa-panel-head > div:first-child { position: relative; padding-inline-start: 17px; }
 .wa-connection .wa-actions { flex-shrink: 0; }
@@ -119,8 +133,11 @@
   margin-top: 12px;
   border-top: 1px solid var(--line);
 }
-.wa-qr { display: block; width: min(176px, 100%); height: auto; aspect-ratio: 1; background: white; }
+.wa-qr { display: block; width: min(212px, 100%); height: auto; aspect-ratio: 1; padding: 6px; background: white; }
 .wa-qr-copy { flex: 1 1 160px; display: grid; gap: 6px; font-size: 13px; }
+.wa-qr-copy p, .wa-account-warning { margin: 0; line-height: 1.4; }
+.wa-qr-countdown { color: var(--wa-burgundy); font-variant-numeric: tabular-nums; font-weight: 700; }
+.wa-account-warning { color: #982938; font-size: 12px; }
 .wa-agent {
   padding: 8px 12px;
   background: linear-gradient(100deg, #fff8fb, var(--surface) 40%);
@@ -750,7 +767,7 @@
   .wa-context-close, .wa-context-toggle { display: none; }
 }
 @container wa-workspace (max-width: 720px) {
-  .wa-connection { flex-basis: 100%; }
+  .wa-connection, .wa-connection:has(.wa-provider:not([hidden])) { flex-basis: 100%; }
   .wa-agent-details { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .wa-agent-record { border-left: 0; border-top: 1px solid var(--wa-border); padding: 10px 0 0; }
   .wa-agent-identity { gap: 6px; }
@@ -772,6 +789,7 @@
   .wa-title-icon svg { width: 27px; height: 27px; }
   .wa-connection .wa-panel-head { flex-wrap: wrap; }
   .wa-connection .wa-actions { padding-inline-start: 17px; }
+  .wa-pairing { justify-content: center; gap: 10px; }
   .wa-new-chat { grid-template-columns: 1fr; }
   .wa-new-chat .wa-button { justify-self: start; }
   .wa-link-footer { flex-wrap: wrap; }

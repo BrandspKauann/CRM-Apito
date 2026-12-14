@@ -651,11 +651,18 @@ window.WhatsAppCRM = (() => {
     const status = node('p', 'wa-status', 'Consultando conexão…');
     status.dataset.state = 'unknown';
     status.setAttribute('role', 'status');
-    connectionCopy.append(node('h2', '', 'Conexão do WhatsApp'), status);
+    const connectionTitle = node('h2');
+    const accountLabel = document.createTextNode('Conexão do WhatsApp');
+    const provider = node('span', 'wa-provider', 'Evolution');
+    provider.hidden = true;
+    connectionTitle.append(accountLabel, provider);
+    connectionCopy.append(connectionTitle, status);
     const connectionActions = node('div', 'wa-actions');
     const pair = button('Gerar QR Code', startPairing, 'wa-button wa-primary');
-    pair.disabled = true;
-    const connectionRefresh = button('Verificar conexão', () => readConnection());
+    pair.hidden = pair.disabled = true;
+    const connectionRefresh = button('', () => readConnection());
+    const refreshLabel = document.createTextNode('Verificar conexão');
+    connectionRefresh.append(refreshLabel);
     prependIcon(connectionRefresh, getIcon('refresh'));
     connectionActions.append(pair, connectionRefresh);
     connectionHead.append(connectionCopy, connectionActions);
@@ -880,47 +887,87 @@ window.WhatsAppCRM = (() => {
       }
     }
 
+    function renderPairing(body, commercial) {
+      const expires = Math.min(Date.parse(body.qrExpiresAt), pairUntil);
+      const validQr = body.state === 'pairing' && typeof body.qr === 'string' && body.qr.length <= 262_168 &&
+        /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(body.qr) && expires > Date.now();
+      if (!validQr) {
+        pairing.replaceChildren(node('p', 'wa-muted', commercial ?
+          'Aguardando o QR Code da Evolution…' : 'Aguardando o QR Code da VPS…'));
+        return;
+      }
+      // Keep the same image on screen while polling so the phone can finish scanning it.
+      let countdown = pairing.querySelector('.wa-qr-countdown');
+      if (!countdown || pairing.querySelector('img')?.src !== body.qr) {
+        const img = node('img', 'wa-qr');
+        img.alt = 'QR Code de pareamento do WhatsApp';
+        img.src = body.qr;
+        const copy = node('div', 'wa-qr-copy');
+        countdown = node('p', 'wa-muted wa-qr-countdown');
+        copy.append(node('strong', '', commercial ? 'Use apenas o WhatsApp comercial de final ' + commercial :
+          'Escaneie o QR Code no WhatsApp'),
+          node('p', '', 'No celular, abra Aparelhos conectados, toque em Conectar um aparelho e escaneie o código.'),
+          countdown);
+        pairing.replaceChildren(img, copy);
+      }
+      function tick() {
+        if (!current()) return;
+        const remaining = expires - Date.now();
+        if (remaining <= 0) {
+          pairing.replaceChildren(node('p', 'wa-muted', Date.now() < pairUntil ?
+            'Aguardando um novo QR Code…' : 'Pareamento expirado. Gere um novo QR Code para conectar.'));
+          if (commercial && !connectionBusy) pair.disabled = false;
+          return;
+        }
+        countdown.textContent = 'QR Code expira em ' + Math.ceil(remaining / 1000) + ' s';
+        expiryTimer = setTimeout(tick, Math.min(1000, remaining));
+      }
+      tick();
+    }
+
     function renderConnection(body) {
       clearTimeout(pollTimer);
       clearTimeout(expiryTimer);
-      pairing.replaceChildren();
-      connectionAvailable = body.available !== false;
+      const evolution = body.provider === 'evolution';
+      const commercial = evolution && /^\d{4}$/.test(body.commercialSuffix) ? String(body.commercialSuffix) : '';
+      const digits = String(body.connectedPhone || '').replace(/\D/g, '');
+      const wrongAccount = body.wrongAccount === true || (commercial && digits && !digits.endsWith(commercial));
+      provider.hidden = !evolution;
+      accountLabel.textContent = evolution ? 'WhatsApp comercial' : 'Conexão do WhatsApp';
+      refreshLabel.textContent = evolution ? 'Atualizar status' : 'Verificar conexão';
+      connectionAvailable = body.available !== false && !wrongAccount && (!evolution || Boolean(commercial));
       const state = connectionAvailable ? body.state : 'error';
       connectionState = state;
       status.dataset.state = state || 'unknown';
-      status.textContent = [states[state] || 'Conexão indisponível', prettyPhone(body.connectedPhone)]
+      status.textContent = [wrongAccount ? 'Conta incorreta' : states[state] || 'Conexão indisponível',
+        commercial ? 'Final ' + commercial : prettyPhone(body.connectedPhone)]
         .filter(Boolean).join(' · ');
       updateSendingAvailability();
       const now = Date.now();
-      if (state === 'connected' || !connectionAvailable) pairUntil = 0;
+      pair.hidden = state === 'connected' || !connectionAvailable;
+      if (pair.hidden) {
+        pairUntil = 0;
+        pairing.replaceChildren();
+        if (wrongAccount) pairing.append(node('p', 'wa-account-warning',
+          'Outra conta foi detectada. Envios e pareamento bloqueados. Confira o número com a equipe responsável.'));
+        return;
+      }
       if (state === 'pairing' && (body.pairRequestedAt || !pairUntil)) {
         const requested = Date.parse(body.pairRequestedAt || body.updatedAt);
-        if (Number.isFinite(requested)) pairUntil = Math.max(pairUntil, Math.min(requested + pairWindow, now + pairWindow));
-      }
-      if (state !== 'connected' && pairUntil > now) {
-        const expiry = Date.parse(body.qrExpiresAt);
-        const validQr = typeof body.qr === 'string' && body.qr.length < 200_000 &&
-          /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(body.qr) && expiry > now;
-        if (validQr) {
-          const img = node('img', 'wa-qr');
-          img.alt = 'QR Code de pareamento do WhatsApp';
-          img.src = body.qr;
-          const copy = node('div', 'wa-qr-copy');
-          copy.append(node('strong', '', 'Escaneie o QR Code no WhatsApp'),
-            node('p', '', 'No celular, abra Aparelhos conectados e toque em Conectar um aparelho.'),
-            node('p', 'wa-muted', 'QR Code válido até ' + clock.format(new Date(expiry)) + '.'));
-          pairing.append(img, copy);
-          expiryTimer = setTimeout(() => {
-            if (current()) pairing.replaceChildren(node('p', 'wa-muted', 'Aguardando um novo QR Code…'));
-          }, Math.min(expiry, pairUntil) - now);
-        } else {
-          pairing.append(node('p', 'wa-muted', 'Aguardando o QR Code da VPS…'));
+        if (Number.isFinite(requested)) {
+          const until = Math.min(requested + pairWindow, now + pairWindow);
+          pairUntil = evolution ? until : Math.max(pairUntil, until);
         }
-        pollTimer = setTimeout(() => { if (current()) void readConnection(); }, Math.min(2500, pairUntil - now));
-      } else if (pairUntil && state !== 'connected') {
-        pairing.append(node('p', 'wa-muted', 'Pareamento expirado. Gere um novo QR Code para conectar.'));
       }
-      pair.hidden = state === 'connected';
+      if (pairUntil > now) {
+        renderPairing(body, commercial);
+        pollTimer = setTimeout(() => { if (current()) void readConnection(); }, Math.min(2500, pairUntil - now));
+      } else {
+        pairing.replaceChildren();
+        if (pairUntil) pairing.append(node('p', 'wa-muted', 'Pareamento expirado. Gere um novo QR Code para conectar.'));
+        else if (commercial) pairing.append(node('p', 'wa-muted',
+          'Gere o QR Code e escaneie com o WhatsApp de final ' + commercial + '. Você tem até 2 minutos para conectar.'));
+      }
     }
 
     async function connectionAction(path, options) {
@@ -948,7 +995,8 @@ window.WhatsAppCRM = (() => {
         connectionBusy = false;
         if (current()) {
           connectionRefresh.disabled = false;
-          pair.disabled = !connectionAvailable || connectionState === 'connected' || Date.now() < pairUntil;
+          pair.disabled = !connectionAvailable || connectionState === 'connected' ||
+            (provider.hidden ? Date.now() < pairUntil : Boolean(pairing.querySelector('.wa-qr')));
         }
       }
     }
@@ -959,7 +1007,7 @@ window.WhatsAppCRM = (() => {
     }
 
     async function startPairing() {
-      if (connectionBusy || !connectionAvailable || Date.now() < pairUntil) return;
+      if (connectionBusy || pair.disabled || !connectionAvailable || connectionState === 'connected') return;
       clearTimeout(pollTimer);
       pairUntil = Date.now() + pairWindow;
       status.textContent = 'Solicitando QR Code…';
