@@ -1,0 +1,40 @@
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import assert from 'node:assert/strict';
+
+// Exercise production SQL against a synthetic, in-memory SQLite session.
+const code=readFileSync(new URL('./probe.mjs',import.meta.url),'utf8');
+const db=new DatabaseSync(':memory:');
+db.exec('CREATE TABLE state(key text primary key,value text)');
+const put=db.prepare('INSERT OR REPLACE INTO state VALUES(?,?)');
+const sender='5511900000000';
+const creds=JSON.stringify({me:{id:sender+':1@s.whatsapp.net'},account:{details:'fixture'}});
+put.run('credentials',creds);
+put.run('disabledAt','1797180418138');
+let session={fresh:true,state:'disconnected',pairing:false};
+let rows=[];
+const fakePG={query:async()=>({rows})};
+const body=code.slice(code.indexOf('const offline='),code.indexOf('await pg.connect()'));
+const create=Function('DatabaseSync','sender','supported','status','pg',
+  body+'\nreturn {inspect,retry}');
+const {inspect,retry}=create(function(){return {prepare:s=>db.prepare(s),close(){}}},sender,true,async()=>session,fakePG);
+const stamp=(await inspect()).stamp;
+assert.equal(stamp,1797180418138);
+assert.equal(await retry(stamp-1),false);
+session.pairing=true;
+assert.equal(await retry(stamp),false);
+session.pairing=false;
+put.run('credentials',creds.replace(sender,'5511911111111'));
+assert.equal(await retry(stamp),false);
+put.run('credentials',creds);
+assert.equal(await retry(stamp),true);
+assert.equal(await retry(stamp),false);
+assert.equal((await inspect()).stamp,0);
+assert.equal(db.prepare("SELECT value FROM state WHERE key='credentials'").get().value,creds);
+session={fresh:true,state:'connected',correct:true};
+rows=[{id:1,status:'accepted'},{id:2,status:'unknown'},{id:3,status:'failed'}];
+assert.deepEqual((await inspect()).outcomes,{accepted:1,unknown:1,failed:1});
+assert.deepEqual((await inspect()).outcomes,{accepted:0,unknown:0,failed:0});
+assert.equal((await inspect()).state,'connected');
+db.close();
+console.log('OK');

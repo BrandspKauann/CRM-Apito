@@ -1,0 +1,23 @@
+[Unit]
+Description=Monitor do WhatsApp comercial da Apito
+After=docker.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/apito-commercial-watch.env
+ExecStart=/usr/bin/python3 -B /opt/apito-commercial-watch/watch.py
+Restart=always
+RestartSec=10
+StateDirectory=apito-commercial-watch
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
