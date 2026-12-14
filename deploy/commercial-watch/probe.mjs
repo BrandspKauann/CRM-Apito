@@ -8,9 +8,9 @@ import {readFileSync} from 'node:fs';
 const sender=process.argv[1];
 if(!/^55\d{11}$/.test(sender)) throw Error('account');
 const supported=[
-  ['worker.mjs','7b1635fd55e9503f55e1923e19830c19998680decf7f7fa3198fabb036da6ccf'],
-  ['auth.mjs','baeae591339fbccab812e9cabac5c827be2ccf0c83404630a092913f93c6e2b2']
-].every(([file,hash])=>createHash('sha256').update(readFileSync(file)).digest('hex')===hash);
+  ['worker.mjs','c9dcf7689576acebfc62236ef827893b0bab971433025ba651048a5dc0567b6d'],
+  ['auth.mjs','069e8ab1f6b56fc4560a524a4aedab0a7ec8f4713c78619c53044377cd798b6f']
+].every(([file,hash])=>createHash('sha256').update(readFileSync(file,'utf8').replaceAll('\r\n','\n')).digest('hex')===hash);
 const pg=new Client({connectionString:process.env.DATABASE_URL,application_name:'apito-commercial-watch',
   connectionTimeoutMillis:5000,query_timeout:6000,statement_timeout:5000});
 pg.on('error',()=>process.exit(1));
@@ -60,10 +60,26 @@ async function inspect(){
   const state=!s.fresh?'stale':s.pairing?'pairing':s.state==='connected'&&!s.correct?'different':s.state;
   return {state,outcomes,supported,stamp:supported&&offline(s)?disabledAt():null};
 }
+async function inbound(){
+  const {rows:[row]}=await pg.query(`SELECT total,texts,audio,last_age_seconds
+    FROM crm.whatsapp_inbound_health WHERE account_id=$1`,[sender]);
+  const db=new DatabaseSync('/state/whatsapp.sqlite',{readOnly:true,timeout:500});
+  try{return {...row,pending:Number(db.prepare('SELECT count(*) AS count FROM pending').get().count)}}
+  finally{db.close()}
+}
 await pg.connect();
 const input=createInterface({input:process.stdin,terminal:false});
+let inboundNext=0;
 for await(const cmd of input){
-  if(cmd==='check') console.log(JSON.stringify(await inspect()));
+  if(cmd==='check') {
+    const result=await inspect();
+    if(Date.now()>=inboundNext){
+      inboundNext=Date.now()+30000;
+      try { result.inbound=await inbound(); }
+      catch { result.inbound={unavailable:true}; }
+    }
+    console.log(JSON.stringify(result));
+  }
   else if(/^resume \d{13}$/.test(cmd)) console.log(JSON.stringify({resumed:await retry(Number(cmd.slice(7)))}));
   else process.exit(2);
 }

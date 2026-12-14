@@ -1,7 +1,7 @@
 import { audioSourceOf, documentSourceOf } from './audio.mjs';
 
-const phoneJid = /^([1-9]\d{6,14})(?::\d+)?@(?:s\.whatsapp\.net|c\.us)$/;
-const lidJid = /^(\d{7,30})(?::\d+)?@lid$/;
+const phoneJid = /^([1-9]\d{6,14})(?::\d+)?@(?:s\.whatsapp\.net|c\.us|hosted)$/;
+const lidJid = /^(\d{7,30})(?::\d+)?@(?:hosted\.)?lid$/;
 
 export function accountIdOf(jid) {
   const lid = lidJid.exec(jid)?.[1];
@@ -19,8 +19,20 @@ function chatIdOf(jid) {
   return phone ? phone + '@s.whatsapp.net' : '';
 }
 
+function contentOf(content) {
+  // Unwrap only known transport envelopes, never quoted, protocol or view-once messages.
+  for (let depth = 0; depth < 8 && content; depth++) {
+    if (content.protocolMessage || content.viewOnce || content.viewOnceMessage ||
+        content.viewOnceMessageV2 || content.viewOnceMessageV2Extension) return null;
+    const envelope = content.deviceSentMessage ?? content.ephemeralMessage ?? content.documentWithCaptionMessage;
+    if (!envelope) return content;
+    content = envelope.message;
+  }
+  return null;
+}
+
 function bodyOf(content) {
-  if (typeof content?.conversation === 'string') return ['text', content.conversation];
+  if (typeof content?.conversation === 'string' && content.conversation.trim()) return ['text', content.conversation];
   if (content?.extendedTextMessage) return ['text', content.extendedTextMessage.text];
   for (const [type, kind] of [
     ['imageMessage', 'image'], ['audioMessage', 'audio'], ['videoMessage', 'video'],
@@ -28,6 +40,7 @@ function bodyOf(content) {
     ['contactMessage', 'contact'], ['contactsArrayMessage', 'contact'],
     ['locationMessage', 'location']
   ]) {
+    if (content?.[type]?.viewOnce) return [];
     if (content?.[type]) return [kind, content[type].caption];
   }
   return [];
@@ -41,10 +54,9 @@ export function toMessage(message, {accountId, captureSince, historical = false}
   const chatId = phone ? phone + '@s.whatsapp.net' : primary;
   const sentAt = Number(message.messageTimestamp) * 1000;
   if (!Number.isFinite(sentAt) || sentAt < captureSince || sentAt > Date.now() + 300_000) return null;
-  const outer = message.message?.deviceSentMessage?.message ?? message.message;
-  const content = outer?.documentWithCaptionMessage?.message ?? outer;
+  const content = contentOf(message.message);
   const [kind, text] = bodyOf(content);
-  if (!kind || (kind === 'text' && !text?.trim())) return null;
+  if (!kind || (kind === 'text' && (typeof text !== 'string' || !text.trim()))) return null;
   const audioSource = kind === 'audio' ? audioSourceOf(content.audioMessage) : null;
   const documentSource = kind === 'document' ? documentSourceOf(content.documentMessage) : null;
   return {

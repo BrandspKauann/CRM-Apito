@@ -28,7 +28,7 @@ def matches_close(lines, stamp):
     match = re.fullmatch(r"(\S+) WhatsApp encerrou a sessão\. Código informado: 500", events[0])
     if not match:
         return False
-    logged = dt.datetime.fromisoformat(match[1].replace("Z", "+00:00")).timestamp()
+    logged = dt.datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", match[1]).replace("Z", "+00:00")).timestamp()
     return -0.1 <= logged - stamp/1000 <= 2
 
 
@@ -88,6 +88,8 @@ def supervise(proc, container):
                     result = ask(proc, f"resume {stamp}")
                     action = "resuming" if result["resumed"] else "changed"
         counts = check["outcomes"]
+        if "inbound" in check:
+            print(json.dumps({"inbound": check["inbound"]}), flush=True)
         if previous != action or start >= heartbeat or any(counts.values()):
             print(json.dumps({"connection": action, "outbox": counts}), flush=True)
             if start >= heartbeat:

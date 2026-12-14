@@ -6,8 +6,8 @@ import { Pool } from 'pg';
 import QRCode from 'qrcode';
 import pino from 'pino';
 import { openAuth } from './auth.mjs';
-import { downloadAudio, downloadDocument } from './audio.mjs';
-import { accountIdOf, numberOf, toMessage } from './messages.mjs';
+import { inboxPump, observeInbox, socketOptions } from './inbox.mjs';
+import { accountIdOf, numberOf } from './messages.mjs';
 import { createWhatsAppSender } from './outbound.mjs';
 import { createWhatsAppProfilePhotoWorker } from './profile-photos.mjs';
 import { ingestWhatsAppMessage } from '../../whatsapp-store.mjs';
@@ -17,7 +17,20 @@ const stateDirectory = '/state';
 const pairingWindowMs = 120_000;
 const qrLifetimeMs = 45_000;
 const heartbeatMs = 15_000;
-const logger = pino({ level: 'silent' });
+// Aggregate only. Never serialize provider frames, session data or message bodies.
+let counters = Object.create(null);
+function count(key) { counters[key]=(counters[key] || 0)+1; }
+const logger = pino({level:'warn',hooks:{logMethod(args) {
+  const label = args.at(-1);
+  if (label === 'error in handling message') count('providerError');
+  if (label === 'failed to decrypt message') count('decryptError');
+  if (label === 'Buffer timeout reached, auto-flushing') count('bufferTimeout');
+  if (label === 'received error in ack') count('ackError');
+}}});
+setInterval(()=>{
+  if (Object.keys(counters).length) console.info('wa-inbox',JSON.stringify(counters));
+  counters=Object.create(null);
+},10000).unref();
 const terminalReasons = new Set([
   DisconnectReason.loggedOut, DisconnectReason.badSession, DisconnectReason.multideviceMismatch,
   DisconnectReason.connectionReplaced, DisconnectReason.forbidden
@@ -31,7 +44,7 @@ const auth = openAuth(join(stateDirectory, 'whatsapp.sqlite'));
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   application_name: 'crm-apito-whatsapp',
-  max: 3,
+  max: 5,
   connectionTimeoutMillis: 8000,
   query_timeout: 10000
 });
@@ -51,8 +64,6 @@ let retries = 0;
 let mode = auth.state.creds.me?.id ? 'disconnected' : 'idle';
 let lastHeartbeat = 0;
 let lifecycle = Promise.resolve();
-let draining;
-let nextDrainAt = 0;
 let queueWarned = false;
 let sending;
 let nextSendAt = 0;
@@ -133,27 +144,10 @@ function stopSocket() {
   current?.end(undefined);
 }
 
-function drainQueue() {
-  if (draining || stopping || Date.now() < nextDrainAt) return;
-  draining = (async () => {
-    for (const { seq, message } of auth.queued()) {
-      if (stopping) break;
-      const { audioSource, documentSource, ...packet } = message;
-      if (audioSource || documentSource) {
-        if (audioSource) packet.audio = await downloadAudio(audioSource);
-        if (documentSource) packet.document = await downloadDocument(documentSource);
-        if (stopping) break;
-        auth.updateQueued(seq, packet);
-      }
-      await ingestWhatsAppMessage(transaction, packet);
-      auth.complete(seq);
-      queueWarned = false;
-    }
-  })().catch(() => {
-    nextDrainAt = Date.now() + 30_000;
-    console.error('Mensagens preservadas na fila local. Nova tentativa de gravação em 30 segundos.');
-  }).finally(() => { draining = undefined; });
-}
+const inbox = inboxPump({
+  auth, count, stopping:()=>stopping,
+  store:packet=>ingestWhatsAppMessage(transaction,packet)
+});
 
 function drainOutbound() {
   if (sending || stopping || Date.now() < nextSendAt) return;
@@ -163,15 +157,10 @@ function drainOutbound() {
   }).finally(() => { sending = undefined; });
 }
 
-function receive(current, messages, { historical = false } = {}) {
-  if (current !== socket || stopping || !Array.isArray(messages)) return;
-  const accountId = socketAccount(current);
-  const captureSince = auth.sessionStart();
-  if (!captureSince || !accountId) return;
-  const batch = messages.map(message => toMessage(message, { accountId, captureSince, historical })).filter(Boolean);
-  if (!batch.length) return;
+function enqueue(batch) {
   try {
-    if (!auth.enqueue(batch) && !queueWarned) {
+    if (auth.enqueue(batch)) queueWarned = false;
+    else if (!queueWarned) {
       console.error('Fila de mensagens acima do limite.');
       queueWarned = true;
     }
@@ -179,7 +168,7 @@ function receive(current, messages, { historical = false } = {}) {
     console.error('Não foi possível persistir a fila local.');
     process.exit(1);
   }
-  drainQueue();
+  inbox.drain();
 }
 
 async function onConnection(current, update) {
@@ -221,6 +210,7 @@ async function onConnection(current, update) {
 async function startSocket() {
   if (!auth.sessionStart()) auth.setSessionStart(Date.now());
   const current = makeWASocket({
+    ...socketOptions,
     auth: auth.state,
     logger,
     syncFullHistory: false,
@@ -239,11 +229,10 @@ async function startSocket() {
       }
     }
   });
-  current.ev.on('messages.upsert', ({ type, messages }) => {
-    if (type === 'notify' || type === 'append') receive(current, messages);
-  });
-  current.ev.on('messaging-history.set', ({ messages }) => {
-    receive(current, messages, { historical: true });
+  observeInbox(current,{
+    me:()=>auth.state.creds.me ?? current.user,
+    active:()=>!stopping && socket===current,
+    captureSince:auth.sessionStart(), accept:enqueue, count
   });
   current.ev.on('connection.update', update => void schedule(() => onConnection(current, update)));
 }
@@ -297,7 +286,7 @@ async function shutdown() {
   stopSocket();
   await lifecycle;
   await status(auth.state.creds.me?.id ? 'disconnected' : 'idle').catch(() => {});
-  await Promise.all([draining, sending, checkingPhoto]);
+  await Promise.all([inbox.finish(), sending, checkingPhoto]);
   owner.release();
   auth.close();
   await pool.end();
@@ -310,7 +299,7 @@ await status(mode);
 console.log('Serviço WhatsApp pronto para solicitação do CRM.');
 while (!stopping) {
   await schedule(tick);
-  drainQueue();
+  inbox.drain();
   drainOutbound();
   refreshProfilePhoto();
   if (!stopping) await delay(2000);

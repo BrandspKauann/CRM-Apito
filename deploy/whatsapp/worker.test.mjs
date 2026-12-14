@@ -48,6 +48,57 @@ test('ignora histórico anterior ao vínculo, grupos, status e eventos sem conte
   assert.equal(toMessage({ ...packet, key: { ...packet.key, id: 'inválido' } }, options), null);
 });
 
+test('unifica JIDs hospedados e comuns, sem tratar o LID como telefone', () => {
+  const incoming = (remoteJid, remoteJidAlt) =>
+    toMessage({...packet, key: {...packet.key, remoteJid, remoteJidAlt}}, options);
+  const plain = toMessage(packet, options);
+  assert.deepEqual(incoming('5521999991234:3@hosted'), plain);
+  assert.deepEqual(incoming('123456789:4@hosted.lid', '5521999991234@hosted'), plain);
+  const lid = incoming('123456789:4@hosted.lid');
+  assert.equal(lid.chatId, '123456789@lid');
+  assert.equal(lid.phone, '');
+  assert.equal(accountIdOf('5511999990042:2@hosted'), accountId);
+  assert.equal(accountIdOf('123456789:2@hosted.lid'), '123456789@lid');
+  assert.equal(incoming('123456789@g.us', '5521999991234@hosted'), null);
+});
+
+test('desembrulha texto, áudio e documento sem alterar identidade ou data', () => {
+  const device = message => ({deviceSentMessage: {message}});
+  const temporary = message => ({ephemeralMessage: {message}});
+  const decode = message => toMessage({...packet, message}, options);
+  const text = {extendedTextMessage: {text: 'Mensagem teste'}};
+  assert.deepEqual(decode(temporary(device(text))), decode(packet.message));
+  const audio = {audioMessage: {
+    mimetype: 'audio/ogg; codecs=opus', mediaKey: Buffer.alloc(32, 7),
+    directPath: '/v/t62/voice.enc', fileLength: 19
+  }};
+  const voice = decode(device(temporary(audio)));
+  assert.equal(voice.kind, 'audio');
+  assert.equal(voice.audioSource.mimeType, 'audio/ogg');
+  assert.deepEqual(voice, decode(audio));
+  const doc = {documentMessage: {caption: 'Proposta'}};
+  const wrapped = temporary({documentWithCaptionMessage: {message: device(doc)}});
+  assert.deepEqual(decode(wrapped), decode(doc));
+  assert.equal(decode(wrapped).text, 'Proposta');
+  assert.equal(toMessage({...packet, message: wrapped, messageTimestamp: sentAt - 1}, options), null);
+  assert.equal(toMessage({...packet, message: wrapped, messageTimestamp: Date.now()/1000 + 3600}, options), null);
+});
+
+test('não registra conteúdo de visualização única, protocolo ou envelopes vazios', () => {
+  const cyclic = {};
+  cyclic.ephemeralMessage = {message: cyclic};
+  for (const content of [
+    null, {}, cyclic, {deviceSentMessage: {}}, {conversation: ' '},
+    {extendedTextMessage: {text: ''}}, {protocolMessage: {editedMessage: packet.message}},
+    {viewOnceMessage: {message: packet.message}}, {viewOnceMessageV2: {message: packet.message}},
+    {viewOnceMessageV2Extension: {message: packet.message}},
+    {audioMessage: {viewOnce: true}}, {imageMessage: {viewOnce: true, caption: 'Privado'}}
+  ]) {
+    const message = {ephemeralMessage: {message: content}};
+    assert.equal(toMessage({...packet, message}, options), null);
+  }
+});
+
 test('preserva credenciais e fila sem duplicação após reabrir o armazenamento', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'apito-whatsapp-test-'));
   const database = join(directory, 'test.sqlite');

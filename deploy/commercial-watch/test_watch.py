@@ -31,3 +31,8 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(self.check({"attempts": [t-10]}), "cooldown")
         self.assertEqual(self.check({"attempts": [t-3000,t-2100,t-1500,t-600]}), "cooldown")
         self.assertEqual(self.check({"attempts": [t-4000,t-2100,t-1500,t-600]}), "verify")
+
+    def test_inbound_failure_does_not_change_decision(self):
+        check = {'state': 'connected', 'supported': True, 'stamp': None,
+                 'inbound': {'unavailable': True}}
+        self.assertEqual(decision(check, {}, self.stamp/1000), 'connected')
