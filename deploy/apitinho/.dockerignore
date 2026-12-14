@@ -3,5 +3,6 @@
 !package-lock.json
 !ai.mjs
 !knowledge.json
+!knowledge.mjs
 !batch.mjs
 !worker.mjs

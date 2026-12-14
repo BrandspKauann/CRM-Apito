@@ -1,0 +1,43 @@
+name: apito-evolution-commercial
+services:
+  bridge:
+    build:
+      context: ../..
+      dockerfile: deploy/evolution-commercial/Dockerfile
+    user: "1000:1000"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [backend]
+    environment:
+      PGHOST: apito-crm-postgres
+      PGDATABASE: brain_apito
+      PGUSER: apito_evolution
+    volumes:
+      - /srv/apito-evolution/private/pg.key:/run/secrets/pg.key:ro
+      - /srv/apito-evolution/private/id.key:/run/secrets/id.key:ro
+      - /srv/apito-evolution/private/evolution.key:/run/secrets/evolution.key:ro
+      - /srv/apito-evolution/private/account.key:/run/secrets/account.key:ro
+      - /srv/apito-evolution/private/since.key:/run/secrets/since.key:ro
+      - receipts:/app/spool
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.55
+    pids_limit: 64
+    stop_grace_period: 35s
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:9091').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    logging:
+      options:
+        max-size: "3m"
+        max-file: "2"
+volumes:
+  receipts:
+networks:
+  backend:
+    name: apito-whatsapp-backend
+    external: true

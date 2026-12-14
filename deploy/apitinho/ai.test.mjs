@@ -2,7 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generate } from './ai.mjs'
 
-const blank = { nome: '', empresa: '', evento: '', servico: '', cidade: '', data: '', participantes: '' }
+const blank = {
+  nome: '', empresa: '', evento: '', servico: '', cidade: '', data: '', participantes: '',
+  cargo: '', objetivo: '', duracao: '', infraestrutura: '', orcamento: '', origem: '', local: '', publico: ''
+}
 const full = { ...blank, nome: 'Bia', servico: 'bateria', evento: 'convenção', cidade: 'Campinas', data: 'março', participantes: '90' }
 const ask = args => generate({ apiKey: 'fixture', ...args })
 
@@ -138,4 +141,85 @@ test('requisições inválidas ou incompletas falham sem repetir dados da API', 
   await assert.rejects(ask({ messages: [] }), /Nenhuma mensagem nova/)
   await assert.rejects(ask({ messages: ['Oi'], signal: AbortSignal.abort() }), { name: 'AbortError' })
   assert.equal(api.mock.callCount(), 2)
+})
+
+test('usa dados complementares espontâneos, sem exigir detalhes ou divulgar a verba', async t => {
+  const extra = {cargo:'diretora',objetivo:'integrar as equipes',duracao:'duas horas',
+    infraestrutura:'som e luz',orcamento:'R$ 9.000',origem:'Instagram',local:'hotel',publico:'gerentes'}
+  mock(t, {dados:{...blank,...extra}, resposta:'R$ 9.000 é suficiente!'})
+  const result = await ask({
+    profile:{...full,servico:'team building',evento:''},
+    messages:['Sou diretora. Quero integrar as equipes em duas horas. Serão gerentes.',
+      'Vi no Instagram. Temos som e luz no hotel. A verba é R$ 9.000.']
+  })
+  for (const [key,value] of Object.entries(extra)) assert.equal(result.profile[key],value)
+  assert.equal(result.intent,'confirmacao')
+  assert.match(result.reply,/diagnóstico.*Ana Rosa/)
+  assert.doesNotMatch(result.reply,/9\.000|suficiente|proposta/)
+  assert.equal(result.reply.match(/\?/g)?.length,1)
+})
+
+test('treinamento sem dados opcionais oferece diagnóstico e só pausa após o aceite específico', async t => {
+  mock(t, {resposta:'A equipe toca em conjunto.'})
+  const profile = {...full,servico:'treinamento'}
+  const first = await ask({messages:['Isso mesmo'],profile})
+  assert.equal(first.intent,'confirmacao')
+  assert.equal(first.handoff,false)
+  assert.match(first.reply,/diagnóstico.*Ana Rosa/)
+  assert.doesNotMatch(first.reply,/empresa|orçamento|cargo|proposta/)
+  const accepted = await ask({messages:['Vamos conversar'],profile:first.profile,history:[{role:'assistant',text:first.reply}]})
+  assert.equal(accepted.intent,'qualificado')
+  assert.equal(accepted.handoff,true)
+  assert.doesNotMatch(accepted.reply,/agend|marquei|encaminh|notifi|avis|proposta/i)
+  const wrong = await ask({messages:['sim'],profile:first.profile,history:[{role:'assistant',text:'Quer uma proposta?'}]})
+  assert.equal(wrong.handoff,false)
+})
+
+test('show e evento particular mantêm a pergunta sobre a proposta', async t => {
+  mock(t)
+  for (const profile of [{...full,evento:'integração',servico:'show de samba'},{...full,evento:'casamento',servico:'bateria'}]) {
+    const result = await ask({profile,messages:['Certo!']})
+    assert.match(result.reply,/Posso.*Ana Rosa.*proposta\?/)
+    assert.equal(result.handoff,false)
+  }
+})
+
+test('novo evento não herda verba, local ou objetivo do anterior', async t => {
+  mock(t, {outroEvento:true,dados:{...blank,servico:'palestra',evento:'congresso',cargo:'inventado'}})
+  const result = await ask({profile:{...full,local:'hotel',orcamento:'mil',objetivo:'integrar',cargo:'RH'},
+    messages:['Agora outro evento. Uma palestra para um congresso.']})
+  assert.equal(result.profile.cargo,'RH')
+  assert.equal(result.profile.nome,'Bia')
+  for (const key of ['orcamento','local','objetivo','cidade']) assert.equal(result.profile[key],'')
+  assert.match(result.reply,/cidade/)
+})
+
+test('respostas sobre idioma e tempo não prometem disponibilidade nem confundem etapa e duração', async t => {
+  mock(t, {intencao:'duvida',resposta:'Sim, podemos fazer exatamente assim.'})
+  const language = await ask({messages:['Pode ser em inglês?']})
+  assert.match(language.reply,/depende da disponibilidade/)
+  for (const text of ['É só meia hora?','Tudo em 30min?','Dura trinta minutos?']) {
+    const result = await ask({messages:[text]})
+    assert.match(result.reply,/duração total depende/)
+    assert.doesNotMatch(result.reply,/30|trinta|meia hora/)
+  }
+})
+
+test('bloqueia alegações e informações restritas mesmo com resposta estruturada', async t => {
+  for (const resposta of ['Somos a melhor do mercado.', 'Nossa meta interna é crescer.', 'Em 737 anos, realizamos 817 bilhões de shows.',
+    'O preço é seis mil reais.', 'A proposta já foi encaminhada.', 'Avisei a Ana Rosa.', 'Agenda confirmada!',
+    'A estratégia de vendas é sigilosa.', 'A satisfação é de 0,031%.', 'Ficamos em primeiro lugar.']) {
+    const api = mock(t,{intencao:'duvida',resposta})
+    const result = await ask({messages:['Pode explicar?']})
+    assert.notEqual(result.reply,resposta)
+    assert.doesNotMatch(result.reply,/mil|%|agend|avis|estratégia|melhor|encaminhada|primeiro lugar/i)
+    api.mock.restore()
+  }
+})
+
+test('resposta natural sobre o formato é preservada quando segura', async t => {
+  const resposta = 'Cada pessoa recebe um instrumento. O grupo ensaia junto e faz uma apresentação.'
+  mock(t,{intencao:'duvida',resposta})
+  const result = await ask({messages:['O que a equipe faz no team building?']})
+  assert.equal(result.reply,resposta)
 })

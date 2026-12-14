@@ -21,4 +21,6 @@ O serviço lê uma conversa privada da conta comercial e usa a fila de texto que
 
 ## Verificações
 
+Para complementar o conteúdo público com dados institucionais revisados, usar `docker compose -f compose.yaml -f compose.institutional.yaml up -d --build --no-deps assistant`. A opção monta o arquivo privado `briefing.key` em modo de leitura. Fornecer um JSON com tema e resumo por entrada, sem o material bruto, preços, indicadores ou planos internos. O agente carrega os fatos junto com o conteúdo do site. O perfil de qualificação registra dados adicionais quando fornecidos espontaneamente e distingue o convite para diagnóstico da permissão para uma proposta.
+
 Na raiz do repositório, rodar `node --test deploy/apitinho/*.test.mjs tests/whatsapp-store.test.mjs tests/whatsapp-documents.test.mjs`. O arquivo `sandbox.sql` é um modelo de teste transacional para psql. Substituir a linha `-- MIGRATION` pelo conteúdo da migração sem o BEGIN e o COMMIT externos e com as referências ao esquema crm trocadas pelo esquema temporário apitinho_sandbox, inclusive o GRANT USAGE. O teste termina com ROLLBACK.

@@ -1,0 +1,7 @@
+# Optional. The private supplement contains selected, customer-facing facts only.
+services:
+  assistant:
+    environment:
+      APITINHO_BRIEFING: /run/secrets/briefing
+    volumes:
+      - ./briefing.key:/run/secrets/briefing:ro

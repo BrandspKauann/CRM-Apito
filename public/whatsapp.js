@@ -158,9 +158,12 @@ window.WhatsAppCRM = (() => {
     const summary = node('p', 'wa-muted');
     const profile = node('dl', 'wa-agent-profile');
     const profileFields = {
-      nome: 'Nome', empresa: 'Empresa', evento: 'Evento', servico: 'Serviço',
-      cidade: 'Cidade', data: 'Data', participantes: 'Participantes'
+      nome: 'Nome', empresa: 'Empresa', cargo: 'Cargo', evento: 'Evento', servico: 'Serviço',
+      cidade: 'Cidade', local: 'Local', data: 'Data', duracao: 'Duração',
+      participantes: 'Participantes', publico: 'Público', objetivo: 'Objetivo',
+      infraestrutura: 'Infraestrutura', orcamento: 'Orçamento', origem: 'Origem'
     };
+    let profileSignature;
     record.append(node('strong', '', 'Resumo da qualificação'), summary, profile,
       node('p', 'wa-muted', 'Esta simulação não envia avisos ao grupo nem aciona a Ana Rosa.'));
     details.append(settings, record);
@@ -209,12 +212,25 @@ window.WhatsAppCRM = (() => {
       scope.textContent = 'Só mensagens novas do final ' + data.suffix +
         '. O Apitinho espera 10 segundos para reunir as mensagens. Ao responder pelo CRM, você assume a conversa.';
       summary.textContent = data.summary || 'Ainda não há um resumo desta conversa.';
+      const signature = JSON.stringify(data.profile || {});
+      if (profileSignature === signature) return;
+      profileSignature = signature;
       profile.replaceChildren();
       for (const [key, caption] of Object.entries(profileFields)) {
-        const value = data.profile?.[key];
+        const value = String(data.profile?.[key] ?? '').trim();
         if (!value) continue;
         const item = node('div');
-        item.append(node('dt', '', caption), node('dd', '', value));
+        const field = node('dd');
+        if (value.length > 100) {
+          const full = node('details');
+          const disclosure = node('summary', '', 'Ver detalhes');
+          disclosure.setAttribute('aria-label', 'Ver detalhes de ' + caption.toLocaleLowerCase('pt-BR'));
+          full.append(disclosure, node('p', 'wa-muted', value));
+          field.append(full);
+        } else {
+          field.textContent = value;
+        }
+        item.append(node('dt', '', caption), field);
         profile.append(item);
       }
     }
