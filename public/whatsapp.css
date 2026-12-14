@@ -121,12 +121,88 @@
 }
 .wa-qr { display: block; width: min(176px, 100%); height: auto; aspect-ratio: 1; background: white; }
 .wa-qr-copy { flex: 1 1 160px; display: grid; gap: 6px; font-size: 13px; }
+.wa-agent {
+  padding: 8px 12px;
+  background: linear-gradient(100deg, #fff8fb, var(--surface) 40%);
+  font-size: 12px;
+}
+.wa-agent-bar, .wa-agent-identity, .wa-agent-chat {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px 10px;
+}
+.wa-agent-identity h2 { font-size: 15px; letter-spacing: -.025em; }
+.wa-agent-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: var(--wa-burgundy);
+  background: var(--wa-pink);
+}
+.wa-agent-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  background: #f0edef;
+  color: #5b5057;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.wa-agent-mode::before, .wa-agent-toggle:not(.wa-primary)::before {
+  content: "";
+  background: currentColor;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.wa-agent-mode[data-active="true"] { background: #e5f6ed; color: #11623e; }
+.wa-agent-activity { color: var(--muted); }
+.wa-agent .wa-actions { margin-inline-start: auto; }
+.wa-agent .wa-button { min-height: 32px; }
+.wa-agent [aria-expanded="true"] svg { transform: rotate(90deg); }
+.wa-agent-toggle:not(.wa-primary) { color: var(--wa-burgundy); border-color: #dcb9c7; }
+.wa-agent-toggle:not(.wa-primary)::before { width: 9px; height: 9px; border-radius: 2px; }
+.wa-agent-warning { color: #92293c; margin: 6px 0 0; }
+.wa-agent-warning:empty, .wa-agent-profile:empty { display: none; }
+.wa-agent-details {
+  display: grid;
+  grid-template-columns: minmax(260px, .85fr) minmax(0, 1.6fr);
+  gap: 16px;
+  padding: 12px 2px 4px;
+  margin-top: 8px;
+  line-height: 1.45;
+  border-top: 1px solid var(--wa-border);
+  overflow-wrap: anywhere;
+}
+.wa-agent-metrics, .wa-agent-profile { display: flex; flex-wrap: wrap; margin: 0; gap: 6px 18px; }
+.wa-agent dt { color: var(--muted); font-size: 11px; }
+.wa-agent dd { margin: 0; font-weight: 700; }
+.wa-agent-metrics dd { font-size: 14px; font-variant-numeric: tabular-nums; }
+.wa-agent-settings .wa-muted, .wa-agent-profile { margin-top: 8px; }
+.wa-agent-record { border-left: 1px solid var(--wa-border); padding-left: 16px; }
+.wa-agent-record .wa-muted { margin-top: 3px; white-space: pre-wrap; }
+.wa-agent-chat {
+  flex: 1 0 100%;
+  padding-top: 7px;
+  border-top: 1px solid var(--wa-border);
+  font-size: 11px;
+  gap: 4px;
+}
+.wa-agent-chat strong, .wa-agent-author { color: var(--wa-burgundy); }
+.wa-agent-chat strong { margin-right: auto; }
+.wa-agent-chat .wa-button { min-height: 28px; padding: 4px 7px; font-size: 11px; }
+.wa-agent-author { display: block; margin-bottom: 3px; font-size: 11px; }
 .wa-layout {
   position: relative;
   display: grid;
   grid-template-columns: minmax(218px, .75fr) minmax(0, 1.6fr);
   gap: 8px;
-  block-size: max(500px, calc(100dvh - 149px));
+  block-size: max(500px, calc(100dvh - 213px));
   min-width: 0;
 }
 .wa-layout > .wa-panel { min-height: 0; }
@@ -675,9 +751,16 @@
 }
 @container wa-workspace (max-width: 720px) {
   .wa-connection { flex-basis: 100%; }
+  .wa-agent-details { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .wa-agent-record { border-left: 0; border-top: 1px solid var(--wa-border); padding: 10px 0 0; }
+  .wa-agent-identity { gap: 6px; }
+  .wa-agent-bar { gap: 6px; }
+  .wa-agent-activity { flex: 1 1 110px; font-size: 11px; }
 }
 @container wa-workspace (max-width: 639px) {
-  .wa-layout { grid-template-columns: minmax(0, 1fr); block-size: max(370px, calc(100dvh - 200px)); }
+  .wa-layout { grid-template-columns: minmax(0, 1fr); block-size: max(450px, calc(100dvh - 280px)); }
+  .wa-agent-identity { flex-basis: 100%; }
+  .wa-agent .wa-button { padding-inline: 7px; font-size: 11px; }
   .wa-layout:not([data-thread="open"]) .wa-thread, .wa-layout[data-thread="open"] .wa-inbox { display: none; }
   .wa-back { display: inline-flex; align-self: start; margin: 7px 10px; }
   .wa-messages { padding: 8px 10px; }

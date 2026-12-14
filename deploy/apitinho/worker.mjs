@@ -1,0 +1,81 @@
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { setTimeout as wait } from 'node:timers/promises';
+import { Client } from 'pg';
+import { generate } from './ai.mjs';
+import { nextBatch, decision, fallback } from './batch.mjs';
+
+const secret = name => readFileSync('/run/secrets/' + name,'utf8').trim();
+const apiKey = secret('openai');
+const db = new Client({password:secret('postgres'),application_name:'apitinho-test',
+  connectionTimeoutMillis:8000,statement_timeout:6000,query_timeout:8000});
+let healthyAt = 0;
+function offline() {
+  console.error('Conexão de serviço interrompida.');
+  process.exit(1);
+}
+db.on('error',offline);
+const stop = new AbortController();
+process.on('SIGTERM',()=>stop.abort());
+process.on('SIGINT',()=>stop.abort());
+
+async function heartbeat(code=null) {
+  await db.query('SELECT crm.apitinho_heartbeat($1)',[code]);
+  healthyAt = Date.now();
+}
+
+async function start() {
+  await db.connect();
+  const {rows:[lock]} = await db.query("SELECT pg_try_advisory_lock(hashtext('apitinho-test'),1) AS ok");
+  if (!lock.ok) throw Error('Em uso');
+  const health = createServer((req,res)=>res.writeHead(Date.now()-healthyAt<55_000 ? 200 : 503).end());
+  health.listen(9090,'127.0.0.1');
+  await heartbeat();
+  console.info('Apitinho iniciado em teste restrito.');
+  let batch,rev,failures=0,retryAt=0;
+  while (!stop.signal.aborted) {
+    await wait(1500);
+    if (Date.now()-healthyAt>12_000) await heartbeat();
+    const {rows:[target]} = await db.query('SELECT * FROM crm.apitinho_target');
+    if (!target || target.revision!==rev) {
+      batch=null; failures=0; retryAt=0; rev=target?.revision;
+    }
+    if (!target) continue;
+    const {rows}=await db.query('SELECT * FROM crm.apitinho_messages ORDER BY id DESC LIMIT 96');
+    const oldId=batch?.id;
+    batch=nextBatch(rows.reverse(),batch,Date.now());
+    if (oldId!==batch?.id) { failures=0; retryAt=0; }
+    if (batch?.hasPendingAudio && Date.now()-batch.start>90_000 && Date.now()>retryAt) {
+      await heartbeat('transcricao'); retryAt=Date.now()+15_000;
+    }
+    if (!batch?.ready || failures>=3 || Date.now()<retryAt || stop.signal.aborted) continue;
+    const {rows:[slot]}=await db.query('SELECT crm.apitinho_reserve($1,$2) AS ok',[rev,batch.id]);
+    if (!slot.ok) {
+      // A new message or manual takeover can also invalidate the reservation.
+      const {rows:[check]}=await db.query('SELECT revision,(SELECT max(id) FROM crm.apitinho_messages WHERE fresh) AS last FROM crm.apitinho_target');
+      if (check?.revision===rev && check.last===batch.id) { await heartbeat('limite'); retryAt=Date.now()+60_000; }
+      continue;
+    }
+    let result;
+    try {
+      result = batch.messages.length ? await generate({apiKey,model:target.model,history:batch.history,
+        messages:batch.messages,profile:target.profile,summary:target.summary,signal:stop.signal})
+        : fallback(batch,target);
+    } catch {
+      if (stop.signal.aborted) break;
+      await heartbeat('ia');
+      retryAt=Date.now()+10_000*(++failures);
+      continue;
+    }
+    if (stop.signal.aborted) break;
+    const tokens=(result.usage?.input_tokens||0)+(result.usage?.output_tokens||0);
+    const {rows:[{status}]}=await db.query(
+      'SELECT crm.apitinho_finish($1,$2,$3,$4,$5,$6,$7,$8) AS status',
+      [rev,batch.id,result.reply,result.intent,decision(result),result.profile,result.summary,tokens]);
+    if (status==='processed') { batch=null; console.info('Decisão registrada em teste.'); }
+    else retryAt=Date.now()+3000;
+  }
+  health.close();
+  await db.end();
+}
+start().catch(offline);

@@ -195,6 +195,9 @@ export async function getWhatsAppConversation(query, id, {limit=50,before=null}=
   if (!conversation) return null;
   const {rows} = await query(`
     SELECT m.id,m.provider_id AS "providerId",m.direction,m.kind,m.text,m.sent_at AS "sentAt",
+      m.direction='outbound' AND EXISTS (SELECT FROM crm.whatsapp_outbox o
+        WHERE o.conversation_id=m.conversation_id AND o.provider_id=m.provider_id
+        AND o.author='Apitinho') AS "isApitinho",
       EXISTS (SELECT FROM crm.whatsapp_audio a
         WHERE a.conversation_id=m.conversation_id AND a.provider_id=m.provider_id) AS "audioAvailable",
       tr.text AS "transcriptText",tr.status AS "transcriptStatus",

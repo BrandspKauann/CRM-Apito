@@ -1,0 +1,35 @@
+name: apitinho-test
+services:
+  assistant:
+    build: .
+    init: true
+    read_only: true
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      PGHOST: apito-crm-postgres
+      PGUSER: apitinho_worker
+      PGDATABASE: brain_apito
+    volumes:
+      - ./openai.key:/run/secrets/openai:ro
+      - ./pg.key:/run/secrets/postgres:ro
+    networks: [backend]
+    restart: unless-stopped
+    mem_limit: 192m
+    cpus: 0.35
+    pids_limit: 60
+    logging:
+      options:
+        max-size: "2m"
+        max-file: "2"
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:9090').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+networks:
+  backend:
+    name: apito-whatsapp-backend
+    external: true

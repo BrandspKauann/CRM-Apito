@@ -79,6 +79,26 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
   const params = new URLSearchParams(search);
 
   try {
+    if (endpoint === 'apitinho') {
+      const read = async run => {
+        const {rows:[status]} = await run('SELECT * FROM crm.apitinho_status');
+        if (!status) throw new WhatsAppOutboxError(503,'Teste ainda não configurado.');
+        return status;
+      };
+      if (req.method === 'GET') return send(200,await read(query));
+      if (req.method !== 'POST') return send(405,{error:'Método inválido.'});
+      if (!allowedWrite()) return send(403,{error:'Origem ou formato inválido.'});
+      const body = await readJson(req,res,1024);
+      if (body === undefined) return true;
+      if (!['stop','resume','takeover','return','block'].includes(body?.action) || Object.keys(body).length!==1)
+        return send(400,{error:'Ação de teste inválida.'});
+      const actor = username(req);
+      if (!actor) return send(403,{error:'Conta não identificada.'});
+      return send(200,await transaction(async client => {
+        await client.query('SELECT crm.apitinho_control($1,$2)',[body.action,actor]);
+        return read(sql=>client.query(sql));
+      }));
+    }
     const details = /^conversations\/([^/]+)\/(links|photo)$/.exec(endpoint);
     if (details) {
       const id = identifier(details[1]);

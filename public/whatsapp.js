@@ -110,6 +110,161 @@ window.WhatsAppCRM = (() => {
     return body;
   }
 
+  function createApitinho(apiFetch, getIcon, signal) {
+    const stages = {
+      ai: 'Pré-qualificação', human: 'Atendimento humano',
+      blocked: 'Desativado neste contato', qualified: 'Qualificação simulada'
+    };
+    const panel = node('section', 'wa-panel wa-agent');
+    panel.setAttribute('aria-label', 'Apitinho');
+    const bar = node('div', 'wa-agent-bar');
+    const identity = node('div', 'wa-agent-identity');
+    const emblem = node('span', 'wa-agent-icon');
+    emblem.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m10 4 2.5 7.5L20 14l-7.5 2.5L10 24l-2.5-7.5L0 14l7.5-2.5Z" transform="translate(1 -1) scale(.97)"/><path d="M18 1v8m-4-4h8"/></svg>';
+    const mode = node('span', 'wa-agent-mode', 'Consultando…');
+    mode.setAttribute('role', 'status');
+    identity.append(emblem, node('h2', '', 'Apitinho'), mode);
+    const activity = node('span', 'wa-agent-activity');
+    const controls = node('div', 'wa-actions');
+    const details = node('div', 'wa-agent-details');
+    details.id = 'wa-agent-details';
+    details.hidden = true;
+    const expand = button('Detalhes', () => {
+      details.hidden = !details.hidden;
+      expand.setAttribute('aria-expanded', String(!details.hidden));
+      if (!details.hidden) void refresh();
+    });
+    prependIcon(expand, getIcon('chevron'));
+    expand.setAttribute('aria-expanded', 'false');
+    expand.setAttribute('aria-controls', details.id);
+    const toggle = button('Parar agente', () => update(data?.enabled === false ? 'resume' : 'stop'), 'wa-button wa-agent-toggle');
+    toggle.disabled = true;
+    controls.append(expand, toggle);
+    bar.append(identity, activity, controls);
+    const warning = node('p', 'wa-agent-warning');
+    warning.setAttribute('role', 'alert');
+    const settings = node('div', 'wa-agent-settings');
+    const metrics = node('dl', 'wa-agent-metrics');
+    const values = ['Modelo', 'Respostas', 'Tokens'].map(label => {
+      const metric = node('div');
+      const value = node('dd');
+      metric.append(node('dt', '', label), value);
+      metrics.append(metric);
+      return value;
+    });
+    const scope = node('p', 'wa-muted');
+    settings.append(metrics, scope);
+    const record = node('div', 'wa-agent-record');
+    const summary = node('p', 'wa-muted');
+    const profile = node('dl', 'wa-agent-profile');
+    const profileFields = {
+      nome: 'Nome', empresa: 'Empresa', evento: 'Evento', servico: 'Serviço',
+      cidade: 'Cidade', data: 'Data', participantes: 'Participantes'
+    };
+    record.append(node('strong', '', 'Resumo da qualificação'), summary, profile,
+      node('p', 'wa-muted', 'Esta simulação não envia avisos ao grupo nem aciona a Ana Rosa.'));
+    details.append(settings, record);
+    panel.append(bar, warning, details);
+
+    const chat = node('div', 'wa-agent-chat');
+    const status = node('strong');
+    const takeover = button('Assumir', () => update(data?.state === 'ai' ? 'takeover' : 'return'));
+    const block = button('Desativar neste contato', () => update('block'));
+    chat.append(status, takeover, block);
+    chat.hidden = true;
+    let data, selected, requestNumber = 0, saving = false, reading = false, stale = false, nextRefresh = 0;
+
+    function isTestChat() {
+      return data?.conversationId != null && String(data.conversationId) === selected;
+    }
+
+    function render() {
+      const active = data?.enabled && data.online && data.connected !== false && !stale;
+      const human = data?.state !== 'ai';
+      const stage = !human && data.profile?.aguardandoConfirmacao ?
+        'Aguardando confirmação' : stages[data?.state] || 'Aguardando mensagem';
+      const disabled = saving || stale || !data;
+      mode.dataset.active = String(Boolean(active));
+      const label = stale ? 'Estado indisponível' : !data ? 'Consultando…' :
+        data.enabled ? 'Teste exclusivo • final ' + data.suffix : 'Desativado';
+      if (mode.textContent !== label) mode.textContent = label;
+      activity.textContent = !data || stale ? '' : !data.enabled ? 'Respostas automáticas pausadas' :
+        !data.online ? 'Agente sem conexão' :
+        data.connected === false ? 'Agente online • aguardando WhatsApp' : stage;
+      toggle.textContent = data?.enabled === false ? 'Retomar teste' : 'Parar agente';
+      toggle.classList.toggle('wa-primary', data?.enabled === false);
+      toggle.disabled = saving || (!data && !stale) || (stale && data?.enabled === false);
+      expand.disabled = !data;
+      chat.hidden = !isTestChat();
+      if (!data) return;
+      status.textContent = stale ? 'Estado indisponível' : human ? stage :
+        active ? 'Apitinho' : data.enabled && data.online ? 'Aguardando WhatsApp' : 'Apitinho pausado';
+      takeover.textContent = human ? 'Devolver à IA' : 'Assumir';
+      takeover.disabled = disabled || (human && !data.enabled);
+      block.disabled = disabled;
+      block.hidden = data.state === 'blocked';
+      values[0].textContent = data.model || '—';
+      values[1].textContent = number.format(data.stats?.replies ?? 0);
+      values[2].textContent = number.format(data.stats?.tokens ?? 0);
+      scope.textContent = 'Só mensagens novas do final ' + data.suffix +
+        '. O Apitinho espera 10 segundos para reunir as mensagens. Ao responder pelo CRM, você assume a conversa.';
+      summary.textContent = data.summary || 'Ainda não há um resumo desta conversa.';
+      profile.replaceChildren();
+      for (const [key, caption] of Object.entries(profileFields)) {
+        const value = data.profile?.[key];
+        if (!value) continue;
+        const item = node('div');
+        item.append(node('dt', '', caption), node('dd', '', value));
+        profile.append(item);
+      }
+    }
+
+    async function update(action) {
+      if (signal.aborted || saving || (!action && reading)) return;
+      if (action && !['stop', 'resume'].includes(action) && !isTestChat()) return;
+      const revision = ++requestNumber;
+      saving = Boolean(action);
+      reading = !saving;
+      if (saving) render();
+      try {
+        const result = await request(apiFetch, '/apitinho', action ? {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action})
+        } : {signal});
+        if (revision !== requestNumber || signal.aborted) return;
+        if (result.mode !== 'test' || typeof result.enabled !== 'boolean' || !/^\d{4}$/.test(result.suffix)) {
+          throw Error('Configuração de teste indisponível.');
+        }
+        data = result;
+        stale = false;
+        warning.textContent = result.lastError ? 'O Apitinho registrou uma falha. Confira a conversa antes de continuar.' : '';
+      } catch {
+        if (revision !== requestNumber || signal.aborted) return;
+        stale = true;
+        warning.textContent = action ? 'Não foi possível confirmar a alteração. Verifique o estado do agente.' :
+          'Não foi possível consultar o Apitinho. Tentando novamente em instantes.';
+      } finally {
+        if (revision === requestNumber && !signal.aborted) {
+          saving = reading = false;
+          nextRefresh = Date.now() + (stale || isTestChat() || !details.hidden ? refreshInterval : 15_000);
+          render();
+        }
+      }
+    }
+
+    function refresh(force = true) {
+      if (force || Date.now() >= nextRefresh) return update();
+    }
+
+    function select(id, header) {
+      selected = id;
+      chat.remove();
+      if (header) header.append(chat);
+      render();
+      if (isTestChat()) void refresh();
+    }
+    return {panel, select, refresh, isTestChat};
+  }
+
   function openLinkDialog({host, apiFetch, path, conversation, showIcon, signal, initialKind, onSave}) {
     if (signal.aborted || host.querySelector('.wa-link-dialog')) return;
     const dialog = node('dialog', 'wa-link-dialog');
@@ -413,6 +568,7 @@ window.WhatsAppCRM = (() => {
   function messageLine(row, path) {
     const received = row.direction !== 'outbound';
     const line = node('li', received ? 'wa-message wa-inbound' : 'wa-message wa-outbound');
+    if (!received && row.isApitinho) line.append(node('strong', 'wa-agent-author', 'Apitinho'));
     const audioMessage = row.kind === 'audio' || row.kind === 'voice' || row.audioAvailable;
     if (row.audioAvailable) {
       const audio = node('audio', 'wa-audio');
@@ -446,6 +602,7 @@ window.WhatsAppCRM = (() => {
 
   function outgoingLine(row) {
     const line = node('li', 'wa-message wa-outbound wa-send-item');
+    if (row.isApitinho) line.append(node('strong', 'wa-agent-author', 'Apitinho'));
     line.dataset.status = row.status;
     const meta = node('div', 'wa-message-meta');
     meta.append(node('strong', '', sendStates[row.status] || 'Envio sem confirmação'), timeElement(row.createdAt));
@@ -584,7 +741,9 @@ window.WhatsAppCRM = (() => {
     const contextBody = node('div', 'wa-context-body');
     context.append(contextClose, contextTabs, contextBody);
     layout.append(inbox, thread, context);
-    root.append(workspaceHead, layout);
+    const workspace = new AbortController();
+    const apitinho = createApitinho(apiFetch, getIcon, workspace.signal);
+    root.append(workspaceHead, apitinho.panel, layout);
     host.replaceChildren(root);
 
     let conversations = [];
@@ -614,7 +773,6 @@ window.WhatsAppCRM = (() => {
     let contextToggle;
     const collapsedGroups = new Set();
 
-    const workspace = new AbortController();
     const observer = new MutationObserver(() => {
       if (current()) return;
       observer.disconnect();
@@ -635,6 +793,7 @@ window.WhatsAppCRM = (() => {
         if (!current() || document.hidden) return;
         refreshing = true;
         const now = Date.now();
+        void apitinho.refresh(false);
         const work = [refreshSelectedThread?.()];
         if (now >= nextInboxRefresh) work.push(loadConversations());
         if (now >= nextConnectionRefresh) work.push(readConnection());
@@ -648,6 +807,7 @@ window.WhatsAppCRM = (() => {
     }
 
     document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) void apitinho.refresh();
       nextInboxRefresh = nextConnectionRefresh = 0;
       scheduleRefresh(0);
     }, {signal:workspace.signal});
@@ -884,6 +1044,7 @@ window.WhatsAppCRM = (() => {
 
     function closeConversation() {
       const row = inboxItems.querySelector('[aria-pressed="true"]');
+      apitinho.select(null);
       threadRequest?.abort();
       selectedId = null;
       refreshSelectedThread = updateSelectedComposer = undefined;
@@ -933,7 +1094,7 @@ window.WhatsAppCRM = (() => {
       chatCopy.append(heading, contactDetails);
       chatLabel.append(chatAvatar, chatCopy);
       const actions = node('div', 'wa-actions');
-      const refresh = iconButton('Atualizar mensagens', getIcon('refresh'), () => Promise.all([readConnection(), refreshThread()]));
+      const refresh = iconButton('Atualizar mensagens', getIcon('refresh'), () => Promise.all([readConnection(), refreshThread(), apitinho.refresh()]));
       const contact = iconButton('Abrir contato', getIcon('users'), () => openContact?.(conversation?.contactId));
       contact.hidden = true;
       const manageLink = iconButton('Vincular contato ou empresa', getIcon('building'), () => editLinks('contact'));
@@ -945,6 +1106,7 @@ window.WhatsAppCRM = (() => {
       contextToggle.setAttribute('aria-expanded', 'false');
       actions.append(contact, manageLink, refresh, contextToggle);
       header.append(chatLabel, actions);
+      apitinho.select(id, header);
       const state = node('p', 'wa-muted', 'Carregando mensagens…');
       state.setAttribute('role', 'status');
       const list = node('ol', 'wa-messages');
@@ -1396,6 +1558,7 @@ window.WhatsAppCRM = (() => {
           draft.requestId = null;
           draft.feedback = sendStates[item.status] || 'Envio registrado.';
           draft.lastId = item.id;
+          if (active() && apitinho.isTestChat()) void apitinho.refresh();
           if (active()) {
             input.value = '';
             if (item.id != null) {
@@ -1460,6 +1623,7 @@ window.WhatsAppCRM = (() => {
     }
 
     threadContent.append(node('p', 'wa-thread-empty', 'Selecione uma conversa.'));
+    void apitinho.refresh();
     void Promise.all([readConnection(), loadConversations(), initialThreadId && openConversation(initialThreadId, false)]);
     scheduleRefresh(refreshInterval);
   }
