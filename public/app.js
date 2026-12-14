@@ -209,6 +209,7 @@ function buildDirectory(records) {
 
 const directoryFilters = {
   contacts: [['', 'Todos os contatos'], ['phone', 'Com telefone'], ['email', 'Com e-mail'],
+    ['sharedPhone', 'Telefone compartilhado'], ['sharedEmail', 'E-mail compartilhado'],
     ['missingEmail', 'Sem e-mail'], ['withoutCompany', 'Sem empresa vinculada'],
     ...['Cliente', 'Orçamento aprovado', 'Oportunidade perdida', 'Perda sem fechamento identificado',
       'Oportunidade em aberto', 'Orçamento finalizado sem desfecho', 'Cancelamento registrado'].map(tag => ['tag/' + tag, tag])],
@@ -225,6 +226,11 @@ function directoryMatch(query) {
 }
 function directoryRows() {
   const matches = directoryMatch(search);
+  if(page==='contacts' && ['sharedPhone','sharedEmail'].includes(directoryFilter)) {
+    const group=directory[directoryFilter] ??= ContactMethods.shared(data.contacts,directoryFilter==='sharedPhone'?'phone':'email');
+    return data.contacts.filter(row=>group.has(row.id) && matches(row))
+      .sort((a,b)=>group.get(a.id).key.localeCompare(group.get(b.id).key) || a.id-b.id);
+  }
   return data[page].filter(row => {
     if (!matches(row)) return false;
     if (directoryFilter.startsWith('tag/')) return row.commercial_tags?.includes(directoryFilter.slice(4));
@@ -1118,9 +1124,11 @@ function recordButton(row, table, variant = '', status) {
       '<span class="company-row-count">' + contacts + ' ' + (contacts === 1 ? 'contato' : 'contatos') +
       '</span>' + icon('chevron', 17) + '</button>';
   }
+  const shared = table==='contacts' && ['sharedPhone','sharedEmail'].includes(directoryFilter) && directory[directoryFilter]?.get(row.id);
   return '<button ' + target + ' class="record collection-row"><span class="collection-icon">' +
     (table === 'companies' ? icon('building', 19) : icon('users', 19)) + '</span>' +
     '<span class="collection-row-copy"><strong>' + esc(row.name) + '</strong><small>' +
+    (shared ? esc(shared.key+' · '+shared.count+' cadastros · ') : '')+
     esc(summary(row, table)) + '</small></span>' + icon('chevron', 18) + '</button>';
 }
 function emptyState(title, description, table) {

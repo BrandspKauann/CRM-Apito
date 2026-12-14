@@ -29,9 +29,36 @@ const ContactMethods = (() => {
   function normalize(spec,value) {
     if(spec.type==='email')return value.trim().toLocaleLowerCase('en-US');
     let digits=value.replace(/\D/g,'');
-    if(digits.startsWith('0055'))digits=digits.slice(2);
-    if((digits.length===10||digits.length===11)&&!digits.startsWith('0'))digits='55'+digits;
+    if(digits.startsWith('00'))digits=digits.slice(2);
+    else if (!value.trim().startsWith('+')) {
+      if (/^0[1-9]\d{9,10}$/.test(digits)) digits=digits.slice(1);
+      if (/^[1-9]\d{9,10}$/.test(digits)) digits='55'+digits;
+    }
     return digits;
+  }
+  // Built lazily for the review filters and discarded with the current directory.
+  function shared(records, field) {
+    const spec=specs.find(s=>s.primary===field);
+    const buckets=new Map();
+    for(const row of records) {
+      const unique=new Set();
+      for(const value of [row[field],...(row[spec.extra]||[])]) {
+        if(!value) continue;
+        const key=normalize(spec,value);
+        if(field==='phone' ? !/^[+\d\s.()\[\]-]+$/.test(value) || !/^[1-9]\d{7,14}$/.test(key) ||
+          (/^55/.test(key) && !/^55[1-9]\d{9,10}$/.test(key)) : !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(key)) continue;
+        unique.add(key);
+      }
+      for(const key of unique) {
+        if(!buckets.has(key)) buckets.set(key,[]);
+        buckets.get(key).push(row.id);
+      }
+    }
+    const groups=new Map();
+    for(const [key,ids] of buckets) if(ids.length>1) {
+      for(const id of ids) if(!groups.has(id)) groups.set(id,{key,count:ids.length});
+    }
+    return groups;
   }
   function values(form) {
     const result={};
@@ -51,5 +78,5 @@ const ContactMethods = (() => {
     }
     return result;
   }
-  return {mount,values};
+  return {mount,values,shared};
 })();

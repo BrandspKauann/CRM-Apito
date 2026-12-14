@@ -1,3 +1,4 @@
+import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {leadPresentation} from '../lead-presentation.mjs';
@@ -32,6 +33,22 @@ test('a entrada mostra dados encontrados e os horários reais, sem expor IDs de 
   assert.equal(row.history.length,2);
   assert.equal(row.history[1].occurredAt,'2026-12-10T09:40:00.000Z');
   assert.doesNotMatch(JSON.stringify(row),/dont-expose/);
+});
+
+test('a revisão exibe cadastros que compartilham o mesmo método, agrupados, inclusive os secundários', async()=>{
+  const code=await readFile(new URL('../public/contact-methods.js',import.meta.url),'utf8');
+  const api=vm.runInNewContext(code+'\nContactMethods');
+  const rows=[
+    {id:2,phone:'[11] 91234-5678',email:'pessoa@example.test',phones:['+5511912345678']},
+    {id:3,phone:'11912340123',phones:['0055 11 912345678'],emails:['PESSOA@example.test']},
+    {id:4,phone:'11912340000',email:''},
+    {id:5,phone:'',email:''},
+  ];
+  const phones=api.shared(rows,'phone');
+  assert.deepEqual([...phones.keys()],[2,3]);
+  assert.equal(phones.get(2).count,2);
+  assert.deepEqual([...api.shared(rows,'email').keys()],[2,3]);
+  assert.equal(api.shared(rows.slice(0,1),'phone').size,0);
 });
 
 const modulePath=process.env.CRM_TEST_PGLITE_MODULE;
