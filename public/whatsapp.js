@@ -967,20 +967,23 @@ window.WhatsAppCRM = (() => {
       connectionAvailable = body.available !== false && !wrongAccount && (!evolution || Boolean(commercial));
       const state = connectionAvailable ? body.state : 'error';
       connectionState = state;
-      status.dataset.state = commercialPaused ? 'disconnected' : state || 'unknown';
-      status.textContent = [wrongAccount ? 'Conta incorreta' : commercialPaused ? 'Em pausa' : states[state] || 'Conexão indisponível',
-        commercial ? 'Final ' + commercial : prettyPhone(body.connectedPhone)]
+      status.dataset.state = state || 'unknown';
+      status.textContent = [wrongAccount ? 'Conta incorreta' : states[state] || 'Conexão indisponível',
+        commercial ? 'Final ' + commercial : prettyPhone(body.connectedPhone),
+        commercialPaused && 'Envios pausados']
         .filter(Boolean).join(' · ');
       updateSendingAvailability();
       const now = Date.now();
-      pair.hidden = commercialPaused || state === 'connected' || !connectionAvailable;
+      // Pausar a saída comercial mantém o pareamento da Evolution disponível para receber mensagens.
+      pair.hidden = !connectionAvailable || state === 'connected' || state === 'paused' ||
+        (commercialPaused && !commercial);
       if (pair.hidden) {
         pairUntil = 0;
         pairing.replaceChildren();
         if (wrongAccount) pairing.append(node('p', 'wa-account-warning',
           'Outra conta foi detectada. Envios e pareamento bloqueados. Confira o número com a equipe responsável.'));
-        else if (commercialPaused) pairing.append(node('p', 'wa-muted',
-          'WhatsApp comercial em pausa. Você pode consultar o histórico das conversas.'));
+        else if (commercialPaused && state === 'connected') pairing.append(node('p', 'wa-muted',
+          'Aparelho conectado. Os envios pelo CRM continuam bloqueados.'));
         return;
       }
       if (state === 'pairing' && (body.pairRequestedAt || !pairUntil)) {
@@ -1026,7 +1029,7 @@ window.WhatsAppCRM = (() => {
         connectionBusy = false;
         if (current()) {
           connectionRefresh.disabled = false;
-          pair.disabled = commercialPaused || !connectionAvailable || connectionState === 'connected' ||
+          pair.disabled = pair.hidden || !connectionAvailable ||
             (provider.hidden ? Date.now() < pairUntil : Boolean(pairing.querySelector('.wa-qr')));
         }
       }
@@ -1038,7 +1041,7 @@ window.WhatsAppCRM = (() => {
     }
 
     async function startPairing() {
-      if (connectionBusy || pair.disabled || !connectionAvailable || connectionState === 'connected') return;
+      if (connectionBusy || pair.hidden || pair.disabled || !connectionAvailable || connectionState === 'connected') return;
       clearTimeout(pollTimer);
       pairUntil = Date.now() + pairWindow;
       status.textContent = 'Solicitando QR Code…';
