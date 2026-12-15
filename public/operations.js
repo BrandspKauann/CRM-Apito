@@ -358,7 +358,7 @@ window.ApitoOperations = (() => {
         fieldSpec('city','Cidade','text',{maxLength:140}),
         fieldSpec('state','UF','select',{options:row?.state && !states.some(([value])=>value===row.state)
           ? [...states,[row.state,row.state]] : states}),
-        fieldSpec('postal_code','CEP','text',{maxLength:24,placeholder:'00000-000'}),
+        fieldSpec('postal_code','CEP','text',{required:true,maxLength:9,placeholder:'00000-000'}),
         fieldSpec('capacity','Capacidade','number',{step:1,min:1,max:2147483647}),{...notesField,maxLength:3000}];
       if (key==='partners') return [{...nameField,maxLength:180},{...categoryField,maxLength:120},
         fieldSpec('city','Cidade','text',{maxLength:140}),

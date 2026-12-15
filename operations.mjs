@@ -588,9 +588,18 @@ async function importMeEventos(resource,read,transaction) {
     for (const row of items) {
       const values=importValues(resource,row);
       if (!values) continue;
-      const record=resource==='inventory'
-        ? await createInventory(query,values,sourceDecimal(row.total_em_estoque,3),true)
-        : await insert(query,entities[resource].table,values,true);
+      let record;
+      if (resource==='venues') await query('SAVEPOINT import_venue');
+      try {
+        record=resource==='inventory'
+          ? await createInventory(query,values,sourceDecimal(row.total_em_estoque,3),true)
+          : await insert(query,entities[resource].table,values,true);
+        if (resource==='venues') await query('RELEASE SAVEPOINT import_venue');
+      } catch (error) {
+        if (resource!=='venues' || !['23505','23514'].includes(error.code)) throw error;
+        await query('ROLLBACK TO SAVEPOINT import_venue');
+        await query('RELEASE SAVEPOINT import_venue');
+      }
       if (record) inserted++;
     }
     return {inserted,skipped:items.length-inserted};
@@ -706,7 +715,12 @@ export async function handleOperations(req,res,{query,transaction,readMeEventos,
 
     if (entity) {
       const resource=entity[1],spec=entities[resource],values=spec.values(body);
-      if (resource==='events') {
+      if (resource==='venues') {
+        const cep=values.postal_code.replace(/\D/g,'');
+        if (!/^(?:\d{8})$/.test(cep)) invalid('Informe um CEP válido com 8 dígitos.');
+        values.postal_code=cep.slice(0,5)+'-'+cep.slice(5);
+        result=id?await update(query,spec.table,id,values):await insert(query,spec.table,values);
+      } else if (resource==='events') {
         result=await transaction(client=>saveEvent(client.query.bind(client),id,values));
       } else if (resource==='inventory' && !id) {
         const initial=quantity(body.initial_quantity,'saldo inicial');
@@ -741,7 +755,7 @@ export async function handleOperations(req,res,{query,transaction,readMeEventos,
     if (error instanceof OperationsError) reply(res,error.status,{error:error.message});
     else if (error.code==='42P01') reply(res,503,{error:'A estrutura de operação ainda precisa ser instalada no banco de dados.'});
     else if (error.code==='23503') reply(res,404,{error:'Um dos registros vinculados não está disponível.'});
-    else if (error.code==='23505') reply(res,409,{error:'Já existe um cadastro com esse código, referência ou vínculo.'});
+    else if (error.code==='23505') reply(res,409,{error:error.constraint==='operation_venues_postal_unique'?'Já existe um local cadastrado com este CEP.':'Já existe um cadastro com esse código, referência ou vínculo.'});
     else if (error.code==='23514' || error.code==='22003') reply(res,400,{error:'Confira os valores informados.'});
     else throw error;
   }
