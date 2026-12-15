@@ -46,9 +46,8 @@ window.TaskReminders = (() => {
   function flashTitle() {
     stopFlashingTitle();
     if (!document.hidden || !active?.unreadCount || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    let changes = 0;
     titleTimer = setInterval(() => {
-      if (++changes >= 4 || !document.hidden || !active?.unreadCount) { stopFlashingTitle(); return; }
+      if (!document.hidden || !active?.unreadCount) { stopFlashingTitle(); return; }
       titleEmphasis = !titleEmphasis;
       title();
     }, 1100);
@@ -128,6 +127,7 @@ window.TaskReminders = (() => {
     session.seen = new Set([...seen].slice(-200));
     save(key, [...session.seen]);
     if (session.sound) beep();
+    else { session.waitingSound = true; status.textContent = 'Clique em Ativar som para ouvir os lembretes.'; }
     if (document.hidden) { flashTitle(); return; }
     toastItem = fresh[0];
     toastText.textContent = fresh.length === 1 ? toastItem.title : toastItem.title + ' · +' + (fresh.length-1) + ' lembrete(s)';
@@ -286,6 +286,8 @@ window.TaskReminders = (() => {
     const session = {username:String(username), apiFetch, openTask, openTasks,
       controller:new AbortController(), items:[], unreadCount:0, reading:new Set(), seen:new Set(),
       timer:setInterval(refresh, 20000)};
+    session.sound = false;
+    session.soundPreferred = getSaved('crm-apito:sound:'+session.username, true);
     active = session;
     render();
     void loadPushState(session).catch(() => {});
@@ -378,6 +380,8 @@ window.TaskReminders = (() => {
     if (!session || !soundType) return;
     if (session.sound) {
       session.sound = false;
+      session.soundPreferred = false;
+      save('crm-apito:sound:'+session.username,false);
       status.textContent = 'Som desativado nesta sessão.';
     } else {
       try {
@@ -385,15 +389,33 @@ window.TaskReminders = (() => {
         await audio.resume();
         if (session !== active) return;
         session.sound = true;
+        session.soundPreferred = true;
+        save('crm-apito:sound:'+session.username,true);
+        beep();
+        session.waitingSound = false;
         status.textContent = 'Som ativado nesta sessão.';
       } catch { status.textContent = 'O navegador não liberou o som.'; }
     }
     renderControls();
   });
+  async function unlockAudio() {
+    const session=active;
+    if (!session || !soundType || !session.soundPreferred || session.sound) return;
+    try {
+      audio ??= new soundType();
+      await audio.resume();
+      if (session!==active || audio.state!=='running') return;
+      session.sound=true;
+      if (session.waitingSound) { beep(); session.waitingSound=false; }
+      renderControls();
+    } catch { /* O botão Ativar som continua disponível. */ }
+  }
+  document.addEventListener('pointerdown',unlockAudio);
+  document.addEventListener('keydown',unlockAudio);
   desktopButton.addEventListener('click', () => void changeDesktop());
   document.addEventListener('visibilitychange', () => {
     stopFlashingTitle();
-    if (!document.hidden) void refresh();
+      if (!document.hidden) void refresh(); else flashTitle();
   });
   window.addEventListener('focus', () => void refresh());
   return {start, stop, setTitle, refresh, taskFields, mountTaskFields};
