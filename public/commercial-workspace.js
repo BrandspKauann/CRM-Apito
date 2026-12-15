@@ -477,6 +477,30 @@ window.CommercialWorkspace = (() => {
         if (current()) { loadFilters(); draw(); note(''); }
       } finally { loading=false; }
     }
+    output.addEventListener('contextmenu', event=>{
+      const card=event.target.closest('.cw-task-card[data-cw-value]');
+      if (!card || !output.contains(card)) return;
+      event.preventDefault();
+      output.querySelector('.cw-task-context')?.remove();
+      const menu=document.createElement('div');
+      menu.className='cw-task-context';
+      menu.setAttribute('role','menu');
+      const remove=document.createElement('button');
+      remove.type='button'; remove.setAttribute('role','menuitem'); remove.textContent='Excluir tarefa';
+      menu.append(remove); document.body.append(menu);
+      menu.style.left=Math.max(0,Math.min(event.clientX,innerWidth-menu.offsetWidth-8))+'px';
+      menu.style.top=Math.max(0,Math.min(event.clientY,innerHeight-menu.offsetHeight-8))+'px';
+      remove.focus();
+      const close=()=>menu.remove();
+      setTimeout(()=>document.addEventListener('pointerdown', e=>{if(!menu.contains(e.target)) close();},{once:true}),0);
+      menu.onkeydown=e=>{if(e.key==='Escape') close();};
+      remove.onclick=async()=>{
+        close();
+        if(!confirm('Excluir esta tarefa?')) return;
+        try { await call('/tasks/'+card.dataset.cwValue,'DELETE',{}); await loadTaskBoard(); note('Tarefa excluída.'); }
+        catch(error) {note(error.message);}
+      };
+    });
     output.addEventListener('toggle',async event=>{
       const details = event.target;
       const reference = details.dataset?.cwConversation;

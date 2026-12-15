@@ -410,6 +410,9 @@ export async function handleCommercialWorkspace(req,res,stages,readKommoIncoming
     else if (resource === 'tasks' && !reference && method === 'GET') result = await listTasks(url);
     else if (resource === 'tasks' && reference && !operation && method === 'GET') {
       result = record(await query(`SELECT ${publicTask} ${taskJoins} WHERE t.id=$1`,[id(reference,true)]));
+    } else if (resource === 'tasks' && reference && !operation && method === 'DELETE') {
+      await readBody(req);
+      result = record(await query('DELETE FROM crm.commercial_tasks WHERE id=$1 RETURNING id',[id(reference,true)]));
     } else if (resource === 'tasks' && !operation && ((!reference && method === 'POST') || (reference && method === 'PATCH'))) {
       result = await saveTask(await readBody(req),id(reference),authenticatedUsername(req));
       status = reference ? 200 : 201;

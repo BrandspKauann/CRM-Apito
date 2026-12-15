@@ -305,3 +305,6 @@
   .cw-task-return { grid-template-columns: minmax(65px,auto) minmax(0,1fr); gap: 8px 11px; }
   .cw-task-return .cw-button { grid-column: 2; justify-self: start; white-space: normal; }
 }
+.cw-task-context {position:fixed;z-index:10000;background:#fff;border:1px solid #dfd4d8;border-radius:9px;box-shadow:0 6px 24px #0003;padding:5px;}
+.cw-task-context button {background:transparent;border:0;border-radius:5px;color:#8b1538;cursor:pointer;font:inherit;font-weight:600;padding:10px 16px;}
+.cw-task-context button:hover,.cw-task-context button:focus-visible {background:#f8e8ee;}
