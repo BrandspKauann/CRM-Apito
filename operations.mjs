@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {calculateProduction} from './public/production-pricing.js';
 
 export class OperationsError extends Error {
   constructor(status,message) {
@@ -203,7 +204,33 @@ async function overview(query) {
     query(eventReadSql),
     query('SELECT id,name,starts_at,ends_at,location FROM crm.staffing_events ORDER BY starts_at DESC,id DESC'),
   ]);
-  return Object.fromEntries([...names,'events','staffing'].map((name,index)=>[name,rows[index].rows]));
+  const data=Object.fromEntries([...names,'events','staffing'].map((name,index)=>[name,rows[index].rows]));
+  if(data.events.length){
+    const {rows:links}=await query(`
+      SELECT e.id,l.deal_id AS won_deal_id,p.id AS proposal_id,p.code AS proposal_code,
+        p.decided_at AS accepted_at,p.snapshot->>'company' AS proposal_company,
+        p.snapshot->>'client' AS proposal_client,p.snapshot->>'venue' AS proposal_venue,
+        coalesce(saved.production,p.production) AS model
+      FROM crm.operation_events e
+      LEFT JOIN crm.deal_event_links l ON l.event_id=e.id
+      LEFT JOIN crm.deal_proposals p ON p.id=l.proposal_id
+      LEFT JOIN LATERAL (SELECT production FROM crm.event_production WHERE event_id=e.id ORDER BY version DESC LIMIT 1) saved ON true
+      WHERE l.event_id IS NOT NULL OR saved.production IS NOT NULL`);
+    const byId=new Map(data.events.map(e=>[e.id,e]));
+    for(const {id,model,...info} of links){
+      const event=byId.get(id);
+      if(!event)continue;
+      Object.assign(event,info);
+      if(!model)continue;
+      // A composição da produção usa as bases em cascata da planilha.
+      // Evite exibir a margem simplificada ou presumir custo zero.
+      const {planned,actual}=calculateProduction({...model,contractedPrice:Number(event.effective_price)});
+      Object.assign(event,{has_production:true,estimated_cost:planned.complete?planned.totalCost:null,
+        net_margin:planned.margin,suggested_price:planned.suggestedPrice,production_profit:planned.profit,
+        actual_production_cost:actual.complete?actual.totalCost:null,actual_production_profit:actual.profit});
+    }
+  }
+  return data;
 }
 
 async function partnerDetails(query,id) {
@@ -303,6 +330,11 @@ async function linkPartnerReference(query,resource,id,body) {
 async function saveEvent(query,id,values) {
   if (id) {
     const stored=await loadEvent(query,id);
+    if(stored.deal_id && (values.deal_id!==stored.deal_id || Number(values.proposal_price)!==Number(stored.proposal_price))){
+      const {rows:[link]}=await query('SELECT proposal_id FROM crm.deal_event_links WHERE event_id=$1',[id]);
+      if(link&&(link.proposal_id||values.deal_id!==stored.deal_id))
+        throw new OperationsError(409,'Preserve a oportunidade e o preço aceito. Ajuste os custos na produção.');
+    }
     if (stored.confirmed_estimated_cost!=null) {
       const protectedValues=['proposal_price','target_margin','tax_percent','commission_percent'];
       if (!['confirmed','completed','cancelled'].includes(values.status) || values.deal_id!==stored.deal_id ||
@@ -755,7 +787,7 @@ export async function handleOperations(req,res,{query,transaction,readMeEventos,
     if (error instanceof OperationsError) reply(res,error.status,{error:error.message});
     else if (error.code==='42P01') reply(res,503,{error:'A estrutura de operação ainda precisa ser instalada no banco de dados.'});
     else if (error.code==='23503') reply(res,404,{error:'Um dos registros vinculados não está disponível.'});
-    else if (error.code==='23505') reply(res,409,{error:error.constraint==='operation_venues_postal_unique'?'Já existe um local cadastrado com este CEP.':'Já existe um cadastro com esse código, referência ou vínculo.'});
+    else if (error.code==='23505') reply(res,409,{error:error.constraint==='operation_events_one_deal'?'Esta oportunidade já tem um evento. Abra o evento existente em Gestão de Eventos.':error.constraint==='operation_venues_postal_unique'?'Já existe um local cadastrado com este CEP.':'Já existe um cadastro com esse código, referência ou vínculo.'});
     else if (error.code==='23514' || error.code==='22003') reply(res,400,{error:'Confira os valores informados.'});
     else throw error;
   }

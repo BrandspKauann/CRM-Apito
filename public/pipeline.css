@@ -330,6 +330,13 @@
 .lead-whatsapp svg { flex: none; width: 17px; height: 17px; }
 .lead-whatsapp .ink-cut { fill: white; }
 .deal-card .lead-whatsapp { margin-top: 6px; padding-inline: 4px; gap: 4px; }
+.deal-card .deal-offer {
+  display:flex;align-items:center;justify-content:center;gap:6px;width:100%;
+  padding:7px 4px;margin-top:6px;min-height:34px;border:1px solid #e9cad6;border-radius:9px;
+  font:inherit;font-weight:650;font-size:13px;color:#81143a;background:#fff8fa;cursor:pointer;
+}
+.deal-card .deal-offer:hover,.deal-card .deal-offer:focus-visible {color:white;background:#82183b;}
+.deal-card .deal-reply{display:block;color:#81143a;font-size:12px;font-weight:650;padding-top:5px;}
 #record-dialog .record-summary .lead-info { margin: 0; font-size: 14px; }
 #record-dialog .lead-source small { color: #e3d7dc; font-size: 13px; }
 #record-dialog .lead-address, #record-dialog .lead-address svg { color: white; }

@@ -18,6 +18,9 @@ import {handleEventTravel} from './event-travel.mjs';
 import {handleVoiceTasks} from './voice-tasks.mjs';
 import {handleEventWorkflow} from './event-workflow.mjs';
 import {handleEventProposals, handlePublicEventProposal} from './event-proposals.mjs';
+import {handleDealProposals} from './deal-proposals.mjs';
+import {handlePublicDealProposal} from './deal-response.mjs';
+import {handleServiceOrders} from './service-orders.mjs';
 import {handleOperations} from './operations.mjs';
 import {handleCommercialWorkspace, opportunityLinkRequired} from './commercial-workspace.mjs';
 import {handleRecordActivity, normalizeLeadOriginOverride} from './record-activity.mjs';
@@ -79,6 +82,11 @@ const assets = {
   '/staffing-cast.js': ['staffing-cast.js','text/javascript'],
   '/staffing-cast.css': ['staffing-cast.css','text/css'],
   '/gestao-eventos.js': ['gestao-eventos.js','text/javascript'],
+  '/deal-proposals.js': ['deal-proposals.js','text/javascript'],
+  '/deal-proposals.css': ['deal-proposals.css','text/css'],
+  '/service-orders.js': ['service-orders.js','text/javascript'],
+  '/service-orders.css': ['service-orders.css','text/css'],
+  '/production-pricing.js': ['production-pricing.js','text/javascript'],
   '/gestao-eventos.css': ['gestao-eventos.css','text/css'],
   '/event-proposals.js': ['event-proposals.js','text/javascript'],
   '/event-travel.js': ['event-travel.js','text/javascript'],
@@ -185,7 +193,10 @@ export async function handler(req, res) {
     if (await handleDeveloperPublic(req,res,{query,transaction,legacyUsers:legacyAccountUsernames()})) return;
     const eventDeps = {query, transaction, json, readJson, sameOrigin, username:authenticatedUsername, authenticatedUsername};
     if (await handlePublicEventProposal(req, res, eventDeps)) return;
+    if (await handlePublicDealProposal(req,res,eventDeps)) return;
     if (!await requireAuth(req, res)) return;
+    if (await handleDealProposals(req,res,eventDeps)) return;
+    if (await handleServiceOrders(req,res,eventDeps)) return;
     if (await handleKommoSyncHealth(req,res,query)) return;
     if (await handleDeveloperManagement(req,res,{query,transaction,sameOrigin,username:authenticatedUsername})) return;
     if (await handleVoiceTasks(req,res,{...eventDeps,legacyUsers:legacyAccountUsernames()})) return;
@@ -297,7 +308,11 @@ export async function handler(req, res) {
       json(res, 403, {error:'Origem ou formato inválido'}); return;
     }
     if (deleteDeal) {
-      const result = await query('DELETE FROM deals WHERE id = $1 RETURNING id', [id]);
+      const result = await query('DELETE FROM deals WHERE id = $1 RETURNING id', [id]).catch(error=>{
+        if(error.code==='23503'&&/^deal_(proposals|event_links)_/.test(error.constraint))return null;
+        throw error;
+      });
+      if(!result)return json(res,409,{error:'Esta oportunidade possui propostas ou um evento vinculado. O histórico foi preservado.'});
       return json(res, result.rowCount ? 200 : 404, result.rows[0] || {error:'Oportunidade não encontrada.'});
     }
     const body = await readJson(req, res);

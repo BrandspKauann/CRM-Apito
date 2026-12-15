@@ -1,4 +1,6 @@
 /* Gestão de eventos */
+.ge-workspace .ge-topline{justify-content:space-between;gap:9px;flex-wrap:wrap}
+.ge-workspace .ge-panel-head{flex-wrap:wrap}
 .ge-workspace,.ge-dialog{--ge-ink:#211c20;--ge-muted:#685f65;--ge-line:#e6dfe3;--ge-wine:#801b40;--ge-tint:#f7eaf0;--ge-green:#226d48;color:var(--ge-ink);font:inherit;font-size:14px;line-height:1.45}
 .ge-workspace *,.ge-dialog *{box-sizing:border-box}
 .ge-workspace h2,.ge-workspace h3,.ge-workspace h4,.ge-workspace p,.ge-dialog h2,.ge-dialog h3,.ge-dialog p{margin:0}

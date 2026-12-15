@@ -14,6 +14,7 @@ const pages = {
   commercialConversations: 'Conversas',
   whatsapp: 'WhatsApp',
   eventManagement: 'Gestão de Eventos',
+  serviceOrders: 'Ordens de serviço',
   operations: 'Produção e cadastros',
   venueList: 'Locais de eventos',
   inventoryList: 'Estoque',
@@ -26,7 +27,7 @@ const pages = {
 const navigationGroups = [
   {title: 'CRM', pages: ['dashboard']},
   {title: 'Comercial', pages: ['commercialInbox', 'leadOrigins', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'whatsapp', 'contacts', 'companies', 'segments']},
-  {title: 'Operação', pages: ['eventManagement', 'operations', 'venueList', 'inventoryList', 'partnerList', 'casting', 'staffing']},
+  {title: 'Operação', pages: ['eventManagement', 'serviceOrders', 'operations', 'venueList', 'inventoryList', 'partnerList', 'casting', 'staffing']},
   {title: 'Gestão', pages: ['finance', 'nfse', 'integrations', 'automations']}
 ];
 const commercialPages = ['commercialPipelines', 'commercialTasks', 'commercialInbox', 'commercialConversations'];
@@ -36,6 +37,7 @@ const operationViews = {
 };
 const pageAnchors = {
   eventManagement: '#gestao-de-eventos', dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
+  serviceOrders: '#ordens-de-servico',
   partnerList: '#parceiros', casting: '#casting', staffing: '#escalas', whatsapp: '#whatsapp', automations: '#automacoes',
   segments: '#segmentacao-de-contatos', nfse: '#notas-fiscais', deals: '#negocios', commercialTasks: '#tarefas'
 };
@@ -104,6 +106,7 @@ const navEmblems = {
   integrations: '<path d="m2 13 4-4 2 2 3-3 1.6 1.6-3 3 1.8 1.8 3-3L16 13l-3 3 1 1-3.5 3.5a5 5 0 0 1-7-7z"/><path class="ink-accent" d="m22 10-3 3-8-8 3-3a5 5 0 0 1 7 0l1 1a5 5 0 0 1 0 7z"/>'
 };
 function navIcon(page) {
+  if(page==='serviceOrders')return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 11h6m-6 4h6"/></svg>';
   return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">' + (page === 'leadOrigins' ? navEmblems.dashboard : navEmblems[page]) + '</svg>';
 }
 function icon(name, size = 20) {
@@ -1108,7 +1111,9 @@ function recordButton(row, table, variant = '', status) {
       '<span class="deal-card-contact"' + (nameIncludesContact && relationship ? ' title="' + esc(relationship) + '"' : '') +
       '>' + esc(detail) + '</span><span class="deal-card-bottom"><b>' +
       (row.amount == null || row.amount === '' ? 'A definir' : money(row.amount)) + '</b></span>' +
-      lead.info + followUpLine(row, status) + '</button>' + lead.action + '</article>';
+      lead.info + followUpLine(row, status) + (row.proposalStatus?'<span class="deal-reply" title="'+esc(row.proposalCode)+'">'+esc(row.proposalStatus)+'</span>':'') + '</button>' + lead.action +
+      '<button type="button" class="deal-offer" data-deal-offer="'+esc(row.id)+'">'+icon('send',15)+
+      (row.stage==='Ganho'?'Ver proposta e evento':'Enviar proposta')+'</button></article>';
   }
   if (variant === 'recent') {
     return '<button ' + target + ' class="record recent-row"><span class="recent-row-copy"><strong>' +
@@ -1225,6 +1230,8 @@ function draw() {
     commercialConversations: 'Consulte conversas e modelos importados da Kommo.',
     whatsapp: 'Abra uma conversa ou responda pelo número conectado.',
     operations: 'Organize eventos, locais, materiais, parceiros e orçamentos.',
+    eventManagement: 'Acompanhe a venda, ajuste a produção e confira o resultado de cada evento.',
+    serviceOrders: 'Consulte as ordens emitidas e revise os custos de produção.',
     venueList: 'Veja os locais cadastrados e filtre por cidade, estado ou endereço.',
     inventoryList: 'Consulte o saldo, as reservas e as movimentações de cada item.',
     partnerList: 'Consulte parceiros e fornecedores e vincule-os a eventos ou itens de estoque.',
@@ -1283,6 +1290,10 @@ function draw() {
   }
   if (page === 'eventManagement') {
     ApitoGestaoEventos.render($('#content'), {apiFetch, data, directory, navigate: changePage, eventId:pageContextId?.eventId});
+    return;
+  }
+  if (page === 'serviceOrders') {
+    window.ServiceOrders.mount($('#content'),{apiFetch,onEvent:eventId=>changePage('eventManagement',{eventId})});
     return;
   }
   if (page === 'finance') {
@@ -1356,6 +1367,7 @@ function draw() {
       board.tabIndex = 0;
       board.setAttribute('role', 'region');
       board.setAttribute('aria-label', 'Quadro de oportunidades');
+      void syncDealProposals();
       $('.search-box .sr-only').textContent = 'Buscar oportunidade';
     } else {
       $('.records-hint').textContent = boardView === 'companies' ? 'Histórico dos contatos vinculados' : 'Histórico comercial por contato';
@@ -1367,6 +1379,39 @@ function draw() {
   $('#search').value = search;
   $('#search').oninput = event => { search = event.target.value; directoryPage = 1; boardPages.clear(); renderRows(); };
   renderRows();
+}
+let syncingOffers=false;
+async function syncDealProposals() {
+  const board=$('#rows');
+  if(syncingOffers||page!=='deals'||boardView!=='deals'||!board||!data||document.hidden||movesInProgress.size||
+     document.querySelector('dialog[open]')||$('#login-screen').hidden===false)return;
+  syncingOffers=true;
+  const original=data;
+  try {
+    const res=await apiFetch('/api/deal-proposals/status');
+    if(!res.ok)return;
+    const rows=await res.json();
+    if(original!==data||!board.isConnected||boardView!=='deals'||movesInProgress.size||!Array.isArray(rows))return;
+    const deals=new Map(data.deals.map(d=>[d.id,d]));
+    let changed=false;
+    for(const state of rows){
+      const row=deals.get(state.id);
+      if(!row)continue;
+      const status={approved:'Proposta aceita',declined:'Proposta recusada',changes:'Ajustes solicitados'}[state.decision]||
+        (state.code?(state.expired?'Proposta vencida':'Aguardando resposta'):null);
+      const update={stage:state.stage,amount:state.amount,next_action:state.next_action,proposalStatus:status,
+        proposalCode:state.code,proposalEvent:state.eventId};
+      if(Object.keys(update).some(key=>row[key]!==update[key])){Object.assign(row,update);changed=true;}
+    }
+    if(changed)renderDealBoard(board);
+  }catch{/* Mantém o quadro utilizável durante falhas transitórias de conexão. */}
+  finally{syncingOffers=false;}
+}
+setInterval(syncDealProposals,30000);
+document.addEventListener('visibilitychange',syncDealProposals);
+function openDealProposal(options) {
+  window.DealProposals.open({...options,apiFetch,onEvent:eventId=>changePage('eventManagement',{eventId}),
+    onUpdate:()=>refresh()});
 }
 function changePage(next, contextId) {
   if (!Object.hasOwn(pages, next)) return;
@@ -1963,11 +2008,19 @@ function form(table, id, trail = [], initial = {}) {
     host.append(control);
     return control;
   }
+  if (id && (deal || table==='contacts')) {
+    action(summary.actions,deal&&row.stage==='Ganho'?'Ver proposta e evento':'Enviar proposta',()=>{
+      if(!leaveEditor()) return;
+      dialog.close();
+      openDealProposal(deal?{dealId:id}:{contactId:id});
+    },'send');
+  }
   if (id && deal) {
-    const plan = action(summary.actions,'Planejar evento',() => {
+    const plan = action(summary.actions,row.proposalEvent?'Abrir evento':'Planejar evento',() => {
       if (!leaveEditor()) return;
       dialog.close();
-      changePage('operations',id);
+      if(row.proposalEvent)changePage('eventManagement',{eventId:row.proposalEvent});
+      else changePage('operations',id);
       $('#page-title').focus({preventScroll:true});
     },'calendar');
     plan.disabled = savedWithoutLink;
@@ -2162,7 +2215,7 @@ async function settleDealPreview(drag, destination) {
   }
 }
 content.addEventListener('pointerdown', event => {
-  if (event.target.closest('[data-lead-phone]')) return;
+  if (event.target.closest('[data-lead-phone],[data-deal-offer]')) return;
   const card = event.target.closest('.deal-card');
   const board = card?.closest('.board');
   if (!board || gesture || card.classList.contains('dragging') ||
@@ -2251,6 +2304,8 @@ content.addEventListener('pointerup', async event => {
   }
 });
 $('#content').addEventListener('click', async event => {
+  const proposal = event.target.closest('[data-deal-offer]');
+  if(proposal){ openDealProposal({dealId:Number(proposal.dataset.dealOffer)}); return; }
   const whatsapp = event.target.closest('[data-lead-phone]');
   if (whatsapp) { openLeadWhatsApp(whatsapp); return; }
   const view = event.target.closest('[data-board-view]');
@@ -2305,7 +2360,7 @@ $('#content').addEventListener('click', async event => {
     await integrationRequest(test.closest('form'), test.closest('.integration-card'), 'test');
     return;
   }
-  const record = event.target.closest('[data-id]');
+  const record = event.target.closest('[data-id][data-table]');
   if (record) form(record.dataset.table, Number(record.dataset.id));
 });
 // Portfolio cards keep their original record when a linked opportunity is created.

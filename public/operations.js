@@ -1462,7 +1462,7 @@ window.ApitoOperations = (() => {
       identity.append(headingGroup);
       const actions=el('div',null,'ops-actions');
       actions.append(button('Editar evento',()=>openEditor('event',event.id)),
-        button('Visualizar proposta',()=>{proposal=true;editing=null;draw();content.querySelector('.ops-proposal h2')?.focus();},true));
+        event.proposal_id?button('Ver proposta aceita',()=>window.DealProposals.open({apiFetch,dealId:event.deal_id}),true):button('Visualizar proposta',()=>{proposal=true;editing=null;draw();content.querySelector('.ops-proposal h2')?.focus();},true));
       title.append(identity,actions);
       overview.append(title);
       const venue=records.venues.find(row=>same(row.id,event.venue_id));
@@ -1491,15 +1491,16 @@ window.ApitoOperations = (() => {
       budget.append(metrics([
         ['Custo estimado',shownMoney(event.estimated_cost)],
         ['Preço dos itens',shownMoney(event.listed_price)],
-        ['Preço mínimo',shownMoney(event.suggested_price)],
+        [event.has_production?'Venda sugerida':'Preço mínimo',shownMoney(event.suggested_price)],
         ['Preço da proposta',shownMoney(proposalValue(event)),'accent'],
         ['Margem calculada',event.net_margin == null ? '—' : number.format(event.net_margin)+'%',
           event.net_margin != null && Number(event.net_margin)<Number(event.target_margin)?'warning':'']
       ]));
-      budget.append(el('p','Meta de margem '+number.format(event.target_margin)+'% · Impostos '+
+      if(event.has_production)budget.append(button('Custos e ordem de serviço',()=>window.ServiceOrders.open({apiFetch,eventId:event.id,onUpdate:async()=>{await load();draw();}}),true));
+      else budget.append(el('p','Meta de margem '+number.format(event.target_margin)+'% · Impostos '+
         number.format(event.tax_percent)+'% · Comissão '+number.format(event.commission_percent)+'%','ops-summary-note'));
       content.append(budget);
-      renderEventItems(event);
+      if(!event.proposal_id)renderEventItems(event);
       renderExpenses(event);
     }
 
