@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {eventReadSql, OperationsError} from './operations.mjs';
+import {eventReadSql, OperationsError, quotedProposalSql} from './operations.mjs';
 import {calculateProduction,categoryLabels,rateLabels,termLabels} from './public/production-pricing.js';
 import {serviceOrderPdf} from './service-order-pdf.mjs';
 import {loadProductionModels} from './production-models.mjs';
@@ -80,7 +80,8 @@ FROM (${eventReadSql}) e
 LEFT JOIN crm.operation_venues v ON v.id=e.venue_id
 LEFT JOIN crm.deals d ON d.id=e.deal_id
 LEFT JOIN crm.deal_event_links link ON link.event_id=e.id AND link.deal_id=e.deal_id
-LEFT JOIN crm.deal_proposals p ON p.id=link.proposal_id AND p.deal_id=link.deal_id AND p.decision='approved'
+LEFT JOIN crm.deal_proposals p ON p.id=coalesce(link.proposal_id,${quotedProposalSql})
+  AND p.deal_id=e.deal_id AND (link.proposal_id IS NULL OR (p.deal_id=link.deal_id AND p.decision='approved'))
 LEFT JOIN LATERAL (SELECT ep.contact_id,ep.snapshot,ep.code FROM crm.event_proposals ep
   WHERE ep.event_id=e.id AND ep.decision='approved' AND p.id IS NULL ORDER BY ep.version DESC LIMIT 1) legacy ON true
 LEFT JOIN brain.contacts c ON c.id=coalesce(p.contact_id,legacy.contact_id,e.contact_id,d.contact)
@@ -117,7 +118,8 @@ export async function readProduction(query,eventId) {
     warnings:row.production?.warnings??row.model?.warnings??[]};
   const source=createHash('sha256').update(JSON.stringify([event,contractedPrice,row.status,row.production?null:model])).digest('hex');
   const order=row.order_id?{id:row.order_id,code:code(row.order_id),issuedAt:row.issued_at,version:row.issued_version}:null;
-  return {version:row.version||0,source,event,production,order,history:row.history||[]};
+  return {version:row.version||0,source,event,production,order,history:row.history||[],
+    awaitingSale:snap.source==='apitinho' && ['draft','quoted'].includes(row.status)};
 }
 
 function totalsForHistory({planned,actual}) {
@@ -140,6 +142,7 @@ async function changeProduction(query,eventId,actor,action,body) {
   const totals=calculateProduction(production);
   const {event}=current;
   if(action==='issue'){
+    if(current.awaitingSale)fail(409,'Confirme a venda antes de emitir a ordem de serviço.');
     if(!event.client && !event.company)fail(400,'Vincule o cliente ao evento antes de emitir a OS.');
     if(!(production.contractedPrice>0))fail(400,'Informe o valor contratado antes de emitir a OS.');
     if(!production.lines.length || !totals.planned.complete)fail(400,'Complete as quantidades, os custos previstos e as taxas antes de emitir a OS. Use zero para itens sem custo.');

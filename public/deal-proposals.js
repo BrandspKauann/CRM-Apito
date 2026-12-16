@@ -419,7 +419,7 @@ window.DealProposals = (() => {
       return proposal.id === source().history[0]?.id && !closed(source()) ? 'Em revisão' : 'Não enviada';
     }
     function actions(proposal) {
-      return (state(proposal) === 'Aguardando resposta' && !closed(source()) ? button('link', 'Copiar link de aceite', 'link') : '') +
+      return (state(proposal) === 'Aguardando resposta' && !closed(source()) && proposal.snapshot?.source!=='apitinho' ? button('link', 'Copiar link de aceite', 'link') : '') +
         (proposal.eventId && !source().eventId && onEvent ? button('event', 'Abrir evento', 'calendar') : '');
     }
     async function history(id = source().deal?.id || source().deals[0]?.id) {

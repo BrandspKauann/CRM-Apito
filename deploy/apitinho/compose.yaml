@@ -2,6 +2,10 @@ name: apitinho-test
 services:
   assistant:
     build: .
+    image: ${APITINHO_IMAGE:-apitinho-test-assistant}
+    depends_on:
+      pdf:
+        condition: service_healthy
     init: true
     read_only: true
     user: "1000:1000"
@@ -9,10 +13,12 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
+      APITINHO_PDF_SOCKET: /run/apito-pdf/v9.sock
       PGHOST: apito-crm-postgres
       PGUSER: apitinho_worker
       PGDATABASE: brain_apito
     volumes:
+      - pdf-socket:/run/apito-pdf:ro
       - ./openai.key:/run/secrets/openai:ro
       - ./pg.key:/run/secrets/postgres:ro
     networks: [backend]
@@ -29,6 +35,38 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+  pdf:
+    image: ${APITINHO_IMAGE:-apitinho-test-assistant}
+    pull_policy: never
+    command: ["node", "pdf-worker.mjs"]
+    init: true
+    read_only: true
+    user: "1000:1000"
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - pdf-socket:/run/apito-pdf
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777
+    shm_size: 96m
+    mem_limit: 640m
+    cpus: 1.0
+    pids_limit: 192
+    restart: unless-stopped
+    logging:
+      options:
+        max-size: "1m"
+        max-file: "2"
+    healthcheck:
+      test: ["CMD","node","-e","require('node:http').get({socketPath:'/run/apito-pdf/v9.sock',path:'/health'},r=>process.exit(r.statusCode===204?0:1)).on('error',()=>process.exit(1))"]
+      start_period: 5s
+      interval: 15s
+      timeout: 4s
+      retries: 3
+volumes:
+  pdf-socket:
 networks:
   backend:
     name: apito-whatsapp-backend

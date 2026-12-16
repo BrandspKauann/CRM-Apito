@@ -662,6 +662,18 @@ window.IntelligentDashboard = (() => {
     stopLastView?.();
     const root = el('div', 'idash');
     const toolbar = el('div', 'idash-toolbar');
+    toolbar.classList.add('idash-views');
+    const views=el('div','pd-toggle');
+    views.setAttribute('role','group');
+    views.setAttribute('aria-label','Visualização do Dashboard');
+    const general=button('Visão geral',()=>switchView(false));
+    const traffic=button('Tráfego pago',()=>switchView(true));
+    general.prepend(glyph('bars'));
+    traffic.prepend(glyph('activity'));
+    views.append(general,traffic);
+    const filters=el('div','pd-filters');
+    toolbar.append(views,filters);
+    root.append(toolbar);
     const menu = el('label', 'idash-period-menu');
     const range = el('span', 'idash-period-value', labels[lastChoice]);
     range.setAttribute('aria-hidden', 'true');
@@ -685,18 +697,59 @@ window.IntelligentDashboard = (() => {
     if (periodHost) periodHost.replaceChildren(menu);
     else {
       toolbar.append(menu);
-      root.append(toolbar);
     }
     root.append(feedback, content);
     host.replaceChildren(root);
     let controller;
     let active = true;
+    let paidUnmount,paidMode,version=0;
+    const heading=document.getElementById('page-title');
+    const subtitle=document.getElementById('subtitle');
+    const create=document.getElementById('create');
+    const original=[heading?.textContent,subtitle?.textContent];
+    const paidControls=el('div','pd-controls');
+    const paidHash='#dashboard/trafego-pago';
+    async function switchView(paid,force=false){
+      if(!active||(!force&&paidMode===paid))return;
+      const current=++version;
+      if(paidMode!==undefined) history.replaceState(null,'',paid?paidHash:'#dashboard');
+      paidMode=paid;
+      controller?.abort();
+      paidUnmount?.();
+      filters.replaceChildren();
+      paidControls.remove();
+      paidControls.replaceChildren();
+      content.replaceChildren();
+      content.removeAttribute('aria-busy');
+      general.setAttribute('aria-pressed',String(!paid));
+      traffic.setAttribute('aria-pressed',String(paid));
+      if(heading)heading.textContent=paid?'Tráfego pago':original[0];
+      if(subtitle)subtitle.textContent=paid?'Do investimento em anúncios às vendas no CRM.':original[1];
+      if(create)create.hidden=paid;
+      menu.hidden=paid;
+      if(!paid){ void load(lastChoice);return; }
+      (periodHost||toolbar).append(paidControls);
+      feedback.hidden=false;
+      feedback.textContent='Consultando as campanhas e os negócios…';
+      try{
+        const panel=await import('/paid-dashboard.js');
+        if(!active||version!==current)return;
+        feedback.hidden=true;
+        paidUnmount=panel.mount(content,{apiFetch,navigate,openDeal,filters,controls:paidControls,glyph});
+      }catch{
+        if(!active||version!==current)return;
+        feedback.textContent='Não foi possível carregar o painel de tráfego.';
+        content.replaceChildren(button('Tentar novamente',()=>switchView(true,true),'idash-action'));
+      }
+    }
     const observer = new MutationObserver(() => {
       if (!host.contains(root)) stop();
     });
     observer.observe(host, {childList:true});
     function stop() {
       active = false;
+      paidUnmount?.();
+      paidControls.remove();
       controller?.abort();
       observer.disconnect();
       menu.remove();
@@ -745,7 +798,7 @@ window.IntelligentDashboard = (() => {
       }
     }
 
-    void load(lastChoice);
+    void switchView(location.hash===paidHash);
     return stop;
   }
 

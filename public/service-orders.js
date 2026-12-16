@@ -245,7 +245,7 @@ window.ServiceOrders=(()=>{
           ${historyTable(record.history)}
         </div>
         <footer><p role="status"></p><div class="os-actions">
-          ${order?pdf(event.id,order.version):''}${button('save','Salvar produção')}${button('issue',order?'Atualizar OS e PDF':'Gerar OS em PDF','os-main')}
+          ${order?pdf(event.id,order.version):''}${button('save','Salvar produção')}${record.awaitingSale?'<small>Confirme a venda para emitir a OS.</small>':button('issue',order?'Atualizar OS e PDF':'Gerar OS em PDF','os-main')}
         </div></footer>
       </form>`;
       renderLines();recalculate();

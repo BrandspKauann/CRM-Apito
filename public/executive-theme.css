@@ -274,6 +274,20 @@
 
 @media (width > 960px) {
   .frame { transition: grid-template-columns 180ms ease; }
+  /* A coluna acompanha a altura do relatório e o menu permanece na janela. */
+  .frame:has(> .workspace-main[data-page="dashboard"])::before {
+    content: "";
+    grid-area: 1 / 1;
+    background: var(--rail);
+    align-self: stretch;
+  }
+  .frame:has(> .workspace-main[data-page="dashboard"]) > .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 10;
+    overscroll-behavior: contain;
+  }
+  .frame > .workspace-main[data-page="dashboard"] { grid-area: 1 / 2; }
   .sidebar {
     width: var(--sidebar-width);
     transition: transform 180ms ease, visibility 0s;

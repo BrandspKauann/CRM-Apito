@@ -1,6 +1,14 @@
 import {randomUUID} from 'node:crypto';
 import {calculateProduction} from './public/production-pricing.js';
 
+// Vincule o orçamento provisório sem criar o registro de venda ganha.
+export const quotedProposalSql = `(SELECT q.id FROM crm.deal_proposals q
+  WHERE q.deal_id=e.deal_id AND e.status IN ('draft','quoted')
+    AND q.sent_at IS NOT NULL AND q.decision IS NULL AND q.snapshot->>'source'='apitinho'
+    AND NOT EXISTS (SELECT FROM crm.deal_proposals newer WHERE newer.deal_id=q.deal_id
+      AND newer.version>q.version AND newer.sent_at IS NOT NULL)
+  ORDER BY q.version DESC LIMIT 1)`;
+
 export class OperationsError extends Error {
   constructor(status,message) {
     super(message);
@@ -208,14 +216,14 @@ async function overview(query) {
   if(data.events.length){
     const {rows:links}=await query(`
       SELECT e.id,l.deal_id AS won_deal_id,p.id AS proposal_id,p.code AS proposal_code,
-        p.decided_at AS accepted_at,p.snapshot->>'company' AS proposal_company,
+        p.decided_at AS accepted_at,p.sent_at AS proposal_sent_at,p.snapshot->>'company' AS proposal_company,
         p.snapshot->>'client' AS proposal_client,p.snapshot->>'venue' AS proposal_venue,
         coalesce(saved.production,p.production) AS model
       FROM crm.operation_events e
       LEFT JOIN crm.deal_event_links l ON l.event_id=e.id
-      LEFT JOIN crm.deal_proposals p ON p.id=l.proposal_id
+      LEFT JOIN crm.deal_proposals p ON p.id=coalesce(l.proposal_id,${quotedProposalSql})
       LEFT JOIN LATERAL (SELECT production FROM crm.event_production WHERE event_id=e.id ORDER BY version DESC LIMIT 1) saved ON true
-      WHERE l.event_id IS NOT NULL OR saved.production IS NOT NULL`);
+      WHERE l.event_id IS NOT NULL OR saved.production IS NOT NULL OR p.id IS NOT NULL`);
     const byId=new Map(data.events.map(e=>[e.id,e]));
     for(const {id,model,...info} of links){
       const event=byId.get(id);
@@ -331,7 +339,9 @@ async function saveEvent(query,id,values) {
   if (id) {
     const stored=await loadEvent(query,id);
     if(stored.deal_id && (values.deal_id!==stored.deal_id || Number(values.proposal_price)!==Number(stored.proposal_price))){
-      const {rows:[link]}=await query('SELECT proposal_id FROM crm.deal_event_links WHERE event_id=$1',[id]);
+      const {rows:[link]}=await query(`SELECT coalesce(l.proposal_id,${quotedProposalSql}) AS proposal_id
+        FROM crm.operation_events e LEFT JOIN crm.deal_event_links l ON l.event_id=e.id
+        WHERE e.id=$1 AND (l.event_id IS NOT NULL OR ${quotedProposalSql} IS NOT NULL)`,[id]);
       if(link&&(link.proposal_id||values.deal_id!==stored.deal_id))
         throw new OperationsError(409,'Preserve a oportunidade e o preço aceito. Ajuste os custos na produção.');
     }

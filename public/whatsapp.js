@@ -6,6 +6,9 @@ window.WhatsAppCRM = (() => {
   const documentExtensions = ['pdf', 'txt', 'csv', 'docx', 'xlsx', 'pptx', 'doc', 'xls', 'ppt', 'jpeg', 'jpg', 'png'];
   const emojis = ['😀','😊','😂','😉','😍','🥳','🤔','🙏','👍','👋','👏','🙌','❤️','💜','🎉','🎵','🎶','🥁','✨','✅','📅','📍','💼','📎'];
   const refreshInterval = 5_000;
+  const idleAfter = 60_000;
+  const idleRefreshInterval = 30_000;
+  const statusInterval = 60_000;
   const dateTime = new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'
   });
@@ -261,7 +264,7 @@ window.WhatsAppCRM = (() => {
       } finally {
         if (revision === requestNumber && !signal.aborted) {
           saving = reading = false;
-          nextRefresh = Date.now() + (stale || isTestChat() || !details.hidden ? refreshInterval : 15_000);
+          nextRefresh = Date.now() + (isTestChat() || !details.hidden ? refreshInterval : stale ? 15_000 : statusInterval);
           render();
         }
       }
@@ -631,11 +634,12 @@ window.WhatsAppCRM = (() => {
     return line;
   }
 
-  function conversationButton(row, selectedId, open) {
+  function conversationButton(row, selectedId, open, previousAvatar) {
     const el = button('', () => open(row.id), 'wa-conversation');
     el.setAttribute('aria-pressed', String(String(row.id) === String(selectedId)));
     const name = nameOf(row);
-    const avatar = avatarFor(name, row);
+    const avatar = previousAvatar || avatarFor(name, row);
+    if (previousAvatar) updateAvatar(avatar, name, row);
     const summary = node('span', 'wa-conversation-summary');
     const head = node('span', 'wa-conversation-head');
     const recent = Date.now() - Date.parse(row.lastMessageAt) < 86_400_000;
@@ -800,6 +804,8 @@ window.WhatsAppCRM = (() => {
     let creatingConversation = false;
     let refreshTimer;
     let refreshing = false;
+    let lastActivity = Date.now();
+    const idle = () => Date.now() - lastActivity >= idleAfter;
     let initialSelection = !initialThreadId && !prefill;
     let contextToggle;
     const collapsedGroups = new Set();
@@ -825,20 +831,36 @@ window.WhatsAppCRM = (() => {
         refreshing = true;
         const now = Date.now();
         void apitinho.refresh(false);
-        const work = [refreshSelectedThread?.()];
+        const work = [refreshSelectedThread?.(false)];
         if (now >= nextInboxRefresh) work.push(loadConversations());
         if (now >= nextConnectionRefresh) work.push(readConnection());
         try {
           await Promise.allSettled(work);
         } finally {
           refreshing = false;
-          scheduleRefresh(refreshInterval);
+          scheduleRefresh(idle() ? idleRefreshInterval : refreshInterval);
         }
       }, delay);
     }
 
+    // While the inbox is open but unattended, slow down reads only. Pairing and
+    // pending sends have separate timers, independent of this screen refresh.
+    function recordActivity() {
+      const wake = idle();
+      lastActivity = Date.now();
+      if (wake && !document.hidden) {
+        nextInboxRefresh = 0;
+        scheduleRefresh(0);
+      }
+    }
+    for (const type of ['pointerdown', 'keydown', 'input', 'wheel']) {
+      root.addEventListener(type, recordActivity, {passive:true, signal:workspace.signal});
+    }
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) void apitinho.refresh();
+      if (!document.hidden) {
+        lastActivity = Date.now();
+        void apitinho.refresh();
+      }
       nextInboxRefresh = nextConnectionRefresh = 0;
       scheduleRefresh(0);
     }, {signal:workspace.signal});
@@ -1036,7 +1058,7 @@ window.WhatsAppCRM = (() => {
     }
 
     function readConnection() {
-      nextConnectionRefresh = Date.now() + 15_000;
+      nextConnectionRefresh = Date.now() + (connectionState === 'connected' ? statusInterval : 15_000);
       return connectionAction('/connection');
     }
 
@@ -1054,8 +1076,10 @@ window.WhatsAppCRM = (() => {
       const focused = inboxItems.contains(document.activeElement) ? document.activeElement.dataset.threadId : '';
       const top = inboxItems.scrollTop;
       const grouped = new Map();
+      const avatars = new Map(Array.from(inboxItems.querySelectorAll('[data-thread-id]'), item =>
+        [item.dataset.threadId, item.querySelector('.wa-avatar')]));
       for (const row of conversations) {
-        const item = conversationButton(row, selectedId, openConversation);
+        const item = conversationButton(row, selectedId, openConversation, avatars.get(String(row.id)));
         item.dataset.threadId = row.id;
         if (String(row.id) === focused) item.dataset.restoreFocus = 'true';
         const name = conversationGroup(row);
@@ -1087,7 +1111,7 @@ window.WhatsAppCRM = (() => {
 
     async function loadConversations(append = false) {
       if (conversationRequest && !conversationRequest.signal.aborted) return;
-      nextInboxRefresh = Date.now() + 10_000;
+      nextInboxRefresh = Date.now() + 15_000;
       const controller = new AbortController();
       conversationRequest = controller;
       const revision = linksRevision;
@@ -1311,6 +1335,7 @@ window.WhatsAppCRM = (() => {
       let loadedMessagePages = false;
       let outboxTimer;
       let outboxVersion = 0;
+      let nextOutboxRefresh = 0;
       let sentItems = [];
       let refreshingThread = false;
       const messages = new Map();
@@ -1596,25 +1621,30 @@ window.WhatsAppCRM = (() => {
           if (latest) draft.feedback = sendStates[latest.status] || '';
           else if (sentItems.some(row => row.id === draft.lastId)) draft.feedback = '';
           sentItems = items;
+          nextOutboxRefresh = Date.now() + idleRefreshInterval;
           updateComposer();
         } catch {
           // Keep pending sends visible until a successful refresh confirms their status.
         }
       }
 
+      function hasPendingSend() {
+        return sentItems.some(row => ['queued', 'sending'].includes(row.status));
+      }
+
       function pollOutbox() {
         clearTimeout(outboxTimer);
-        if (active() && !document.hidden && sentItems.some(row => ['queued', 'sending'].includes(row.status))) {
-          outboxTimer = setTimeout(() => void refreshThread(), 1600);
+        if (active() && !document.hidden && hasPendingSend()) {
+          outboxTimer = setTimeout(() => { if (!document.hidden) void refreshThread(); }, 1600);
         }
       }
 
-      async function refreshThread() {
+      async function refreshThread(forceOutbox = true) {
         if (refreshingThread || !active()) return;
         refreshingThread = true;
         clearTimeout(outboxTimer);
         try {
-          await loadOutbox();
+          if (forceOutbox || hasPendingSend() || Date.now() >= nextOutboxRefresh) await loadOutbox();
           await loadMessages(false);
         } finally {
           refreshingThread = false;

@@ -66,6 +66,16 @@ function fixture(initial={}) {
 }
 const payload=record=>({version:record.version,source:record.source,production:record.production,orderId:record.order?.id});
 
+test('proposta enviada pelo Apitinho permite planejar, mas a OS aguarda a venda',async()=>{
+  const {call,order}=fixture({proposal:{...sale,source:'apitinho'},status:'quoted'});
+  const first=(await call()).data;
+  assert.equal(first.awaitingSale,true);
+  assert.equal(first.production.contractedPrice,sale.total);
+  assert.equal((await call('POST',payload(first))).status,409);
+  assert.equal(order(),null);
+  assert.equal((await call('PUT',payload(first))).status,200);
+});
+
 test('produção parte da proposta aceita e preserva o preço, os itens e o histórico ao emitir, editar e excluir a OS',async()=>{
   const {call,state,order}=fixture();
   const first=(await call()).data;

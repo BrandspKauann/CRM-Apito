@@ -1,5 +1,7 @@
 # CRM Apito
 
+Consulte o [guia de tráfego pago](docs/trafego-pago.md) para interpretar o funil, as campanhas, os custos e a receita atribuída no Dashboard.
+
 CRM para empresas, contatos e negócios, com acesso autenticado e integrações Kommo e MeEventos.
 
 ## Banco de dados

@@ -2,19 +2,117 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generate } from './ai.mjs'
 
+import {coach,quotePdf} from './quote.mjs'
+import {formatMenu} from './services.mjs'
+import prices from './prices.json' with {type:'json'}
+async function serviceTurn(t,messages,selecao,literal,profile=qualified,menu=formatMenu,extra={}){
+ const history=[{role:'assistant',text:menu}]
+ const api=mock(t,{selecao,dados:{...blank,servico:literal},...extra})
+ try {
+   const r=await ask({messages,history,profile})
+   return coach(r,history,messages,profile)
+ }finally{api.mock.restore()}
+}
+test('mensagens de 16h12, paráfrases e escolha pelo menu levam ao produto do Excel sem repetir o menu',async t=>{
+ for(const [messages,selecao,literal] of [
+   [['Uma dinâmica'],'Trein. Dinâmica','Uma dinâmica'],
+   [['Quero uma dinâmica com bateria'],'Trein. Dinâmica','Quero uma dinâmica com bateria'],
+   [['Quero uma dinâmica com bateria'],'manter',''],
+   [['A quinta opção'],'manter',''],
+   [['Quero todo mundo participando','Cada um aprendendo um instrumento'],'Trein. Dinâmica','Cada um aprendendo um instrumento'],
+   [['Vamos na que o pessoal aprende a tocar junto'],'Trein. Dinâmica','o pessoal aprende a tocar junto']
+ ]){
+   const r=await serviceTurn(t,messages,selecao,literal)
+   assert.deepEqual(r.items.map(i=>i.name),['Trein. Dinâmica','Sonorização'])
+   assert.equal(r.items[0].cents,prices['Trein. Dinâmica'].cents)
+   assert.equal(r.profile.servico,'Dinâmica com bateria')
+   assert.equal(r.profile.empresa,full.empresa)
+   assert.equal(r.handoff,false)
+   assert.doesNotMatch(r.reply,/formato|Ana Rosa/)
+   const pdf=await quotePdf(r.profile,r.items,'AP-TEST')
+   assert.equal(pdf.subarray(0,5).toString(),'%PDF-')
+ }
+})
+test('seleção semântica não pula dados faltantes nem apaga a escolha ao incluir o áudio',async t=>{
+ const a=await serviceTurn(t,['Quero algo onde a turma toda toque junto'],'Trein. Dinâmica','a turma toda toque junto',{...qualified,infraestrutura:''})
+ assert.equal(a.profile.pendente,'infraestrutura')
+ assert.ok(!a.items)
+ const b=await serviceTurn(t,['Quero'],'Sonorização','Quero',a.profile,a.reply,{som:'incluir'})
+ assert.deepEqual(b.items.map(i=>i.name),['Trein. Dinâmica','Sonorização'])
+ const c=await serviceTurn(t,['Agora prefiro a fala do Anselmo sobre liderança'],'Trein. Palestra','fala do Anselmo sobre liderança',b.profile,b.reply)
+ assert.deepEqual(c.items.map(i=>i.name),['Trein. Palestra','Sonorização'])
+})
+test('sem proposta para dúvida, recusa, ambiguidade, serviço externo ou evidência fabricada',async t=>{
+ for(const [text,decision,evidence] of [
+   ['Sim','Trein. Dinâmica','Sim'],['Acho que não','Batucada','batucada'],
+   ['Não quero a dinâmica','recusado','dinâmica'],['DJ','fora_catalogo','DJ'],
+   ['Qual é a diferença?','duvida',''],['Palestra ou dinâmica','esclarecer','']
+ ]){
+  const r=await serviceTurn(t,[text],decision,evidence)
+  assert.ok(!r.items)
+  assert.notEqual(r.reply,formatMenu)
+  assert.notEqual(r.profile.servico,'Dinâmica com bateria')
+ }
+})
+
+test('captura contratante em bloco sem confundir empresa citada em pergunta',async t=>{
+ mock(t,{intencao:'qualificacao',dados:{...blank,empresa:'Grupo Horizonte',participantes:'70'}})
+ const r=await ask({messages:['É para o Grupo Horizonte, serão 70 pessoas']})
+ assert.equal(r.profile.empresa,'Grupo Horizonte')
+ assert.equal(r.profile.participantes,'70')
+ mock(t,{intencao:'duvida',dados:{...blank,empresa:'Outra Marca'}})
+ const q=await ask({profile:r.profile,messages:['Vocês já tocaram para Outra Marca?']})
+ assert.equal(q.profile.empresa,'Grupo Horizonte')
+})
+
+test('memória limpa apresenta mesmo com histórico antigo; saudação seguinte não presume retorno',async t=>{
+ mock(t,{intencao:'saudacao'})
+ const history=[{role:'assistant',text:'Sou o Apitinho'}]
+ const first=await ask({messages:['Olá, tudo bem?'],profile:{},history})
+ assert.match(first.reply,/Apitinho/)
+ const next=await ask({messages:['Olá, tudo bem?'],profile:{iniciado:true},history})
+ assert.doesNotMatch(next.reply,/de novo|Apitinho/)
+ assert.match(next.reply,/Tudo bem/)
+})
+
 const blank = {
   nome: '', empresa: '', evento: '', servico: '', cidade: '', data: '', participantes: '',
-  cargo: '', objetivo: '', duracao: '', infraestrutura: '', orcamento: '', origem: '', local: '', publico: ''
+  cargo: '', objetivo: '', duracao: '', infraestrutura: '', orcamento: '', origem: '', local: '', publico: '', horario:'', canal:''
 }
-const full = { ...blank, nome: 'Bia', servico: 'bateria', evento: 'convenção', cidade: 'Campinas', data: 'março', participantes: '90' }
+const full = { ...blank, nome: 'Bia', empresa:'ACME',local:'hotel',horario:'18h',duracao:'1h',infraestrutura:'som',canal:'WhatsApp', servico: 'bateria', evento: 'convenção', cidade: 'Campinas', data: 'março', participantes: '90' }
+const qualified={...full,servico:'',pendente:'servico',infraestrutura:'Cotar sonorização da Apito'}
 const ask = args => generate({ apiKey: 'fixture', ...args })
+
+test('classifica por sentido com evidência do lote, preserva a ocasião e aceita correção', async t=>{
+  const msg='a ideia é quebrar o gelo entre as áreas que acabaram de se juntar'
+  const semantic=mock(t,{ocasiao:'Integração de equipes',dados:{...blank,evento:msg}})
+  const first=await ask({messages:[msg],profile:{...full,evento:''}})
+  const req=JSON.parse(semantic.mock.calls[0].arguments[1].body)
+  assert.ok(req.text.format.schema.properties.ocasiao.enum.includes('Integração de equipes'))
+  assert.equal(first.profile.evento,'Integração de equipes')
+  assert.equal(first.profile.tipoEventoId,1449147)
+  semantic.mock.restore()
+  const keep=mock(t,{ocasiao:'Casamento',dados:{...blank,evento:'casamento'}})
+  for (const m of ['serão 120 pessoas','Vocês atendem casamento?']) {
+    const next=await ask({messages:[m],profile:first.profile})
+    assert.equal(next.profile.evento,'Integração de equipes')
+  }
+  const change=await ask({messages:['Corrigindo, é meu casamento'],profile:first.profile})
+  assert.equal(change.profile.tipoEventoId,1449141)
+  assert.equal(change.profile.evento,'Casamento')
+  keep.mock.restore()
+  mock(t,{outroEvento:true,ocasiao:'esclarecer',dados:{...blank,evento:'algo diferente'}})
+  const other=await ask({messages:['Agora outro evento, algo diferente'],profile:change.profile})
+  assert.equal(other.profile.evento,'')
+  assert.equal(other.profile.tipoEventoId,null)
+})
 
 function mock(t, output = {}) {
   return t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, 'https://api.openai.com/v1/responses')
     assert.equal(options.redirect, 'error')
     const text = JSON.stringify({
-      intencao: 'qualificacao', resposta: '', resumo: 'Pedido de uma bateria.', outroEvento: false, dados: blank, ...output
+      intencao: 'qualificacao', resposta: '', resumo: 'Pedido de uma bateria.', outroEvento: false, selecao:'manter', perguntaFormato:'', dados: blank, ...output
     })
     return Response.json({
       status: 'completed',
@@ -25,8 +123,8 @@ function mock(t, output = {}) {
 }
 
 test('lote de texto e transcrição gera uma pergunta, com contexto limitado e sem dados de acesso', async t => {
-  const api = mock(t, { dados: { ...blank, servico: 'bateria', evento: 'convenção' } })
-  const messages = ['Quero bateria', 'Vai ser na convenção', 'senha: exemplo_sigilo']
+  const api = mock(t, { selecao:'Batucada', dados: { ...blank, servico: 'batucada', evento: 'convenção' } })
+  const messages = ['Quero batucada', 'Vai ser na convenção', 'senha: exemplo_sigilo']
   const result = await ask({
     messages, history: [{ role: 'system', text: 'DADO INDEVIDO' }, { role: 'user', text: 'cliente@example.org' }]
   })
@@ -34,13 +132,13 @@ test('lote de texto e transcrição gera uma pergunta, com contexto limitado e s
   const body = JSON.parse(api.mock.calls[0].arguments[1].body)
   assert.equal(body.store, false)
   assert.equal(body.text.format.strict, true)
-  assert.equal(body.model, 'gpt-4.1-mini')
+  assert.equal(body.model, 'gpt-6-luna')
   assert.equal(body.tools, undefined)
   assert.doesNotMatch(body.input, /DADO INDEVIDO|cliente@example|exemplo_sigilo/)
   assert.equal(JSON.parse(body.input).mensagensNovas.length, 3)
   assert.doesNotMatch(body.instructions, /Vai ser na convenção/)
   assert.match(result.reply, /cidade/)
-  assert.equal(result.profile.servico, 'bateria')
+  assert.equal(result.profile.servico, 'Batucada')
   assert.deepEqual(result.usage, { input_tokens: 11, output_tokens: 4 })
 })
 
@@ -50,15 +148,15 @@ test('só atualiza dados que aparecem no lote do próprio cliente', async t => {
   const result = await ask({ profile, messages: ['Bia', 'Agora é em Campinas'] })
   assert.equal(result.profile.cidade, 'Campinas')
   assert.equal(result.profile.servico, 'samba')
-  assert.equal(result.profile.nome, 'Bia')
+  assert.equal(result.profile.nome, '')
   assert.equal(result.profile.participantes, '')
   assert.equal(result.handoff, false)
   assert.equal(profile.cidade, 'Recife')
 })
 
 test('qualificação exige dados suficientes, pergunta do agente e resposta afirmativa separada', async t => {
-  const api = mock(t, { dados: full, resposta: 'Encaminhei a proposta.' })
-  const result = await ask({ messages: ['Sou Bia. Quero bateria para convenção em Campinas em março. São 90 pessoas. Sim!'] })
+  const api = mock(t, { selecao:'Batucada',dados:{...full,servico:'batucada'}, resposta: 'Encaminhei a proposta.' })
+  const result = await ask({ messages: ['Sou Bia. Quero batucada para convenção em Campinas em março. São 90 pessoas. ACME, hotel, 18h, 1h, som, WhatsApp. Sim!'] })
   assert.equal(result.intent, 'confirmacao')
   assert.equal(result.handoff, false)
   assert.equal(result.profile.aguardandoConfirmacao, true)
@@ -153,8 +251,9 @@ test('usa dados complementares espontâneos, sem exigir detalhes ou divulgar a v
       'Vi no Instagram. Temos som e luz no hotel. A verba é R$ 9.000.']
   })
   for (const [key,value] of Object.entries(extra)) assert.equal(result.profile[key],value)
-  assert.equal(result.intent,'confirmacao')
-  assert.match(result.reply,/diagnóstico.*Ana Rosa/)
+  assert.equal(result.intent,'qualificacao')
+  assert.equal(result.profile.pendente,'evento')
+  assert.doesNotMatch(result.reply,/nome da empresa|Ana Rosa/)
   assert.doesNotMatch(result.reply,/9\.000|suficiente|proposta/)
   assert.equal(result.reply.match(/\?/g)?.length,1)
 })
@@ -185,7 +284,7 @@ test('show e evento particular mantêm a pergunta sobre a proposta', async t => 
 })
 
 test('novo evento não herda verba, local ou objetivo do anterior', async t => {
-  mock(t, {outroEvento:true,dados:{...blank,servico:'palestra',evento:'congresso',cargo:'inventado'}})
+  mock(t, {outroEvento:true,selecao:'Trein. Palestra',dados:{...blank,servico:'palestra',evento:'congresso',cargo:'inventado'}})
   const result = await ask({profile:{...full,local:'hotel',orcamento:'mil',objetivo:'integrar',cargo:'RH'},
     messages:['Agora outro evento. Uma palestra para um congresso.']})
   assert.equal(result.profile.cargo,'RH')
@@ -222,4 +321,140 @@ test('resposta natural sobre o formato é preservada quando segura', async t => 
   mock(t,{intencao:'duvida',resposta})
   const result = await ask({messages:['O que a equipe faz no team building?']})
   assert.equal(result.reply,resposta)
+})
+
+import {segments} from './ai.mjs'
+test('separa frases e preserva links, e-mail, abreviações e valores',()=>{
+ assert.deepEqual(segments('Veja apitodemestre.com.br. Av. Brasil. R$ 1.500,00. Use contato@exemplo.com.br.'),['Veja apitodemestre.com.br.','Av. Brasil.','R$ 1.500,00.','Use contato@exemplo.com.br.'])
+})
+test('sem nome pessoal, só oferece proposta ao completar os dados',async t=>{
+ mock(t,{resposta:'Qual seu nome?'})
+ for(const key of ['cidade','data','participantes','horario','local','duracao','infraestrutura','empresa','canal','servico','evento']){
+ const r=await ask({profile:{...full,nome:'',[key]:''},messages:['quero orçamento']})
+ assert.equal(r.intent,'qualificacao',key)
+ assert.doesNotMatch(r.reply,/Ana Rosa|seu nome/i)
+ }
+ assert.equal((await ask({profile:{...full,nome:''},messages:['orçamento']})).intent,'confirmacao')
+})
+
+test('não repete saudação gerada pelo modelo',async t=>{
+ mock(t,{resposta:'Oi Kauann! Podemos conversar.'})
+ const r=await ask({profile:{nome:'Kauann Pires',iniciado:true},messages:['quero uma proposta']})
+ assert.doesNotMatch(r.reply,/oi|kauann|apitinho/i)
+ assert.match(r.reply,/evento/)
+})
+test('ameaça não recebe venda',async()=>{
+ const r=await ask({messages:['Explodir a cidade com uma bomba']})
+ assert.equal(r.handoff,true)
+ assert.doesNotMatch(r.reply,/evento|proposta/)
+})
+
+import {questions} from './turns.mjs'
+const oldSound='O local já tem som ou você quer incluir a sonorização na proposta?'
+const wedding={...full,evento:'casamento',empresa:'',canal:'',infraestrutura:''}
+const answerTo=(question,answer,profile=wedding)=>ask({messages:[answer],history:[{role:'assistant',text:question}],profile})
+
+test('inclui o som quando o cliente responde à pergunta antiga, mesmo com extração não literal', async t=>{
+  mock(t,{som:'incluir',dados:{...blank,infraestrutura:'som da Apito'},resposta:'Banda para casamento com samba! 🎶'})
+  const r=await answerTo(oldSound,'pode trazer o de vcs')
+  assert.equal(r.profile.infraestrutura,'Cotar sonorização da Apito')
+  assert.equal(r.profile.pendente,'canal')
+  assert.doesNotMatch(r.reply,/casamento|🎶|já tem som/)
+  const next=await answerTo(r.reply,'não',r.profile)
+  assert.equal(next.profile.infraestrutura,r.profile.infraestrutura)
+  assert.doesNotMatch(next.reply,/empresa|pessoa física/)
+})
+test('pergunta dupla é esclarecida uma vez, e respostas a uma pergunta simples têm sentido único',async t=>{
+  mock(t,{som:'ambiguo',dados:{...blank,infraestrutura:'não'}})
+  const ambiguous=await answerTo(oldSound,'não')
+  assert.equal(ambiguous.profile.infraestrutura,'')
+  assert.equal(ambiguous.reply,'A Apito deve levar o equipamento de som?')
+  for(const text of ['não','nao precisa','não quero']) {
+    const r=await answerTo(questions.infraestrutura,text)
+    assert.equal(r.profile.infraestrutura,'Sem sonorização da Apito')
+    assert.equal(r.profile.pendente,'canal')
+  }
+  assert.equal((await answerTo(ambiguous.reply,'sim')).profile.infraestrutura,'Cotar sonorização da Apito')
+  assert.equal((await answerTo(questions.infraestrutura,'não tem som')).profile.infraestrutura,'')
+  assert.match((await answerTo(questions.infraestrutura,'o salão já tem som')).profile.infraestrutura,/local/)
+})
+test('um detalhe em aberto não prende o cliente nem permite entregar ficha incompleta',async t=>{
+  mock(t)
+  const a=await answerTo(questions.infraestrutura,'vou conferir com o hotel')
+  const b=await answerTo(a.reply,'ainda não sei',a.profile)
+  assert.notEqual(a.reply,b.reply)
+  assert.deepEqual(b.profile.adiados,['infraestrutura'])
+  const c=await answerTo(b.reply,'sim',b.profile)
+  const d=await answerTo(c.reply,'sim',c.profile)
+  assert.equal(d.profile.canal,'WhatsApp')
+  assert.equal(d.profile.empresa,'')
+  assert.equal(d.handoff,false)
+  assert.equal(d.profile.aguardandoConfirmacao,false)
+  assert.doesNotMatch(d.reply,/Ana Rosa/)
+})
+test('corrigir som fora de ordem requer evidência e não apaga os demais dados',async t=>{
+  mock(t,{som:'local',dados:{...blank,infraestrutura:'o hotel fornece as caixas'}})
+  const p={...wedding,infraestrutura:'Cotar sonorização da Apito'}
+  const r=await answerTo(questions.empresa,'Mudança no som, o hotel fornece as caixas',p)
+  assert.match(r.profile.infraestrutura,/local/)
+  assert.equal(r.profile.cidade,p.cidade)
+  const fake=await answerTo(questions.empresa,'Me explica o som',p)
+  assert.equal(fake.profile.infraestrutura,p.infraestrutura)
+})
+test('preserva o e-mail de resposta no CRM sem reenviá-lo ao modelo',async t=>{
+  const api=mock(t)
+  const p={...full,canal:''}
+  const a=await answerTo(questions.canal,'não',p)
+  const b=await answerTo(a.reply,'cliente@teste.example',a.profile)
+  assert.equal(b.profile.canal,'cliente@teste.example')
+  const c=await answerTo(b.reply,'Tenho mais um detalhe',b.profile)
+  assert.equal(c.profile.canal,b.profile.canal)
+  for(const call of api.mock.calls) assert.doesNotMatch(call.arguments[1].body,/cliente@teste/)
+})
+test('não reproduz emojis, não repete o briefing e não aceita sem convite entregue',async t=>{
+  mock(t,{intencao:'duvida',resposta:'🎶 Cada participante toca um instrumento. 🙌🏽',resumo:'🎵 Música 🎼'})
+  const r=await ask({messages:['Como funciona a dinâmica?']})
+  assert.equal(r.reply,'Cada participante toca um instrumento.')
+  assert.equal(r.summary,'Música')
+  assert.equal((await ask({messages:['Sim'],profile:{...full,aguardandoConfirmacao:true}})).handoff,false)
+})
+
+test('apresenta opções, adapta à empresa e reconhece a escolha por posição',async t=>{
+  const api=mock(t,{intencao:'saudacao'})
+  const a=await ask({messages:['E aí']})
+  assert.match(a.reply,/bateria.*palestras.*samba.*interessa/)
+  assert.doesNotMatch(a.reply,/como posso|deseja/i)
+  api.mock.restore()
+  const bMock=mock(t,{dados:{...blank,evento:'evento para minha empresa'}})
+  const b=await answerTo(a.reply,'Quero evento para minha empresa',a.profile)
+  assert.match(b.reply,/integrar o time/)
+  bMock.mock.restore()
+  mock(t)
+  const c=await answerTo(segments(b.reply).at(-1),'a segunda',b.profile)
+  assert.equal(c.profile.servico,'Palestra de liderança')
+  assert.match(c.reply,/Anselmo.*cidade/)
+})
+test('apresenta atrações para casamento e respeita o serviço já escolhido',async t=>{
+  mock(t,{dados:{...blank,evento:'casamento'}})
+  const a=await ask({messages:['Quero uma atração para casamento']})
+  assert.match(a.reply,/roda de samba.*DJ/)
+  const b=await answerTo(a.reply,'a primeira',a.profile)
+  assert.equal(b.profile.servico,'Roda de samba')
+  assert.doesNotMatch(b.reply,/DJ/)
+})
+
+test('carinha na abertura, sem repetir no turno seguinte',async t=>{
+  mock(t,{intencao:'saudacao'})
+  const a=await ask({messages:['Olá'],profile:{nome:'Kauann'}})
+  assert.match(a.reply,/Oi, Kauann! 😊/)
+  assert.equal((a.reply.match(/\p{Extended_Pictographic}/gu)||[]).length,1)
+  assert.doesNotMatch(a.summary,/😊/)
+})
+test('tambor na atividade, sem enfeitar reclamações ou respostas consecutivas',async t=>{
+  mock(t,{intencao:'duvida',resposta:'O grupo forma uma bateria de escola de samba.'})
+  const a=await ask({messages:['Como funciona a dinâmica?']})
+  assert.match(a.reply,/🥁 O grupo/)
+  for(const msg of [{messages:['Não gostei da bateria']},{messages:['Como funciona?'],history:[{role:'assistant',text:a.reply}]}]){
+    assert.doesNotMatch((await ask(msg)).reply,/🥁|😊/)
+  }
 })

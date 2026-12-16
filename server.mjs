@@ -25,6 +25,7 @@ import {handleOperations} from './operations.mjs';
 import {handleCommercialWorkspace, opportunityLinkRequired} from './commercial-workspace.mjs';
 import {handleRecordActivity, normalizeLeadOriginOverride} from './record-activity.mjs';
 import {handleDashboard} from './intelligent-dashboard.mjs';
+import {handleTraffic} from './paid-traffic.mjs';
 import {dealCardsSql,dealCard} from './lead-cards.mjs';
 import {leadOrigins} from './lead-origins.mjs';
 import {handleWebsiteLeads} from './website-leads.mjs';
@@ -59,6 +60,9 @@ const assets = {
   '/dashboard.css': ['dashboard.css', 'text/css'],
   '/intelligent-dashboard.js': ['intelligent-dashboard.js', 'text/javascript'],
   '/intelligent-dashboard.css': ['intelligent-dashboard.css', 'text/css'],
+  '/paid-dashboard.css': ['paid-dashboard.css', 'text/css'],
+  '/paid-dashboard.js': ['paid-dashboard.js', 'text/javascript'],
+  '/paid-metrics.js': ['paid-metrics.js', 'text/javascript'],
   '/lead-origins.js': ['lead-origins.js', 'text/javascript'],
   '/finance-dashboard.js': ['finance-dashboard.js', 'text/javascript'],
   '/finance-dashboard.css': ['finance-dashboard.css', 'text/css'],
@@ -222,6 +226,7 @@ export async function handler(req, res) {
       return await financeDashboard(req, res, new URLSearchParams(search).get('month'));
     }
     if (path === '/api/finance-dashboard/balance') return await recordFinanceBalance(req, res);
+    if (path.startsWith('/api/paid-traffic') && await handleTraffic(req,res,{query,json})) return;
     if (await handleDashboard(req, res, {query, readKommoChanges, commercial: dashboardCommercial, marketing: dashboardMarketing})) return;
     if (req.method === 'GET' && req.url === '/api/data-source') {
       const {rows: [source]} = await query("SELECT current_database() AS database, current_user AS application_role, current_setting('search_path') AS namespaces");

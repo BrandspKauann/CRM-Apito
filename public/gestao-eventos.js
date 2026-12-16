@@ -117,9 +117,10 @@ window.ApitoGestaoEventos = (() => {
     }
     function contract(e){
       const rows=(e.items||[]).map(i=>'<tr><td>'+esc(i.name)+'</td><td>'+esc(i.quantity)+'</td><td>'+brl(i.unit_price)+'</td></tr>').join('');
-      return section('Proposta aceita',facts([['Proposta',e.proposal_code],['Aceite',date(e.accepted_at)+' · '+time(e.accepted_at)],['Cliente',client(e)],['Local',selectedVenue(e)]])+
+      const accepted=Boolean(e.won_deal_id),stamp=accepted?e.accepted_at:e.proposal_sent_at;
+      return section(accepted?'Proposta aceita':'Proposta enviada · Em negociação',facts([['Proposta',e.proposal_code],[accepted?'Aceite':'Envio',date(stamp)+' · '+time(stamp)],['Cliente',client(e)],['Local',selectedVenue(e)]])+
         '<div class="ge-table-wrap"><table class="ge-table"><thead><tr><th>Item</th><th>Qtd.</th><th>Preço unit.</th></tr></thead><tbody>'+rows+
-        '</tbody></table></div><div class="ge-total"><span>Valor contratado</span><strong>'+brl(price(e))+'</strong></div>',
+        '</tbody></table></div><div class="ge-total"><span>'+(accepted?'Valor contratado':'Valor proposto')+'</span><strong>'+brl(price(e))+'</strong></div>',
         button('contract','Ver proposta','file'));
     }
     function costs(e){
@@ -244,10 +245,10 @@ window.ApitoGestaoEventos = (() => {
           selected=val.id;phase='budget';return e.id?'Evento atualizado.':'Evento criado.';
         });
       registerSearch(form,'contact_id',contacts);registerSearch(form,'deal_id',deals);
-      if(e.won_deal_id)form.elements.deal_id.readOnly=true;
+      if(e.won_deal_id||e.proposal_id)form.elements.deal_id.readOnly=true;
       if(e.proposal_id){
         for(const name of ['proposal_price','tax_percent','commission_percent','target_margin'])form.elements[name].readOnly=true;
-        form.querySelector('.ge-form').insertAdjacentHTML('beforeend','<p class="ge-wide ge-footnote">O valor contratado fica vinculado à proposta aceita. Ajuste taxas e custos em Custos e ordem de serviço.</p>');
+        form.querySelector('.ge-form').insertAdjacentHTML('beforeend','<p class="ge-wide ge-footnote">O valor está vinculado à proposta. Ajuste taxas e custos em Custos e ordem de serviço.</p>');
       }
     }
     function editItem(e,id) {

@@ -9,3 +9,7 @@ node_modules/
 work/
 
 .vercel
+deploy/apitinho/prices.json
+deploy/apitinho/references.json
+deploy/apitinho/shared/
+__pycache__/

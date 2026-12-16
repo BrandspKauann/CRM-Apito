@@ -78,7 +78,9 @@ const channelSql=`SELECT EXISTS(SELECT FROM crm.automation_smtp_settings WHERE i
   AND NOT EXISTS(SELECT FROM pg_trigger WHERE tgrelid='crm.whatsapp_outbox'::regclass
       AND tgname IN ('hold_commercial_enqueue','hold_commercial_dispatch') AND tgenabled<>'D') AS whatsapp`;
 const historySql=`SELECT p.id,p.version,p.code,p.snapshot,p.created_at AS "createdAt",p.sent_at AS "sentAt",
-  p.valid_until::text AS "validUntil",p.decision,p.decided_at AS "decidedAt",l.event_id AS "eventId",
+  p.valid_until::text AS "validUntil",p.decision,p.decided_at AS "decidedAt",
+  coalesce(l.event_id,(SELECT e.id FROM crm.operation_events e WHERE e.deal_id=p.deal_id
+    AND e.status='quoted' AND p.snapshot->>'source'='apitinho' AND p.sent_at IS NOT NULL)) AS "eventId",
   coalesce((SELECT jsonb_agg(jsonb_build_object('channel',d.channel,'destination',d.destination,
     'status',CASE WHEN d.status='processing' AND d.created_at<now()-interval '5 minutes' THEN 'unknown' ELSE d.status END)
     ORDER BY d.created_at DESC) FROM crm.deal_proposal_deliveries d WHERE d.proposal_id=p.id),'[]') AS deliveries
