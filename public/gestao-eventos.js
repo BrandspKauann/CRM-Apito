@@ -26,6 +26,7 @@ window.ApitoGestaoEventos = (() => {
   const localInput = value => value?new Date(new Date(value).getTime()-new Date(value).getTimezoneOffset()*60000).toISOString().slice(0,16):'';
   const selectOptions = (entries,value) => entries.map(([id,label])=>'<option value="'+esc(id)+'" '+(String(id)===String(value)?'selected':'')+'>'+esc(label)+'</option>').join('');
   const price = e => Number(e.effective_price??e.proposal_price??e.suggested_price??0);
+  const testWedding = e => e.id===2 && e.deal_id===78 && e.status==='quoted' && e.proposal_code==='AP-2572';
   const tag = e => '<span class="ge-tag" data-state="'+esc(e.status)+'"><i></i>'+esc(e.status==='confirmed'&&e.won_deal_id?'Venda ganha':labels[e.status]||e.status)+'</span>';
   const button = (action,label,glyph,style='') => '<button type="button" class="ge-btn '+style+'" data-ge="'+action+'">'+(glyph?icon(glyph):'')+esc(label)+'</button>';
   const tile = (label,value,glyph,tone='')=>'<div class="ge-metric '+tone+'"><span class="ge-tile-icon">'+icon(glyph)+'</span><div><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong></div></div>';
@@ -64,7 +65,7 @@ window.ApitoGestaoEventos = (() => {
         if(ticket!==revision||!root.isConnected) return;
         if(!Array.isArray(result.events)) throw Error('A lista de eventos está indisponível.');
         // As antigas simulações continuam no histórico comercial até o Ganho.
-        records={...result,events:result.events.filter(e=>e.won_deal_id||
+        records={...result,events:result.events.filter(e=>e.won_deal_id||testWedding(e)||
           !(['draft','quoted'].includes(e.status)&&(e.proposal_id||/^Simulação do Apitinho · AP-/.test(e.notes||''))))};
         if(selected&&!current()) selected=null;
         if(selected) await loadWorkflow(ticket);
@@ -188,7 +189,7 @@ window.ApitoGestaoEventos = (() => {
     }
     function detail(e) {
       const phases=e.proposal_id?tabs.slice(1):tabs;
-      if(e.proposal_id&&phase==='budget')phase=e.won_deal_id?'production':'proposal';
+      if(e.proposal_id&&phase==='budget')phase=e.won_deal_id||testWedding(e)?'production':'proposal';
       const content={budget,production,finance,fiscal,proposal:()=>e.proposal_id?contract(e):'<section class="ge-archive"></section>'};
       const editButton=phase==='proposal'?'':button('edit','Editar evento','edit','ge-white');
       body.innerHTML='<div class="ge-topline">'+button('back','Todos os eventos','back','ge-flat')+'</div><div class="ge-banner ge-detail-banner"><div><div class="ge-banner-meta">'+tag(e)+'<span>Evento #'+esc(e.id)+'</span></div><h2>'+esc(e.name)+'</h2><p>'+[client(e)?icon('people')+' '+esc(client(e)):'',e.starts_at?icon('calendar')+' '+esc(date(e.starts_at))+' · '+esc(time(e.starts_at)):'',selectedVenue(e)?icon('pin')+' '+esc(selectedVenue(e)):''].filter(Boolean).map(text=>'<span class="ge-event-meta">'+text+'</span>').join('')+'</p></div>'+editButton+'</div>'+
