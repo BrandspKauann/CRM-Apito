@@ -47,6 +47,11 @@ const fields = {
   deals: ['name', 'contact', 'company', 'amount', 'stage', 'notes', 'next_action', 'follow_up_on'],
 };
 const assets = {
+  '/manual-apito/05-Financeiro.png': ['manual-apito/05-Financeiro.png','image/png'],
+  '/manual-apito/04-Convite.png': ['manual-apito/04-Convite.png','image/png'],
+  '/manual-apito/03-Producao.png': ['manual-apito/03-Producao.png','image/png'],
+  '/manual-apito/02-Proposta.png': ['manual-apito/02-Proposta.png','image/png'],
+  '/manual-apito/01-Eventos.png': ['manual-apito/01-Eventos.png','image/png'],
   '/': ['index.html', 'text/html'],
   '/documentacao-api': ['documentacao-api.html','text/html'],
   '/documentacao-api.html': ['documentacao-api.html','text/html'],

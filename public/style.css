@@ -71,3 +71,21 @@ dialog form { padding: 24px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: 0s !important; }
 }
+
+.ma-guide{max-width:1050px;margin:auto;line-height:1.55}
+.ma-guide header,.ma-guide section{padding:clamp(16px,3vw,34px);border-radius:16px;background:white;border:1px solid #e6dddd;margin:16px 0;scroll-margin-top:76px}
+.ma-guide header{background:linear-gradient(110deg,#241b20,#741c3a);color:white}
+.ma-guide small{font-size:12px;font-weight:700;letter-spacing:.09em;color:#902146}
+.ma-guide header small{color:#ffceda}
+.ma-guide h2,.ma-guide h3{font-size:clamp(21px,3vw,30px);margin:8px 0;letter-spacing:-.03em;color:inherit}
+.ma-guide p{font-size:16px;max-width:780px;margin:8px 0 20px;color:inherit}
+.ma-guide nav{display:flex;flex-wrap:wrap;gap:8px}
+.ma-guide button{cursor:pointer;background:white;color:#821e40;font-weight:650;border:1px solid #e8dbe0;border-radius:9px;padding:10px 14px}
+.ma-guide button:hover{background:#fff1f5}
+.ma-guide .ma-shot{width:100%;display:block;padding:0;overflow:hidden}
+.ma-guide .ma-shot img{width:100%;display:block}
+.ma-guide .ma-shot span{display:block;padding:10px;text-align:right}
+.ma-guide dialog{max-width:96vw;max-height:94vh;border:0;border-radius:12px;padding:10px;margin:auto;overflow:auto}
+.ma-guide dialog::backdrop{background:#171118cc}
+.ma-guide dialog button{position:sticky;top:0;left:0}
+.ma-guide dialog img{display:block;max-width:none}

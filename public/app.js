@@ -21,13 +21,14 @@ const pages = {
   partnerList: 'Parceiros e fornecedores',
   casting: 'Casting / equipe',
   automations: 'Automações',
+  manualApito: 'MANUAL APITO',
   integrations: 'Integrações'
 };
 const navigationGroups = [
   {title: 'CRM', pages: ['dashboard']},
   {title: 'Comercial', pages: ['commercialInbox', 'leadOrigins', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'whatsapp', 'contacts', 'companies', 'segments']},
   {title: 'Operação', pages: ['eventManagement', 'serviceOrders', 'operations', 'venueList', 'inventoryList', 'partnerList', 'casting']},
-  {title: 'Gestão', pages: ['finance', 'nfse', 'integrations', 'automations']}
+  {title: 'Gestão', pages: ['finance', 'nfse', 'integrations', 'automations', 'manualApito']}
 ];
 const commercialPages = ['commercialPipelines', 'commercialTasks', 'commercialInbox', 'commercialConversations'];
 const operationViews = {
@@ -35,7 +36,7 @@ const operationViews = {
   inventoryList: 'operations:inventory', partnerList: 'operations:partners'
 };
 const pageAnchors = {
-  eventManagement: '#gestao-de-eventos', dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
+  manualApito: '#manual-apito/pos-venda', eventManagement: '#gestao-de-eventos', dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
   serviceOrders: '#ordens-de-servico',
   partnerList: '#parceiros', casting: '#casting', whatsapp: '#whatsapp', automations: '#automacoes',
   segments: '#segmentacao-de-contatos', nfse: '#notas-fiscais', deals: '#negocios', commercialTasks: '#tarefas'
@@ -83,6 +84,7 @@ const iconPaths = {
 };
 // Solid silhouettes and a second ink for the navigation emblems.
 const navEmblems = {
+  manualApito: '<path d="M2 4q5-1 9 2v15q-4-3-9-2zm20 0q-5-1-9 2v15q4-3 9-2z"/>',
 
   automations: '<path d="M14 1 3 14h8l-1 9L22 9h-9z"/>',
   dashboard: '<path d="M2 3h2v17h18v2H2zM7 13h3v5H7zm5-4h3v9h-3z"/><path class="ink-accent" d="M17 5h4v13h-4z"/>',
@@ -611,7 +613,7 @@ async function enterCrm(username, name) {
   setAccountDisplay(username, name);
   $('#login-screen').hidden = true;
   $('.frame').hidden = false;
-  if (page === 'segments') { draw(); KommoImport.resume(); }
+  if (page === 'segments' || page === 'manualApito') { draw(); KommoImport.resume(); }
   else await refresh();
   if (session !== crmSession) return;
   TaskReminders.start({username, apiFetch,
@@ -1255,6 +1257,23 @@ function draw() {
   const opportunities = page === 'deals' && boardView === 'deals';
   $('#content').classList.toggle('opportunity-view', opportunities);
   TaskReminders.setTitle(pages[page] + ' | CRM Apito de Mestre');
+  if (page === 'manualApito') {
+    const host=$('#content');
+    host.className='manual-view';
+    host.replaceChildren($('#apito-guide').content.cloneNode(true));
+    const guide=host.firstElementChild;
+    const dialog=guide.querySelector('dialog');
+    guide.querySelector('.ma-open').onclick=()=>changePage('eventManagement');
+    for(const btn of guide.querySelectorAll('[data-step]'))btn.onclick=()=>guide.querySelector('#passo-'+btn.dataset.step).scrollIntoView();
+    for(const btn of guide.querySelectorAll('.ma-shot'))btn.onclick=()=>{
+      const img=btn.querySelector('img');
+      Object.assign(dialog.querySelector('img'),{src:img.src,alt:img.alt});
+      dialog.showModal();
+      dialog.scrollTop=0;
+    };
+    dialog.querySelector('button').onclick=()=>dialog.close();
+    return;
+  }
   if (page === 'segments') {
     ContactSegments.mount($('#content'), segmentContext, apiFetch, openSegmentContact, changePage);
     return;
@@ -2488,6 +2507,7 @@ $('#record-editor').onsubmit = async event => {
   }
 };
 window.addEventListener('hashchange', () => {
+  if(location.hash===pageAnchors.manualApito && data)return changePage('manualApito');
   if (location.hash === '#escalas' && data) return changePage('eventManagement');
   const taskId = taskFromHash();
   if (taskId && data) changePage('commercialTasks', taskId);
