@@ -2,7 +2,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {leadPresentation} from '../lead-presentation.mjs';
-import {dealCard,inboxCards} from '../lead-cards.mjs';
+import {archiveDealSql,dealCardsSql,dealCard,inboxCards} from '../lead-cards.mjs';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 
@@ -52,6 +52,43 @@ test('a revisão exibe cadastros que compartilham o mesmo método, agrupados, in
 });
 
 const modulePath=process.env.CRM_TEST_PGLITE_MODULE;
+test('excluir no Kanban preserva vínculos e registra uma única remoção por oportunidade em qualquer etapa', {skip:!modulePath}, async t=>{
+  const {PGlite}=await import(pathToFileURL(modulePath));
+  const db=await PGlite.create();
+  t.after(()=>db.close());
+  await db.exec(`
+    CREATE SCHEMA crm;
+    CREATE SCHEMA brain;
+    CREATE ROLE brain_crm;
+    CREATE TABLE brain.contacts(id int PRIMARY KEY,phone text,email text);
+    CREATE TABLE brain.companies(id int PRIMARY KEY);
+    CREATE TABLE crm.deals(id int PRIMARY KEY,stage text,contact int REFERENCES brain.contacts,company int REFERENCES brain.companies);
+    CREATE TABLE crm.deal_proposals(deal_id int REFERENCES crm.deals);
+    CREATE TABLE crm.deal_event_links(deal_id int REFERENCES crm.deals);
+    CREATE TABLE crm.commercial_inbox(id int,source text,source_ref text,attribution jsonb,email text,phone text,created_at timestamptz,converted_deal_id int);
+    CREATE TABLE crm.whatsapp_conversations(id int,chat_id text,contact_id int);
+    INSERT INTO brain.contacts(id) VALUES (1);
+    INSERT INTO brain.companies VALUES (1);
+    INSERT INTO crm.deals SELECT i,s,1,1 FROM unnest(ARRAY['Prospecção','Em contato','Proposta','Perdido','Ganho','Clientes','Finalizado sem desfecho','Orçamento aprovado','Proposta']) WITH ORDINALITY AS a(s,i);
+    INSERT INTO crm.deal_proposals VALUES (5);
+    INSERT INTO crm.deal_event_links VALUES (5);
+    GRANT USAGE ON SCHEMA brain,crm TO brain_crm;
+    GRANT SELECT ON ALL TABLES IN SCHEMA brain,crm TO brain_crm;
+    GRANT UPDATE ON crm.deals TO brain_crm;
+  `);
+  await db.exec(await readFile(new URL('../migrations/058_deal_archives.sql',import.meta.url),'utf8'));
+  await db.exec('SET ROLE brain_crm');
+  for(let id=1;id<=8;id++) assert.equal((await db.query(archiveDealSql,[id,'operador'])).rows[0].id,id);
+  await db.query(archiveDealSql,[5,'outro']);
+  assert.deepEqual((await db.query(dealCardsSql)).rows.map(d=>d.id),[9]);
+  assert.equal((await db.query(archiveDealSql,[404,'operador'])).rows.length,0);
+  assert.deepEqual((await db.query(`SELECT a.stage,a.archived_by FROM crm.deal_archives a JOIN crm.deals d ON d.id=a.deal_id
+    JOIN brain.contacts p ON p.id=d.contact JOIN brain.companies c ON c.id=d.company
+    JOIN crm.deal_proposals pr ON pr.deal_id=d.id JOIN crm.deal_event_links e ON e.deal_id=d.id`)).rows,
+    [{stage:'Ganho',archived_by:'operador'}]);
+  await assert.rejects(db.exec('DELETE FROM crm.deal_archives'),{code:'42501'});
+});
+
 test('índice do Brain impede duplicações, protege métodos adicionais e não associa telefone compartilhado', {skip:!modulePath},async t=>{
   const {PGlite}=await import(pathToFileURL(modulePath));
   const db=await PGlite.create();

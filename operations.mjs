@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {calculateProduction} from './public/production-pricing.js';
+import {confirmedFees,withEventCosts} from './event-costs.mjs';
 
 // Vincule o orçamento provisório sem criar o registro de venda ganha.
 export const quotedProposalSql = `(SELECT q.id FROM crm.deal_proposals q
@@ -225,6 +226,7 @@ async function overview(query) {
       LEFT JOIN LATERAL (SELECT production FROM crm.event_production WHERE event_id=e.id ORDER BY version DESC LIMIT 1) saved ON true
       WHERE l.event_id IS NOT NULL OR saved.production IS NOT NULL OR p.id IS NOT NULL`);
     const byId=new Map(data.events.map(e=>[e.id,e]));
+    const fees=await confirmedFees(query,data.events.map(e=>e.staffing_event_id).filter(Boolean));
     for(const {id,model,...info} of links){
       const event=byId.get(id);
       if(!event)continue;
@@ -232,7 +234,8 @@ async function overview(query) {
       if(!model)continue;
       // A composição da produção usa as bases em cascata da planilha.
       // Evite exibir a margem simplificada ou presumir custo zero.
-      const {planned,actual}=calculateProduction({...model,contractedPrice:Number(event.effective_price)});
+      const {planned,actual}=calculateProduction(withEventCosts({...model,contractedPrice:Number(event.effective_price)},
+        fees.get(event.staffing_event_id),event.expenses));
       Object.assign(event,{has_production:true,estimated_cost:planned.complete?planned.totalCost:null,
         net_margin:planned.margin,suggested_price:planned.suggestedPrice,production_profit:planned.profit,
         actual_production_cost:actual.complete?actual.totalCost:null,actual_production_profit:actual.profit});

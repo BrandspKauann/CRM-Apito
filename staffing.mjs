@@ -13,6 +13,7 @@ const listSql = `
          a.id AS assignment_id, a.contact_id, c.name AS contact_name,
          c.phone AS contact_phone, c.email AS contact_email, a.status,
          a.link_prepared_at, a.shared_at, a.responded_at,
+         EXISTS(SELECT FROM crm.event_invitations i WHERE i.assignment_id=a.id) AS direct_invite,
          a.invite_hash IS NOT NULL AS has_link,
          a.invite_hash IS NOT NULL AND e.starts_at<=statement_timestamp() AS link_expired,
          EXISTS (SELECT 1 ${confirmedAssignmentsSql}
@@ -27,6 +28,7 @@ const listSql = `
 
 function inviteState(row) {
   if (row.status!=='invited') return row.status;
+  if (row.direct_invite) return 'pending';
   if (!row.has_link) return 'not_prepared';
   if (row.shared_at || !row.link_prepared_at) return 'pending';
   return 'prepared';
@@ -50,6 +52,7 @@ function groupRows(rows) {
       roles.get(role_id).assignments.push({
         id:assignment_id,contact_id,contact_name,contact_phone,contact_email,status,
         link_prepared_at,shared_at,responded_at,has_link,link_expired,conflict,invite_state:inviteState(row),
+        ...(row.direct_invite?{direct_invite:true}:{}),
       });
     }
   }
@@ -146,6 +149,7 @@ async function lockAssignment(client,id) {
   await client.query('SELECT pg_advisory_xact_lock(1735611759,$1::integer)',[keys.role_id]);
   await client.query('SELECT pg_advisory_xact_lock(1735611760,$1::integer)',[keys.contact_id]);
   const {rows:[slot]}=await client.query(`SELECT a.id,a.role_id,a.contact_id,a.status,a.invite_hash,a.link_prepared_at,
+    EXISTS(SELECT FROM crm.event_invitations i WHERE i.assignment_id=a.id) AS direct_invite,
     r.name AS role_name,r.capacity,e.name AS event_name,e.starts_at,e.ends_at,e.location,e.group_url,
     e.starts_at>clock_timestamp() AS upcoming
     FROM crm.staffing_assignments a JOIN crm.staffing_roles r ON r.id=a.role_id
@@ -164,6 +168,7 @@ async function checkAvailability(client,slot) {
 }
 function expired() { return new StaffingError(410,'Este convite expirou.'); }
 async function updateStatus(client,slot,status,viaLink) {
+  if(slot.direct_invite) throw new StaffingError(409,'A resposta deste convite é registrada por WhatsApp ou e-mail.');
   if (slot.status===status) return {id:slot.id,status};
   if (viaLink && slot.status!=='invited') throw new StaffingError(409,'A resposta deste convite já foi registrada.');
   if (status==='confirmed') await checkAvailability(client,slot);
@@ -185,6 +190,7 @@ function digest(token) { return createHash('sha256').update(token,'ascii').diges
 async function issueLink(transaction,id) {
   return transaction(async client => {
     const slot=await lockAssignment(client,id);
+    if(slot.direct_invite) throw new StaffingError(409,'Este convite já foi preparado em Produção e dispensa link.');
     if (!slot.upcoming) throw expired();
     if (slot.status!=='invited') throw new StaffingError(409,'Só é possível gerar um link para um convite pendente.');
     const token=randomBytes(32).toString('hex');

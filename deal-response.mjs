@@ -62,7 +62,8 @@ export async function handlePublicDealProposal(req,res,{transaction,sameOrigin})
       const q=client.query.bind(client);
       // A ordem de bloqueio é sempre negócio, depois proposta.
       const deal=await find(q,`SELECT id,stage FROM crm.deals WHERE id=(SELECT deal_id FROM crm.deal_proposals
-        WHERE token_hash=$1 AND sent_at IS NOT NULL)`+(decision?' FOR UPDATE':''),[digest]);
+        WHERE token_hash=$1 AND sent_at IS NOT NULL)
+        AND NOT EXISTS(SELECT FROM crm.deal_archives ar WHERE ar.deal_id=crm.deals.id)`+(decision?' FOR UPDATE':''),[digest]);
       if(!deal)fail(404,'Link indisponível. Consulte a equipe da Apito de Mestre.');
       const proposal=await find(q,`SELECT id,code,snapshot,decision,token_hash,valid_until<(now() AT TIME ZONE 'America/Sao_Paulo')::date AS expired
         FROM crm.deal_proposals WHERE deal_id=$1 AND sent_at IS NOT NULL ORDER BY version DESC LIMIT 1`+(decision?' FOR UPDATE':''),[deal.id]);

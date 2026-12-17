@@ -1,0 +1,11 @@
+*
+!deploy
+deploy/*
+!deploy/event-communications
+deploy/event-communications/*
+!deploy/event-communications/package.json
+!deploy/event-communications/core.mjs
+!deploy/event-communications/worker.mjs
+!deploy/evolution-commercial
+deploy/evolution-commercial/*
+!deploy/evolution-commercial/client.mjs

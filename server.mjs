@@ -21,13 +21,14 @@ import {handleEventProposals, handlePublicEventProposal} from './event-proposals
 import {handleDealProposals} from './deal-proposals.mjs';
 import {handlePublicDealProposal} from './deal-response.mjs';
 import {handleServiceOrders} from './service-orders.mjs';
+import {handleEventTeam} from './event-team.mjs';
 import {handleOperations} from './operations.mjs';
 import {handleCommercialWorkspace, opportunityLinkRequired} from './commercial-workspace.mjs';
 import {handleRecordActivity, normalizeLeadOriginOverride} from './record-activity.mjs';
 import {handleDashboard} from './intelligent-dashboard.mjs';
 import {handleTraffic} from './paid-traffic.mjs';
-import {dealCardsSql,dealCard} from './lead-cards.mjs';
-import {leadOrigins} from './lead-origins.mjs';
+import {dealCardsSql,dealCard,archiveDealSql} from './lead-cards.mjs';
+import {leadOrigins, leadOriginPeriods} from './lead-origins.mjs';
 import {handleWebsiteLeads} from './website-leads.mjs';
 import {financeDashboardMonth, financeDashboardSql, buildFinanceDashboard} from './finance-dashboard.mjs';
 import {FinanceBalanceError, readFinanceBalance, saveFinanceBalance} from './finance-balance.mjs';
@@ -86,6 +87,7 @@ const assets = {
   '/staffing-cast.js': ['staffing-cast.js','text/javascript'],
   '/staffing-cast.css': ['staffing-cast.css','text/css'],
   '/gestao-eventos.js': ['gestao-eventos.js','text/javascript'],
+  '/event-team.js': ['event-team.js','text/javascript'],
   '/deal-proposals.js': ['deal-proposals.js','text/javascript'],
   '/deal-proposals.css': ['deal-proposals.css','text/css'],
   '/service-orders.js': ['service-orders.js','text/javascript'],
@@ -199,6 +201,7 @@ export async function handler(req, res) {
     if (await handlePublicEventProposal(req, res, eventDeps)) return;
     if (await handlePublicDealProposal(req,res,eventDeps)) return;
     if (!await requireAuth(req, res)) return;
+    if (await handleEventTeam(req,res,eventDeps)) return;
     if (await handleDealProposals(req,res,eventDeps)) return;
     if (await handleServiceOrders(req,res,eventDeps)) return;
     if (await handleKommoSyncHealth(req,res,query)) return;
@@ -218,7 +221,13 @@ export async function handler(req, res) {
     const [path, search] = req.url.split('?', 2);
     if (path === '/api/lead-origins') {
       if (req.method !== 'GET') return json(res, 405, {error:'Método inválido.'});
-      const days = new URLSearchParams(search).get('days') ?? '30';
+      const params = new URLSearchParams(search);
+      const period = params.get('period');
+      if (period !== null) {
+        if (!leadOriginPeriods.includes(period)) return json(res, 400, {error:'Período inválido.'});
+        return json(res, 200, await leadOrigins(query, period));
+      }
+      const days = params.get('days') ?? '30';
       if (!['7','30','90'].includes(days)) return json(res, 400, {error:'Escolha 7, 30 ou 90 dias.'});
       return json(res, 200, await leadOrigins(query, Number(days)));
     }
@@ -313,11 +322,7 @@ export async function handler(req, res) {
       json(res, 403, {error:'Origem ou formato inválido'}); return;
     }
     if (deleteDeal) {
-      const result = await query('DELETE FROM deals WHERE id = $1 RETURNING id', [id]).catch(error=>{
-        if(error.code==='23503'&&/^deal_(proposals|event_links)_/.test(error.constraint))return null;
-        throw error;
-      });
-      if(!result)return json(res,409,{error:'Esta oportunidade possui propostas ou um evento vinculado. O histórico foi preservado.'});
+      const result = await query(archiveDealSql, [id,authenticatedUsername(req)]);
       return json(res, result.rowCount ? 200 : 404, result.rows[0] || {error:'Oportunidade não encontrada.'});
     }
     const body = await readJson(req, res);
@@ -337,7 +342,7 @@ export async function handler(req, res) {
         UPDATE deals SET stage=$1 WHERE id=$2 AND (contact IS NOT NULL OR company IS NOT NULL) RETURNING id,stage
       `,[body.stage,id],id);
       if (!result.rowCount) {
-        const exists = await query('SELECT id FROM deals WHERE id=$1',[id]);
+        const exists = await query('SELECT id FROM deals WHERE id=$1 AND NOT EXISTS (SELECT FROM crm.deal_archives WHERE deal_id=$1)',[id]);
         return exists.rowCount ? json(res,409,{error:opportunityLinkRequired}) : json(res,404,{error:'Negócio não encontrado'});
       }
       json(res, 200, result.rows[0]); return;

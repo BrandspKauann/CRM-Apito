@@ -68,6 +68,7 @@ const iconPaths = {
   briefcase: '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M8 7V4h8v3M3 13h18"/>',
   history: '<path d="M3 12a9 9 0 1 1 3 6.7M3 5v7h7m2-5v5l3 2"/>',
   send: '<path d="m21 3-6.5 18-4-7.5L3 9.5 21 3Zm0 0-10.5 10.5"/>',
+  trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
   chevron: '<path d="m9 5 7 7-7 7"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -2026,15 +2027,14 @@ function form(table, id, trail = [], initial = {}) {
     plan.disabled = savedWithoutLink;
     if (savedWithoutLink) plan.title = 'Salve um vínculo para planejar o evento.';
     const remove = action(menuBody,'Excluir oportunidade',async () => {
-      if (recordEditorBusy() || !window.confirm('Excluir a oportunidade “' + row.name + '”? O contato e a empresa serão preservados.')) return;
+      if (recordEditorBusy() || !confirmArchiveDeal(row)) return;
       editor.dataset.saving = 'true';
       remove.disabled = true;
       updateRecordSave();
       menu.open = false;
       $('#error').textContent = '';
       try {
-        const response = await apiFetch('/api/deals/' + id, {method:'DELETE',headers:{'Content-Type':'application/json'}});
-        if (!response.ok && response.status !== 404) throw Error((await response.json()).error || 'Não foi possível excluir.');
+        await archiveDeal(row);
         dialog.close();
         await refresh();
       } catch (error) {
@@ -2123,6 +2123,19 @@ $('#main-nav').onclick = event => {
 };
 $('#create').onclick = () => { if (data) form(page === 'dashboard' ? 'deals' : page); };
 const movesInProgress = new Set();
+function confirmArchiveDeal(row) {
+  return !movesInProgress.has(row.id) && window.confirm('Excluir a oportunidade “' + row.name +
+    '” do funil?\n\nO contato, a empresa, as propostas e os eventos vinculados serão preservados.');
+}
+async function archiveDeal(row) {
+  movesInProgress.add(row.id);
+  try {
+    const response = await apiFetch('/api/deals/' + row.id, {method:'DELETE',headers:{'Content-Type':'application/json'}});
+    if (!response.ok && response.status !== 404) throw Error((await response.json()).error || 'Não foi possível excluir a oportunidade.');
+  } finally {
+    movesInProgress.delete(row.id);
+  }
+}
 const reduceDragMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const content = $('#content');
 let gesture = null;
@@ -2304,6 +2317,8 @@ content.addEventListener('pointerup', async event => {
   }
 });
 $('#content').addEventListener('click', async event => {
+  const dealCard = event.target.closest('.deal-card');
+  if (dealCard && movesInProgress.has(Number(dealCard.dataset.id))) return;
   const proposal = event.target.closest('[data-deal-offer]');
   if(proposal){ openDealProposal({dealId:Number(proposal.dataset.dealOffer)}); return; }
   const whatsapp = event.target.closest('[data-lead-phone]');
@@ -2363,25 +2378,47 @@ $('#content').addEventListener('click', async event => {
   const record = event.target.closest('[data-id][data-table]');
   if (record) form(record.dataset.table, Number(record.dataset.id));
 });
-// Portfolio cards keep their original record when a linked opportunity is created.
+// One contextual menu for every stage. The portfolio action only creates a linked opportunity.
 $('#content').addEventListener('contextmenu', event => {
-  const card = event.target.closest('.portfolio-card');
-  if (!card || !['contacts', 'companies'].includes(card.dataset.table)) return;
+  const card = event.target.closest('.portfolio-card, .deal-card[data-table="deals"]');
+  if (!card || !['contacts', 'companies', 'deals'].includes(card.dataset.table)) return;
   event.preventDefault();
   document.getElementById('portfolio-opportunity-menu')?.remove();
   const table = card.dataset.table;
-  const row = directory[table].get(Number(card.dataset.id));
+  const id = Number(card.dataset.id);
+  const isDeal = table === 'deals';
+  if (isDeal && (gesture || movesInProgress.has(id))) return;
+  const row = isDeal ? data.deals.find(deal => deal.id === id) : directory[table].get(id);
   if (!row) return;
   const menu = document.createElement('div');
   menu.id = 'portfolio-opportunity-menu';
   menu.popover = 'auto';
-  menu.style.cssText = 'position:fixed;inset:auto;margin:0;padding:4px;border:1px solid #ccc;border-radius:8px';
+  menu.setAttribute('role','menu');
+  menu.setAttribute('aria-label','Ações de ' + row.name);
   const action = document.createElement('button');
   action.type = 'button';
-  action.className = 'rel-action';
-  action.textContent = 'Enviar para oportunidades';
-  action.onclick = () => {
+  action.setAttribute('role','menuitem');
+  action.className = isDeal ? 'deal-remove' : 'rel-action';
+  action.innerHTML = isDeal ? icon('trash',17) + 'Excluir oportunidade' : 'Enviar para oportunidades';
+  action.onclick = async () => {
     menu.hidePopover();
+    if (!card.isConnected) return;
+    if (isDeal) {
+      if (!confirmArchiveDeal(row)) return;
+      const board = card.closest('.board');
+      const session = crmSession;
+      $('#alert').textContent = '';
+      try {
+        await archiveDeal(row);
+        if (session !== crmSession || !data) return;
+        data.deals = data.deals.filter(item => item.id !== id);
+        directory.portfolio = portfolioRanks(data);
+        renderDealBoard(board);
+      } catch (error) {
+        if (session === crmSession) $('#alert').textContent = error.message;
+      }
+      return;
+    }
     const links = table === 'contacts' ? {contact: row.id, company: row.company} : {company: row.id};
     form('deals', undefined, [], {name: row.name, stage: data.stages[0], ...links});
     $('#fields select[name="stage"]').focus();

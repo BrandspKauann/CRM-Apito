@@ -56,6 +56,7 @@ test('ciclo completo no Postgres isolado, incluindo decisão, ganho repetido, pr
     INSERT INTO crm.operation_catalog(name,price,cost,source_id) VALUES('Oficina Aurora',2000,0,'4');`);
   await migration('052_deal_proposals');
   await migration('053_service_orders');
+  await migration('058_deal_archives');
   for(const [i,model] of productionModels.entries())await pg.query('INSERT INTO crm.production_models VALUES($1,$2)',[i+1,model]);
   const query=async(sql,args=[])=>{
     const result=await pg.query(sql,args);

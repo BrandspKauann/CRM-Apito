@@ -9,7 +9,8 @@ const dealOverviewSql = `SELECT (
     SELECT coalesce(jsonb_object_agg(stage, quantity), '{}'::jsonb)
     FROM (
       SELECT stage, count(*)::int AS quantity
-      FROM crm.deals WHERE stage = ANY($1::text[]) GROUP BY stage
+      FROM crm.deals d WHERE stage = ANY($1::text[])
+        AND NOT EXISTS (SELECT FROM crm.deal_archives WHERE deal_id=d.id) GROUP BY stage
     ) AS stage_counts
   ) AS stage_counts, (
     SELECT coalesce(jsonb_agg(to_jsonb(recent) ORDER BY recent.id DESC), '[]'::jsonb)
@@ -19,6 +20,7 @@ const dealOverviewSql = `SELECT (
       FROM crm.deals d
       LEFT JOIN brain.contacts p ON p.id = d.contact
       LEFT JOIN brain.companies c ON c.id = coalesce((to_jsonb(d)->>'company')::integer, p.company)
+      WHERE NOT EXISTS (SELECT FROM crm.deal_archives WHERE deal_id=d.id)
       ORDER BY d.id DESC LIMIT 5
     ) AS recent
   ) AS recent_deals`;

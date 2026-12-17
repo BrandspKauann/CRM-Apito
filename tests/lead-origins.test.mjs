@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {leadOrigins, originForAttribution, websiteAttribution} from '../lead-origins.mjs';
+import {leadOriginPeriod, leadOrigins, originForAttribution, websiteAttribution} from '../lead-origins.mjs';
 
 test('guarda UTMs e sinais reconhecidos sem dados de clique ou revisão enviados pelo visitante', () => {
   assert.deepEqual(websiteAttribution({
@@ -63,4 +63,16 @@ test('agrupa referências equivalentes e mantém as UTMs e os totais originais d
   assert.equal(result.recent[0].origin.confidence,'probable');
   assert.equal(result.recent[1].origin.confidence,'identified');
   assert.equal(result.analytics.available,false);
+});
+
+test('períodos de entrada respeitam Brasília, semana e meses completos', () => {
+  const now = new Date('2025-01-06T02:59:00Z');
+  for (const [filter,start,end] of [
+    ['today','2025-01-05','2025-01-05'],['yesterday','2025-01-04','2025-01-04'],
+    ['week','2024-12-30','2025-01-05'],['month','2025-01-01','2025-01-05'],
+    ['lastMonth','2024-12-01','2024-12-31'],['last3Months','2024-10-01','2024-12-31'],
+    ['last6Months','2024-07-01','2024-12-31'],['lastYear','2024-01-01','2024-12-31'],
+    [7,'2024-12-30','2025-01-05']
+  ]) assert.deepEqual(leadOriginPeriod(filter,now),{start,end});
+  assert.equal(leadOriginPeriod('lastMonth',new Date('2024-03-01T12:00Z')).end,'2024-02-29');
 });

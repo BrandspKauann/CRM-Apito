@@ -14,7 +14,18 @@ export const dealCardsSql = `
   ) l ON true
   LEFT JOIN crm.whatsapp_conversations w ON l.source='whatsapp' AND w.id::text=l.source_ref
     AND w.chat_id NOT LIKE 'group:%' AND (w.contact_id IS NULL OR w.contact_id=d.contact)
+  WHERE NOT EXISTS (SELECT FROM crm.deal_archives a WHERE a.deal_id=d.id)
   ORDER BY d.id DESC`;
+
+// Lock against simultaneous moves. Retrying the request keeps the original audit row.
+export const archiveDealSql = `
+  WITH candidate AS (
+    SELECT id,stage FROM crm.deals WHERE id=$1 FOR UPDATE
+  ), archived AS (
+    INSERT INTO crm.deal_archives(deal_id,stage,archived_by)
+    SELECT id,stage,$2 FROM candidate ON CONFLICT (deal_id) DO NOTHING
+  )
+  SELECT id FROM candidate`;
 
 export function dealCard(row) {
   const {attribution,source_ref,...deal}=row;

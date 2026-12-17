@@ -37,6 +37,7 @@ test('a escala acompanha convites, conflitos e vínculo do grupo com dados exist
   `);
   const apply=async file=>database.exec(await readFile(new URL('../migrations/'+file,import.meta.url),'utf8'));
   await apply('004_event_staffing.sql');
+  await database.exec('CREATE TABLE crm.event_invitations(assignment_id integer PRIMARY KEY)');
   await database.exec(`
     INSERT INTO crm.staffing_events(id,name,starts_at,ends_at,location) VALUES
       (1,'Primeiro evento',now()+interval '1 day',now()+interval '1 day 2 hours','Local A'),

@@ -336,6 +336,18 @@
   font:inherit;font-weight:650;font-size:13px;color:#81143a;background:#fff8fa;cursor:pointer;
 }
 .deal-card .deal-offer:hover,.deal-card .deal-offer:focus-visible {color:white;background:#82183b;}
+#portfolio-opportunity-menu {
+  position: fixed; inset: auto; margin: 0; padding: 4px; background: #fff;
+  border: 1px solid #e1dadd; border-radius: 10px; box-shadow: 0 6px 24px #30152220;
+}
+#portfolio-opportunity-menu:has(.deal-remove) { width: min(15rem, calc(100vw - 16px)); }
+#portfolio-opportunity-menu .deal-remove {
+  display: flex; gap: 8px; align-items: center; padding: 10px 13px;
+  width: 100%; min-height: 44px; text-align: left; overflow-wrap: anywhere;
+  font-size: 14px; font-weight: 600; color: #a21e34; background: #fff;
+  border: 0; border-radius: 6px; cursor: pointer;
+}
+#portfolio-opportunity-menu .deal-remove:is(:hover,:focus-visible) { background: #fff0f2; }
 .deal-card .deal-reply{display:block;color:#81143a;font-size:12px;font-weight:650;padding-top:5px;}
 #record-dialog .record-summary .lead-info { margin: 0; font-size: 14px; }
 #record-dialog .lead-source small { color: #e3d7dc; font-size: 13px; }

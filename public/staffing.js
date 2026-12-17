@@ -444,6 +444,7 @@ const EventStaffing = (() => {
       const stamp=assignment.responded_at;
       if (assignment.status==='confirmed') status.append(icon('check'),stamp?'Confirmado em '+displayDate(stamp):'Confirmado');
       else if (assignment.status==='declined') status.append(icon('cancel'),stamp?'Recusado em '+displayDate(stamp):'Recusado');
+      else if (assignment.direct_invite) status.textContent=assignment.shared_at?'Convite enviado em '+displayDate(assignment.shared_at):'Ver envio na Produção';
       else if (assignment.link_expired) status.textContent='Link expirado';
       else if (assignment.shared_at) status.append(icon('check'),'Link enviado em '+displayDate(assignment.shared_at));
       else if (assignment.has_link) status.textContent=assignment.link_prepared_at?'Link preparado':'Link gerado anteriormente';
@@ -452,7 +453,7 @@ const EventStaffing = (() => {
       const invite=lane==='draft' && upcoming(event);
       const control=action(invite?'Enviar link':'Opções para '+name,
         ()=>openAssignment(event,role,assignment,{name,phone,email}),{glyph:invite?'send':'more',iconOnly:!invite});
-      footer.append(control);
+      if(!assignment.direct_invite)footer.append(control);
       card.append(footer);
       const group=groupUrl(event.group_url);
       if (assignment.status==='confirmed' && group) card.append(external('Abrir grupo de WhatsApp',group,'whatsapp'));

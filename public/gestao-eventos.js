@@ -12,7 +12,9 @@ window.ApitoGestaoEventos = (() => {
     arrow:'m9 5 7 7-7 7',back:'m13 5-7 7 7 7',edit:'m4 16 12-12 4 4L8 20l-5 1zM13 7l4 4',
     check:'m4 12 5 5L20 6',close:'m6 6 12 12M18 6 6 18',filter:'M3 6h18M6 12h12m-9 6h6',
     chart:'M4 4v16h17M8 15l4-5 4 2 5-7',box:'m3 7 9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10',
-    clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 6v6l4 3', external:'M14 3h7v7m0-7-11 11M11 5H4v15h15v-7'
+    clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 6v6l4 3', external:'M14 3h7v7m0-7-11 11M11 5H4v15h15v-7',
+    send:'m3 10 18-7-7 18-3-8-8-3Zm8 3L21 3',refresh:'M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5',
+    email:'M3 5h18v14H3zM3 6l9 7 9-7',whatsapp:'M20 11.5a8 8 0 0 1-11.5 7.2L4 20l1.3-4.4A8 8 0 1 1 20 11.5ZM9 8c0 3 2 5 5 6l1-1-2-1-1 1a6 6 0 0 1-2-2l1-1-1-2H9Z'
   };
   const icon = name => '<svg viewBox="0 0 24 24" class="ge-icon" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[name]+'"/></svg>';
   const esc = value => String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -24,7 +26,7 @@ window.ApitoGestaoEventos = (() => {
   const localInput = value => value?new Date(new Date(value).getTime()-new Date(value).getTimezoneOffset()*60000).toISOString().slice(0,16):'';
   const selectOptions = (entries,value) => entries.map(([id,label])=>'<option value="'+esc(id)+'" '+(String(id)===String(value)?'selected':'')+'>'+esc(label)+'</option>').join('');
   const price = e => Number(e.effective_price??e.proposal_price??e.suggested_price??0);
-  const tag = e => '<span class="ge-tag" data-state="'+esc(e.status)+'"><i></i>'+esc(labels[e.status]||e.status)+'</span>';
+  const tag = e => '<span class="ge-tag" data-state="'+esc(e.status)+'"><i></i>'+esc(e.status==='confirmed'&&e.won_deal_id?'Venda ganha':labels[e.status]||e.status)+'</span>';
   const button = (action,label,glyph,style='') => '<button type="button" class="ge-btn '+style+'" data-ge="'+action+'">'+(glyph?icon(glyph):'')+esc(label)+'</button>';
   const tile = (label,value,glyph,tone='')=>'<div class="ge-metric '+tone+'"><span class="ge-tile-icon">'+icon(glyph)+'</span><div><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong></div></div>';
   function blank(title,subtitle,glyph='calendar',action='') {
@@ -61,7 +63,9 @@ window.ApitoGestaoEventos = (() => {
         const result=await request('/api/operations');
         if(ticket!==revision||!root.isConnected) return;
         if(!Array.isArray(result.events)) throw Error('A lista de eventos está indisponível.');
-        records=result;
+        // As antigas simulações continuam no histórico comercial até o Ganho.
+        records={...result,events:result.events.filter(e=>e.won_deal_id||
+          !(['draft','quoted'].includes(e.status)&&(e.proposal_id||/^Simulação do Apitinho · AP-/.test(e.notes||''))))};
         if(selected&&!current()) selected=null;
         if(selected) await loadWorkflow(ticket);
         if(ticket!==revision||!root.isConnected) return;
@@ -81,7 +85,9 @@ window.ApitoGestaoEventos = (() => {
     async function openEvent(id) {
       selected=id;phase='budget';notice();workflow=null;workflowError='';
       const ticket=++revision;draw();await loadWorkflow(ticket);
-      if(ticket===revision&&root.isConnected&&['fiscal','production'].includes(phase)) draw();
+      if(ticket!==revision||!root.isConnected)return;
+      if(phase==='production')body.querySelector('[data-sale]').innerHTML=confirmation(current());
+      if(phase==='fiscal')draw();
     }
     function findRows() {
       const q=fold(search);
@@ -115,13 +121,26 @@ window.ApitoGestaoEventos = (() => {
     function facts(entries) {
       return '<dl class="ge-facts">'+entries.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value||'A definir')+'</dd></div>').join('')+'</dl>';
     }
+    const originalPdf = path => '<a class="ge-btn ge-primary" target="_blank" rel="noopener" href="'+esc(path)+'/pdf">'+icon('external')+'Ver PDF original</a>';
+    async function archivedProposal(host,e) {
+      const base='/api/event-proposals/'+encodeURIComponent(e.id);
+      host.innerHTML='<p class="ge-notes" role="status">Buscando a proposta original…</p>';
+      try {
+        const versions=await request(base);
+        const proposal=versions.find(p=>p.decision==='approved') || versions[0];
+        host.innerHTML=proposal?section('Proposta comercial',facts([
+          ['Proposta',proposal.code],['Data',date(proposal.created_at)],['Cliente',proposal.client],['Valor',brl(proposal.total)]
+        ]),originalPdf(base+'/'+encodeURIComponent(proposal.id))):
+          blank('Sem proposta vinculada','As propostas comerciais ficam disponíveis no funil de negócios.','file');
+      } catch(err) {host.innerHTML=blank('Não foi possível consultar a proposta',err.message,'file',button('retry','Tentar novamente','refresh'));}
+    }
     function contract(e){
       const rows=(e.items||[]).map(i=>'<tr><td>'+esc(i.name)+'</td><td>'+esc(i.quantity)+'</td><td>'+brl(i.unit_price)+'</td></tr>').join('');
-      const accepted=Boolean(e.won_deal_id),stamp=accepted?e.accepted_at:e.proposal_sent_at;
-      return section(accepted?'Proposta aceita':'Proposta enviada · Em negociação',facts([['Proposta',e.proposal_code],[accepted?'Aceite':'Envio',date(stamp)+' · '+time(stamp)],['Cliente',client(e)],['Local',selectedVenue(e)]])+
+      const accepted=Boolean(e.won_deal_id),stamp=e.accepted_at||e.proposal_sent_at;
+      return section(accepted?'Proposta contratada':'Proposta enviada · Em negociação',facts([['Proposta',e.proposal_code],[e.accepted_at?'Aceite':'Envio',stamp?date(stamp)+' · '+time(stamp):'Sem registro'],['Cliente',client(e)],['Local',e.proposal_venue||selectedVenue(e)]])+
         '<div class="ge-table-wrap"><table class="ge-table"><thead><tr><th>Item</th><th>Qtd.</th><th>Preço unit.</th></tr></thead><tbody>'+rows+
         '</tbody></table></div><div class="ge-total"><span>'+(accepted?'Valor contratado':'Valor proposto')+'</span><strong>'+brl(price(e))+'</strong></div>',
-        button('contract','Ver proposta','file'));
+        originalPdf('/api/deal-proposals/'+encodeURIComponent(e.proposal_id)));
     }
     function costs(e){
       const value=v=>v==null?'A conferir':brl(v);
@@ -133,17 +152,22 @@ window.ApitoGestaoEventos = (() => {
         '<div class="ge-panel-foot">'+button('order','Editar produção e gerar OS','file','ge-primary')+'</div>');
     }
     function budget(e) {
-      if(e.proposal_id)return '<div class="ge-detail-grid">'+contract(e)+costs(e)+'</div>';
       const totals=[['Custo estimado',e.estimated_cost==null?'A conferir':brl(e.estimated_cost)],['Impostos',decimal.format(e.tax_percent||0)+'%'],['Comissão',decimal.format(e.commission_percent||0)+'%'],['Margem desejada',decimal.format(e.target_margin??33)+'%'],[e.has_production?'Venda sugerida':'Preço mínimo',e.suggested_price==null?'A conferir':brl(e.suggested_price)]];
       const items=e.items||[];
       return '<div class="ge-detail-grid">'+section('Composição do orçamento',items.length?'<div class="ge-table-wrap"><table class="ge-table"><thead><tr><th>Item</th><th>Qtd.</th><th>Custo unit.</th><th>Preço unit.</th><th></th></tr></thead><tbody>'+items.map(i=>'<tr><td><b>'+esc(i.name)+'</b></td><td>'+decimal.format(i.quantity)+'</td><td>'+brl(i.unit_cost)+'</td><td>'+brl(i.unit_price)+'</td><td><button type="button" class="ge-round" data-ge="item" data-id="'+esc(i.id)+'" aria-label="Editar '+esc(i.name)+'">'+icon('edit')+'</button></td></tr>').join('')+'</tbody></table></div>':blank('Nenhum item no orçamento','Adicione equipe, equipamentos ou serviços para compor o preço.','layers'),button('item','Adicionar item','plus'))+
         section('Precificação',facts(totals)+'<div class="ge-total"><span>Valor da proposta</span><strong>'+brl(price(e))+'</strong></div>'+(e.net_margin!=null?'<p class="ge-footnote '+(Number(e.net_margin)<Number(e.target_margin)?'ge-warning':'')+'">Margem calculada de '+decimal.format(e.net_margin)+'%.</p>':'')+'<div class="ge-panel-foot">'+(['draft','quoted'].includes(e.status)?button('travel','Custos por cidade','pin'):'')+button('edit','Ajustar valores','edit')+'</div>')+'</div>';
     }
-    function production(e) {
+    function confirmation(e) {
+      if(workflowError)return '<p class="ge-notes">'+esc(workflowError)+'</p><div class="ge-panel-foot">'+button('retry','Tentar novamente','refresh')+'</div>';
+      if(!workflow)return '<p class="ge-notes" role="status">Consultando a venda…</p>';
       const confirmed=!!workflow?.confirmation;
+      if(confirmed)return '<div class="ge-info"><span class="ge-tile-icon">'+icon('check')+'</span><div><strong>Venda confirmada</strong><p>'+esc(date(workflow.confirmation.confirmedAt))+' · '+brl(workflow.confirmation.price)+'</p></div></div>';
+      return '<div class="ge-panel-foot">'+(['cancelled','completed'].includes(e.status)?tag(e):button('confirm',e.won_deal_id?'Preparar reservas e financeiro':'Confirmar venda','check','ge-primary'))+'</div>';
+    }
+    function production(e) {
       const summary=facts([['Local',selectedVenue(e)],['Parceiro principal',e.partner_name||lookup(records.partners,e.partner_id)?.name],['Escala',lookup(records.staffing,e.staffing_event_id)?.name||'Sem escala vinculada'],['Oportunidade',lookup(deals,e.deal_id)?.name]]);
-      return '<div class="ge-detail-grid">'+section('Ficha de produção',summary+(e.notes?'<p class="ge-notes">'+esc(e.notes)+'</p>':'')+'<div class="ge-panel-foot">'+button('edit','Editar ficha','edit')+(e.staffing_event_id?button('staffing','Abrir escala','people'):'')+button('operations','Itens e reservas','box')+(e.status==='confirmed'?button('finish','Concluir evento','check'):'')+'</div>')+
-        section(e.won_deal_id?'Escala, reservas e financeiro':'Confirmação da venda', workflowError?'<p class="ge-notes">'+esc(workflowError)+'</p><div class="ge-panel-foot">'+button('retry','Tentar novamente','calendar')+'</div>':confirmed?'<div class="ge-info"><span class="ge-tile-icon">'+icon('check')+'</span><div><strong>Venda confirmada</strong><p>'+esc(date(workflow.confirmation.confirmedAt))+' · '+brl(workflow.confirmation.price)+'</p></div></div>':'<p class="ge-notes">'+(e.won_deal_id?'Venda ganha. Confira a escala, as reservas e o vencimento antes de criar as previsões financeiras.':'Confirme o aceite do cliente para iniciar a produção e registrar as previsões financeiras do evento.')+'</p><div class="ge-panel-foot">'+(e.status==='cancelled'||e.status==='completed'?tag(e):button('confirm',e.won_deal_id?'Preparar operação':'Confirmar venda','check','ge-primary'))+'</div>')+'</div>';
+      return '<div data-event-team></div><div class="ge-detail-grid">'+costs(e)+section('Ficha de produção',summary+(e.notes?'<p class="ge-notes">'+esc(e.notes)+'</p>':'')+
+        '<div data-sale>'+confirmation(e)+'</div><div class="ge-panel-foot">'+button('operations','Itens e reservas','box')+(e.status==='confirmed'?button('finish','Concluir evento','check'):'')+'</div>')+'</div>';
     }
     function financialComparison(e) {
       if(e.has_production&&e.estimated_cost==null)return section('Previsto e realizado','<p class="ge-notes">Complete a composição de custos para comparar com os pagamentos.</p>',button('order','Conferir custos','file'));
@@ -163,17 +187,16 @@ window.ApitoGestaoEventos = (() => {
         '<div class="ge-panel-foot">'+(workflowError?button('retry','Atualizar dados fiscais','calendar'):button('nfse','Preparar nota fiscal','receipt','ge-primary'))+'</div>');
     }
     function detail(e) {
-      const content={budget,production,finance,fiscal,proposal:()=>'<div class="ev-proposals"></div>'};
-      body.innerHTML='<div class="ge-topline">'+button('back','Todos os eventos','back','ge-flat')+'</div><div class="ge-banner ge-detail-banner"><div><div class="ge-banner-meta">'+tag(e)+'<span>Evento #'+esc(e.id)+'</span></div><h2>'+esc(e.name)+'</h2><p>'+[client(e)?icon('people')+' '+esc(client(e)):'',e.starts_at?icon('calendar')+' '+esc(date(e.starts_at))+' · '+esc(time(e.starts_at)):'',selectedVenue(e)?icon('pin')+' '+esc(selectedVenue(e)):''].filter(Boolean).map(text=>'<span class="ge-event-meta">'+text+'</span>').join('')+'</p></div>'+button('edit','Editar evento','edit','ge-white')+'</div>'+
-        '<div class="ge-phases" role="group" aria-label="Etapas do evento">'+tabs.map(([key,title,glyph])=>'<button type="button" data-ge="phase" data-id="'+key+'" aria-pressed="'+(key===phase)+'">'+icon(glyph)+esc(title)+'</button>').join('')+'</div>'+content[phase](e);
+      const phases=e.proposal_id?tabs.slice(1):tabs;
+      if(e.proposal_id&&phase==='budget')phase=e.won_deal_id?'production':'proposal';
+      const content={budget,production,finance,fiscal,proposal:()=>e.proposal_id?contract(e):'<section class="ge-archive"></section>'};
+      const editButton=phase==='proposal'?'':button('edit','Editar evento','edit','ge-white');
+      body.innerHTML='<div class="ge-topline">'+button('back','Todos os eventos','back','ge-flat')+'</div><div class="ge-banner ge-detail-banner"><div><div class="ge-banner-meta">'+tag(e)+'<span>Evento #'+esc(e.id)+'</span></div><h2>'+esc(e.name)+'</h2><p>'+[client(e)?icon('people')+' '+esc(client(e)):'',e.starts_at?icon('calendar')+' '+esc(date(e.starts_at))+' · '+esc(time(e.starts_at)):'',selectedVenue(e)?icon('pin')+' '+esc(selectedVenue(e)):''].filter(Boolean).map(text=>'<span class="ge-event-meta">'+text+'</span>').join('')+'</p></div>'+editButton+'</div>'+
+        '<div class="ge-phases" role="group" aria-label="Etapas do evento">'+phases.map(([key,title,glyph])=>'<button type="button" data-ge="phase" data-id="'+key+'" aria-pressed="'+(key===phase)+'">'+icon(glyph)+esc(title)+'</button>').join('')+'</div>'+content[phase](e);
       const top=body.querySelector('.ge-topline');
-      top.insertAdjacentHTML('beforeend',button('order','Custos e ordem de serviço','file','ge-primary'));
-      if(phase==='production')body.querySelector('.ge-detail-grid').insertAdjacentHTML('afterbegin',costs(e));
-      if(phase==='proposal'){
-        const host=body.querySelector('.ev-proposals');
-        if(e.proposal_id)host.innerHTML=contract(e);
-        else window.EventProposals.mount(host,e,{apiFetch,data,directory,onChange:()=>refresh()});
-      }
+      if(phase!=='proposal'&&phase!=='production')top.insertAdjacentHTML('beforeend',button('order','Custos e ordem de serviço','file','ge-primary'));
+      if(phase==='production')window.ApitoEventTeam.mount(body.querySelector('[data-event-team]'),e,{request,refresh,navigate,icon,esc,brl,selectOptions});
+      if(phase==='proposal'&&!e.proposal_id)void archivedProposal(body.querySelector('.ge-archive'),e);
     }
     function draw(){if(selected&&current())detail(current());else list();}
 
@@ -279,13 +302,15 @@ window.ApitoGestaoEventos = (() => {
         });
     }
     function confirmEvent(e){
-      const form=openModal(e.won_deal_id?'Preparar operação':'Confirmar venda','<div class="ge-wide ge-confirm"><h3>'+esc(e.name)+'</h3><strong>'+brl(price(e))+'</strong><p>Registre o aceite para preparar a escala, as reservas e as previsões financeiras do evento.</p></div>'+
+      const action=e.won_deal_id?'Preparar reservas e financeiro':'Confirmar venda';
+      const description=e.won_deal_id?'Venda ganha. Confira o vencimento e as funções da equipe antes de gerar as reservas e previsões financeiras.':'Registre o aceite para preparar a escala, as reservas e as previsões financeiras do evento.';
+      const form=openModal(action,'<div class="ge-wide ge-confirm"><h3>'+esc(e.name)+'</h3><strong>'+brl(price(e))+'</strong><p>'+description+'</p></div>'+
         field('Vencimento do recebimento','dueOn','','date','',true)+
-        (e.starts_at||e.staffing_event_id?'<section class="ge-wide ge-roles"><header><h3>Vagas da equipe</h3><button type="button" class="ge-btn" data-add-role>'+icon('plus')+'Adicionar função</button></header><div data-roles></div></section>':''),
-        e.won_deal_id?'Preparar operação':'Confirmar venda',async values=>{
+        (e.starts_at||e.staffing_event_id?'<section class="ge-wide ge-roles"><header><h3>'+(e.staffing_event_id?'Outras funções':'Vagas da equipe')+'</h3><button type="button" class="ge-btn" data-add-role>'+icon('plus')+'Adicionar função</button></header><div data-roles></div></section>':''),
+        action,async values=>{
           const roles=Array.from(form.querySelectorAll('[data-role]'),row=>({name:row.querySelector('input[type=text]').value.trim(),capacity:Number(row.querySelector('input[type=number]').value)}));
           await request('/api/event-workflow/'+e.id+'/confirm','POST',{confirm:true,expectedPrice:price(e).toFixed(2),roles,...(values.dueOn?{dueOn:values.dueOn}:{})});
-          return 'Venda confirmada.';
+          return e.won_deal_id?'Reservas e previsões financeiras preparadas.':'Venda confirmada.';
         });
       const add=form.querySelector('[data-add-role]');
       if(add)add.onclick=()=>{
@@ -305,16 +330,14 @@ window.ApitoGestaoEventos = (() => {
       if(a==='open'){void openEvent(id);return;}
       if(a==='back'){revision++;selected=null;notice();draw();return;}
       if(!e)return;
-      if(a==='phase'){phase=id;notice();draw();}
+      if(a==='phase'&&phase!==id){phase=id;notice();draw();}
       if(a==='order')return window.ServiceOrders.open({apiFetch,eventId:e.id,onUpdate:()=>refresh()});
-      if(a==='contract')return window.DealProposals.open({apiFetch,dealId:e.deal_id,onUpdate:()=>refresh()});
       if(a==='edit')editEvent(e);
       if(a==='item')editItem(e,id);
       if(a==='expense')editExpense(e,id);
       if(a==='confirm')confirmEvent(e);
       if(a==='finish')openModal('Concluir evento','<div class="ge-wide ge-confirm"><h3>'+esc(e.name)+'</h3><p>Encerrar a produção e marcar o evento como concluído?</p>'+facts([['Receitas realizadas',brl(e.actual_revenue)],['Despesas realizadas',brl(e.actual_cost)],['Saldo realizado',brl(e.actual_balance)]])+'</div>','Concluir evento',async()=>{await request('/api/event-workflow/'+e.id+'/complete','POST',{confirm:true});return 'Evento concluído.';});
       if(a==='travel')window.EventTravel.open({...e,venue_city:venue(e)?.city},{apiFetch,onSaved:()=>refresh()});
-      if(a==='staffing')navigate('staffing',Number(e.staffing_event_id));
       if(a==='operations')navigate('operations',{eventId:e.id,focusFinance:false});
       if(a==='nfse'&&workflow?.fiscal)navigate('nfse',{eventId:e.id,prefill:workflow.fiscal});
     });

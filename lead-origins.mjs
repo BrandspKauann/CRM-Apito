@@ -9,10 +9,30 @@ function formOrigin(raw) {
   return origin.confidence==='unknown' ? {...origin,source:'Formulário do site'} : origin;
 }
 
+export const leadOriginPeriods = ['today','yesterday','week','month','lastMonth','last3Months','last6Months','lastYear'];
+
 export function leadOriginPeriod(days, now = new Date()) {
   const end = new Intl.DateTimeFormat('sv-SE', {timeZone, year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
   const start = new Date(end + 'T00:00:00Z');
-  start.setUTCDate(start.getUTCDate() - days + 1);
+  const iso = date => date.toISOString().slice(0,10);
+  if (days === 'today') return {start:end,end};
+  if (days === 'yesterday') {
+    start.setUTCDate(start.getUTCDate()-1);
+    return {start:iso(start),end:iso(start)};
+  }
+  if (days === 'week') start.setUTCDate(start.getUTCDate()-(start.getUTCDay()+6)%7);
+  else if (days === 'month') start.setUTCDate(1);
+  else if (days === 'lastYear') {
+    const year=start.getUTCFullYear()-1;
+    return {start:year+'-01-01',end:year+'-12-31'};
+  } else if (['lastMonth','last3Months','last6Months'].includes(days)) {
+    const months={lastMonth:1,last3Months:3,last6Months:6}[days];
+    start.setUTCDate(1);
+    const until=new Date(start);
+    until.setUTCDate(0);
+    start.setUTCMonth(start.getUTCMonth()-months);
+    return {start:iso(start),end:iso(until)};
+  } else start.setUTCDate(start.getUTCDate() - days + 1);
   return {start:start.toISOString().slice(0,10), end};
 }
 

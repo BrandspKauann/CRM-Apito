@@ -3,6 +3,7 @@ import {eventReadSql, OperationsError, quotedProposalSql} from './operations.mjs
 import {calculateProduction,categoryLabels,rateLabels,termLabels} from './public/production-pricing.js';
 import {serviceOrderPdf} from './service-order-pdf.mjs';
 import {loadProductionModels} from './production-models.mjs';
+import {confirmedFees,withEventCosts} from './event-costs.mjs';
 
 // A escolha manual também exige que as quantidades marcadas sejam revisadas.
 const modelForEditor=({id,name,source,rates,lines,warnings,review})=>({
@@ -68,7 +69,7 @@ export function normalizeProduction(input,source,models=[]) {
 }
 
 const contextSql=`
-SELECT e.id,e.name,e.status,e.starts_at,e.ends_at,e.venue_name,e.notes,e.items,e.expenses,e.effective_price,
+SELECT e.id,e.name,e.status,e.staffing_event_id,e.starts_at,e.ends_at,e.venue_name,e.notes,e.items,e.expenses,e.effective_price,
   e.tax_percent,e.commission_percent,e.deal_id,d.amount AS deal_amount,d.name AS deal_name,
   v.address,v.city,v.state,v.postal_code,c.name AS client,c.email,c.phone,co.name AS company,
   coalesce(p.snapshot,legacy.snapshot) AS proposal,coalesce(p.code,legacy.code) AS proposal_code,p.production AS model,
@@ -114,9 +115,10 @@ export async function readProduction(query,eventId) {
     items:items.map(i=>({name:i.name,description:i.description||'',quantity:i.quantity,unitPrice:i.unitPrice,total:i.total}))};
   const model=row.model?.lines?.length ? row.model : seedForEvent(row);
   const contractedPrice=Number(snap.total??(Number(row.deal_amount)>0?row.deal_amount:row.effective_price));
-  const production={notes:row.proposal?'':row.notes||'',...(row.production||model),contractedPrice,
-    warnings:row.production?.warnings??row.model?.warnings??[]};
-  const source=createHash('sha256').update(JSON.stringify([event,contractedPrice,row.status,row.production?null:model])).digest('hex');
+  const fees=(await confirmedFees(query,row.staffing_event_id?[row.staffing_event_id]:[])).get(row.staffing_event_id)||[];
+  const production=withEventCosts({notes:row.proposal?'':row.notes||'',...(row.production||model),contractedPrice,
+    warnings:row.production?.warnings??row.model?.warnings??[]},fees,row.expenses);
+  const source=createHash('sha256').update(JSON.stringify([event,contractedPrice,row.status,row.production?null:model,fees,row.expenses])).digest('hex');
   const order=row.order_id?{id:row.order_id,code:code(row.order_id),issuedAt:row.issued_at,version:row.issued_version}:null;
   return {version:row.version||0,source,event,production,order,history:row.history||[],
     awaitingSale:snap.source==='apitinho' && ['draft','quoted'].includes(row.status)};

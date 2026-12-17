@@ -42,10 +42,14 @@ export async function writeDeal(sql,params,id,segmentContact) {
   const {result,jobs} = await transaction(async client => {
     if (segmentContact) {
       await client.query('SELECT pg_advisory_xact_lock(51481,$1::integer)',[segmentContact.contact]);
-      const existing=await client.query('SELECT id FROM deals WHERE contact=$1 AND stage=$2 LIMIT 1',[segmentContact.contact,segmentContact.stage]);
+      const existing=await client.query(`SELECT d.id FROM deals d WHERE d.contact=$1 AND d.stage=$2
+        AND NOT EXISTS (SELECT FROM crm.deal_archives WHERE deal_id=d.id) LIMIT 1`,[segmentContact.contact,segmentContact.stage]);
       if (existing.rowCount) return {result:{...existing,skipped:true},jobs:[]};
     }
     const old = id && (await client.query('SELECT stage FROM deals WHERE id=$1 FOR UPDATE',[id])).rows[0];
+    // Recheck after acquiring the same lock as the archive action, even with a stale tab.
+    if (id && (!old || (await client.query('SELECT FROM crm.deal_archives WHERE deal_id=$1',[id])).rowCount))
+      return {result:{rowCount:0,rows:[]},jobs:[]};
     const result = await client.query(sql,params);
     if (!result.rowCount) return {result,jobs:[]};
     const deal = (await client.query('SELECT d.*,c.email,c.name AS person FROM deals d LEFT JOIN contacts c ON c.id=d.contact WHERE d.id=$1',[result.rows[0].id])).rows[0];

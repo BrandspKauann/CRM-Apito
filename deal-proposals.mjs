@@ -70,7 +70,7 @@ const contactSql=`SELECT c.id,c.name,c.email,c.phone,co.name AS company FROM bra
   LEFT JOIN brain.companies co ON co.id=c.company WHERE c.merged_into IS NULL AND `;
 const dealSql=`SELECT d.id,d.name,d.amount,d.stage,d.contact,co.name AS company,d.company AS "companyId",
   l.event_id AS "eventId" FROM crm.deals d LEFT JOIN brain.companies co ON co.id=d.company
-  LEFT JOIN crm.deal_event_links l ON l.deal_id=d.id WHERE `;
+  LEFT JOIN crm.deal_event_links l ON l.deal_id=d.id WHERE NOT EXISTS(SELECT FROM crm.deal_archives ar WHERE ar.deal_id=d.id) AND `;
 const catalogSql='SELECT id,name,description,category,unit,price,cost,source_id FROM crm.operation_catalog ORDER BY lower(name),id';
 const channelSql=`SELECT EXISTS(SELECT FROM crm.automation_smtp_settings WHERE id=1) AS email,
   EXISTS(SELECT FROM crm.whatsapp_connection WHERE id=1 AND state='connected' AND connected_account_id IS NOT NULL
@@ -79,8 +79,7 @@ const channelSql=`SELECT EXISTS(SELECT FROM crm.automation_smtp_settings WHERE i
       AND tgname IN ('hold_commercial_enqueue','hold_commercial_dispatch') AND tgenabled<>'D') AS whatsapp`;
 const historySql=`SELECT p.id,p.version,p.code,p.snapshot,p.created_at AS "createdAt",p.sent_at AS "sentAt",
   p.valid_until::text AS "validUntil",p.decision,p.decided_at AS "decidedAt",
-  coalesce(l.event_id,(SELECT e.id FROM crm.operation_events e WHERE e.deal_id=p.deal_id
-    AND e.status='quoted' AND p.snapshot->>'source'='apitinho' AND p.sent_at IS NOT NULL)) AS "eventId",
+  l.event_id AS "eventId",
   coalesce((SELECT jsonb_agg(jsonb_build_object('channel',d.channel,'destination',d.destination,
     'status',CASE WHEN d.status='processing' AND d.created_at<now()-interval '5 minutes' THEN 'unknown' ELSE d.status END)
     ORDER BY d.created_at DESC) FROM crm.deal_proposal_deliveries d WHERE d.proposal_id=p.id),'[]') AS deliveries
@@ -122,7 +121,7 @@ async function review(q,body,actor){
   let dealId;
   if(body.dealId!=null){
     dealId=id(body.dealId);
-    const d=await get(q,'SELECT contact,stage FROM crm.deals WHERE id=$1 FOR UPDATE',[dealId]);
+    const d=await get(q,'SELECT contact,stage FROM crm.deals WHERE id=$1 AND NOT EXISTS(SELECT FROM crm.deal_archives WHERE deal_id=$1) FOR UPDATE',[dealId]);
     if(!d)problem(404,'Oportunidade não encontrada.');
     if(closed.includes(d.stage)||await get(q,'SELECT 1 FROM crm.deal_event_links WHERE deal_id=$1',[dealId]))problem(409,'Negócio encerrado. Crie uma nova oportunidade.');
     if(!d.contact)await q('UPDATE crm.deals SET contact=$1 WHERE id=$2',[contact.id,dealId]);
@@ -151,7 +150,7 @@ async function send(deps,proposalId,body,manual,actor){
   const message=text(body.message,2000)||'Olá! Segue a proposta da Apito de Mestre. Você pode responder pelo botão no PDF.';
   const prepared=await deps.transaction(async client=>{
     const q=client.query.bind(client);
-    const d=await get(q,'SELECT id,stage FROM crm.deals WHERE id=(SELECT deal_id FROM crm.deal_proposals WHERE id=$1) FOR UPDATE',[proposalId]);
+    const d=await get(q,'SELECT id,stage FROM crm.deals d WHERE id=(SELECT deal_id FROM crm.deal_proposals WHERE id=$1) AND NOT EXISTS(SELECT FROM crm.deal_archives ar WHERE ar.deal_id=d.id) FOR UPDATE',[proposalId]);
     if(!d)problem(404,'Proposta não encontrada.');
     const previous=await get(q,`SELECT status FROM crm.deal_proposal_deliveries WHERE proposal_id=$1 AND channel=$2
       AND (status<>'failed' OR request_id=$3) ORDER BY created_at DESC LIMIT 1`,[proposalId,channel,requestId]);
@@ -219,7 +218,8 @@ export async function handleDealProposals(req,res,deps){
         LEFT JOIN LATERAL (SELECT code,decision,valid_until FROM crm.deal_proposals
           WHERE deal_id=d.id AND (sent_at IS NOT NULL OR decision='approved')
           ORDER BY (decision IS NOT DISTINCT FROM 'approved') DESC,version DESC LIMIT 1) p ON true
-        WHERE l.event_id IS NOT NULL OR p.code IS NOT NULL`)).rows;
+        WHERE (l.event_id IS NOT NULL OR p.code IS NOT NULL)
+        AND NOT EXISTS(SELECT FROM crm.deal_archives ar WHERE ar.deal_id=d.id)`)).rows;
     }
     else if(req.method==='GET'&&action==='contacts'){
       const term=(searchParams.get('q')||'').trim().slice(0,100);

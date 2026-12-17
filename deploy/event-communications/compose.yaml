@@ -1,0 +1,36 @@
+name: apito-event-communications
+services:
+  worker:
+    profiles: [eventos]
+    build:
+      context: ../..
+      dockerfile: deploy/event-communications/Dockerfile
+    user: "1000:1000"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+    environment:
+      EVENT_COMM_ENABLED: "${EVENT_COMM_ENABLED:-0}"
+      EVENT_GROUP_PARTICIPANTS: "${EVENT_GROUP_PARTICIPANTS:-}"
+    volumes:
+      - type: bind
+        source: "${EVENT_COMM_PRIVATE_DIR:-/srv/apito-event-communications/private}"
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: "no"
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 48
+    stop_grace_period: 50s
+    logging:
+      options:
+        max-size: "2m"
+        max-file: "2"
+networks:
+  backend:
+    name: "${EVENT_COMM_NETWORK:-apito-whatsapp-backend}"
+    external: true
