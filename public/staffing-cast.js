@@ -146,7 +146,7 @@ window.StaffingCast = (() => {
       item.append(mark,copy);
       if (description) item.title=description;
       if (key==='scheduled_this_month' && navigate) {
-        const link=button('Abrir escalas de eventos',()=>navigate('staffing'),{glyph:'right',iconOnly:true});
+        const link=button('Gestão de Eventos',()=>navigate('eventManagement'),{glyph:'right',iconOnly:true});
         link.classList.add('casting-metric-link');
         item.append(link);
       }

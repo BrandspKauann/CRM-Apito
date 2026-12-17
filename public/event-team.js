@@ -28,20 +28,30 @@ window.ApitoEventTeam = (() => {
     return result;
   }
 
-  function mount(root,record,{request,refresh,navigate,icon,esc,brl,selectOptions}){
+  function mount(root,record,{request,refresh,simulation=false,icon,esc,brl,selectOptions}){
     const path = '/api/event-team/'+encodeURIComponent(record.id);
     let team, busy=false;
     const badge = (text,tone='') => `<span class="ge-tag" data-state="${tone}"><i></i>${esc(text)}</span>`;
     const tool = (action,label,glyph,extra='') => `<button type="button" class="ge-btn ${extra}" data-team="${action}">${icon(glyph)}${esc(label)}</button>`;
-    const roleLabel = role => role.name+' · '+count(available(role),'vaga livre','vagas livres');
+    const roleLabel = role => role.name+' · '+count(Number(role.capacity),'vaga');
+    const counts = role => ({
+      required:Number(role.capacity),
+      accepted:role.assignments.filter(confirmed).length,
+      pending:role.assignments.filter(waiting).length,
+      free:available(role)
+    });
     const notice = (message='',bad=false) => {
       const target = root.querySelector('[data-team-notice]');
       target.textContent=message;
       target.classList.toggle('ge-error',bad);
     };
     const attendees = () => team.roles.flatMap(r=>r.assignments);
-    const canAttend = () => team.event.status!=='cancelled' && team.event.startsAt && new Date(team.event.startsAt)<=new Date();
-    const canInvite = () => team.event.status==='confirmed' && team.event.startsAt && new Date(team.event.startsAt)>new Date();
+    const canAttend = () => !simulation && ['confirmed','completed'].includes(team.event.status) && team.event.startsAt && new Date(team.event.startsAt)<=new Date();
+    const canInvite = () => {
+      const {status,startsAt,endsAt}=team.event;
+      return simulation || (record.won_deal_id && status==='confirmed' &&
+        new Date(startsAt)>new Date() && new Date(endsAt)>new Date(startsAt));
+    };
 
     function assignmentRow(a,role) {
       const note = a.status==='invited' && deliveryName[a.delivery];
@@ -54,7 +64,7 @@ window.ApitoEventTeam = (() => {
         <td>${badge(note||statusName[a.status]||'Não confirmado',tone)}</td><td>${presence}</td></tr>`;
     }
     function draw(){
-      const {roles,event,staffingId}=team;
+      const {roles,event}=team;
       const slots = roles.reduce((n,r)=>n+Number(r.capacity),0);
       const attendeesList = attendees();
       const done = attendeesList.filter(confirmed).length;
@@ -63,39 +73,46 @@ window.ApitoEventTeam = (() => {
       const group = groupLink(team.groupUrl);
       const eligible = canInvite();
       const summary = slots?`<div class="ge-team-summary">
-        <div class="ge-team-tally"><strong>${done} / ${slots}</strong> vagas confirmadas</div>
-        <div class="ge-team-progress"><span style="width:${100*done/slots}%"></span><i style="width:${100*pending/slots}%"></i></div>
-        <span>${badge(pending+' aguardando resposta','quoted')} ${badge(count(left,'vaga livre','vagas livres'))}</span>
+        <div><span>Equipe prevista</span><strong>${count(slots,'pessoa')}</strong></div>
+        <div><span>Confirmados</span><strong>${done} de ${slots}</strong></div>
+        <div><span>Aguardando resposta</span><strong>${pending}</strong></div>
+        <div><span>Vagas livres</span><strong>${left}</strong></div>
+        <div class="ge-team-progress" aria-hidden="true"><span style="width:${100*done/slots}%"></span><i style="width:${100*pending/slots}%"></i></div>
       </div>`:'';
-      const vacancyList = roles.map(r=>{
-        const free = available(r), occupied = r.assignments.filter(confirmed).length;
-        const text = count(r.capacity,'vaga')+' · '+(r.fee==null?'Cachê a definir':brl(r.fee)+' por pessoa');
-        const description = free?roleLabel(r):occupied>=r.capacity?'Equipe confirmada':'Aguardando resposta';
-        return `<button type="button" data-role-id="${esc(r.id)}" title="${esc(description)}" ${!eligible||!free?'disabled':''}>
-          <span><b>${esc(r.name)}</b><small>${esc(text)}</small></span>
-          <span class="ge-team-capacity ${occupied>=r.capacity?'ge-full':''}">${occupied}/${esc(r.capacity)}</span>
-          ${occupied>=r.capacity?icon('check'):!free?icon('clock'):eligible?icon('arrow'):''}</button>`;
+      const vacancyList = roles.map(role=>{
+        const {free,required,accepted,pending}=counts(role);
+        const complete=accepted>=required;
+        const fee=role.fee==null?'Cachê a definir':brl(role.fee)+' por pessoa';
+        const action=eligible&&free?`<button type="button" data-role-id="${esc(role.id)}" aria-label="Convidar para ${esc(role.name)}">${icon('send')}Convidar</button>`:'';
+        return `<li class="ge-team-role">
+          <div><strong>${esc(role.name)}</strong><span class="ge-role-quota">${count(required,'vaga')}</span></div>
+          <small>${esc(fee)}</small>
+          <div class="ge-role-balance">
+            <span>${accepted?badge(count(accepted,'confirmado'),'confirmed'):''}${pending?badge(pending+' aguardando','quoted'):''}${free?badge(count(free,'livre','livres')):''}</span>
+            ${action||(complete?icon('check'):'')}
+          </div>
+        </li>`;
       }).join('');
-      const explanation = !record.won_deal_id && event.status!=='confirmed'?'Os convites ficam disponíveis quando a venda é ganha.':
-        !event.startsAt?'Informe a data e o horário do evento para preparar a escala.':
-        !eligible?'O período de convites deste evento terminou.':
-        !staffingId?'Prepare a escala para consultar as funções e os cachês.':'Adicione as funções e as vagas na escala do evento.';
+      const explanation = event.status==='cancelled'?'Evento cancelado.':
+        event.status==='completed'||(event.startsAt && new Date(event.startsAt)<=new Date())?'O período de convites deste evento terminou.':
+        !record.won_deal_id?'Os convites ficam disponíveis quando a oportunidade é marcada como ganha.':
+        !eligible?'Confira a data de início e o término em Editar evento.':
+        'A proposta não tem funções de equipe com quantidade definida.';
       const rows = roles.flatMap(r=>r.assignments.map(a=>assignmentRow(a,r))).join('');
       root.innerHTML=`<section class="ge-panel ge-team">
         <header class="ge-panel-head">
           <h3>${icon('people')}Equipe do evento</h3>
           <div class="ge-actions">
-            ${group?`<a href="${esc(group)}" rel="noopener noreferrer" target="_blank" class="ge-group-link">${icon('whatsapp')} Abrir grupo ${icon('external')}</a>`:badge(groupState[team.groupStatus]||'Grupo indisponível',team.groupStatus==='failed'?'cancelled':'')}
-            <button class="ge-round" type="button" aria-label="Atualizar escala" title="Atualizar escala" data-team="reload">${icon('refresh')}</button>
-            ${staffingId?tool('staffing','Abrir escala','calendar'):''}
+            ${simulation?badge('Simulação · sem envio','completed'):group?`<a href="${esc(group)}" rel="noopener noreferrer" target="_blank" class="ge-group-link">${icon('whatsapp')} Abrir grupo ${icon('external')}</a>`:badge(groupState[team.groupStatus]||'Grupo indisponível',team.groupStatus==='failed'?'cancelled':'')}
+            <button class="ge-round" type="button" aria-label="Atualizar equipe" title="Atualizar equipe" data-team="reload">${icon('refresh')}</button>
             ${eligible&&left?tool('invite','Convidar equipe','send','ge-primary'):''}
           </div>
         </header>
         <div data-team-notice class="ge-status" role="status"></div>
         ${summary}
-        ${roles.length?`<div class="ge-team-roles">${vacancyList}</div>`:
-          `<div class="ge-team-empty">${esc(explanation)}${!staffingId&&record.won_deal_id&&eligible?tool('prepare','Preparar escala','people'):''}</div>`}
-        ${rows?`<div class="ge-table-wrap"><table class="ge-table"><thead><tr><th>Profissional</th><th>Canal</th><th>Cachê</th><th>Convite</th><th>Presença</th></tr></thead><tbody>${rows}</tbody></table></div>`:''}
+        ${!eligible||!slots?`<div class="ge-team-empty">${esc(explanation)}</div>`:''}
+        ${roles.length?`<ul class="ge-team-roles" aria-label="Vagas por função">${vacancyList}</ul>`:''}
+        ${rows?`<h4 class="ge-sent-title">Profissionais e convites</h4><div class="ge-table-wrap"><table class="ge-table"><thead><tr><th>Profissional</th><th>Canal</th><th>Cachê</th><th>Convite</th><th>Presença</th></tr></thead><tbody>${rows}</tbody></table></div>`:''}
       </section>`;
     }
 
@@ -107,7 +124,15 @@ window.ApitoEventTeam = (() => {
       if(!team)root.innerHTML='<section class="ge-panel"><p class="ge-notes" role="status">Consultando a equipe do evento…</p></section>';
       try{
         team=await request(path);
-        if(root.isConnected)draw();
+        // Eventos ganhos antes do preenchimento automático podem ter a equipe vazia.
+        if(root.isConnected&&!simulation&&record.proposal_id&&canInvite()&&!team.roles.length){
+          await request(path+'/prepare','POST',{});
+          team=await request(path);
+        }
+        if(root.isConnected){
+          record.staffing_event_id=team.staffingId??record.staffing_event_id;
+          draw();
+        }
       } catch(error){
         root.innerHTML=`<section class="ge-panel ge-team-empty"><p role="alert">${esc(error.message)}</p>${tool('reload','Recarregar equipe','refresh')}</section>`;
       } finally {busy=false;root.inert=false;root.removeAttribute('aria-busy');}
@@ -132,8 +157,6 @@ window.ApitoEventTeam = (() => {
       if(!control||busy)return;
       const {team:action,roleId}=control.dataset;
       if(action==='reload')return void load();
-      if(action==='staffing')return navigate('staffing',Number(team.staffingId));
-      if(action==='prepare')return void update('prepare',{},'Escala preparada.');
       if(action==='invite'||roleId)invite(roleId);
     });
     void load();
@@ -153,6 +176,7 @@ window.ApitoEventTeam = (() => {
         <div class="ge-invite-main">
           <section class="ge-pick">
             <label>Função no evento<select name="role">${selectOptions(roles.map(r=>[r.id,roleLabel(r)]),role.id)}</select></label>
+            <div class="ge-quota" data-quota aria-live="polite"></div>
             <label class="ge-invite-search">${icon('search')}<input type="search" name="search" autocomplete="off" placeholder="Buscar por nome" aria-label="Buscar profissional por nome" maxlength="100"></label>
             <div class="ge-pick-title"><b>Profissionais</b><span>Mais participações primeiro</span></div>
             <div data-results aria-live="polite"></div>
@@ -160,17 +184,17 @@ window.ApitoEventTeam = (() => {
           <div data-composer></div>
         </div>
         <footer><p role="alert"></p>
-          <span class="ge-invite-hint">O link do grupo só é enviado após a confirmação.</span>
+          <span class="ge-invite-hint">${simulation?'Simulação local. Nenhuma mensagem será enviada.':'O link do grupo só é enviado após a confirmação.'}</span>
           <button type="button" class="ge-btn" data-close>Cancelar</button>
-          <button type="submit" class="ge-btn ge-primary" disabled>${icon('send')}Enviar convite</button>
+          <button type="submit" class="ge-btn ge-primary" disabled>${icon('send')}${simulation?'Simular convite':'Enviar convite'}</button>
         </footer>
       </form>`;
       const $=selector=>dialog.querySelector(selector);
       const form=$('form'),list=$('[data-results]'),composer=$('[data-composer]'),submit=$('[type=submit]'),error=$('[role=alert]');
       const search=form.elements.search;
       const channelsFor = person => [
-        ['whatsapp',person.phone,team.whatsappReady],
-        ['email',person.email,team.emailReady]
+        ['whatsapp',person.phone,simulation||team.whatsappReady],
+        ['email',person.email,simulation||team.emailReady]
       ];
       const canContact=person=>channelsFor(person).some(([,value,ready])=>value&&ready);
       const showError=message=>{error.textContent=message;};
@@ -197,6 +221,8 @@ window.ApitoEventTeam = (() => {
         </button>`;
       }
       function find(delay=0){
+        const {accepted,pending,free}=counts(role);
+        $('[data-quota]').innerHTML=`<span><b>${accepted}</b>Confirmados</span><span><b>${pending}</b>Aguardando</span><span><b>${free}</b>Livres</span>`;
         clearTimeout(timer);
         const generation=++ticket;
         empty();
@@ -292,6 +318,13 @@ Podemos contar com você? Responda CONFIRMO ou RECUSO.`;
         if(!amounts.includes(money.format(fee)))return showError('Confira o cachê na mensagem. O valor combinado é '+brl(fee)+'.');
         if(!/\bconfirmo\b/i.test(message)||!/\brecuso\b/i.test(message))return showError('Inclua as opções CONFIRMO e RECUSO na mensagem.');
         if(/https?:\/\/|www\.|chat\.whatsapp\.com/i.test(message))return showError('Remova os links do convite. O grupo será enviado após a confirmação.');
+        if(simulation){
+          role.assignments.push({contactId:chosen.contactId,name:chosen.name,fee,status:'invited',channels});
+          dialog.close();
+          draw();
+          notice('Convite simulado para '+chosen.name+'. Nenhuma mensagem foi enviada. Atualize a equipe para limpar a simulação.');
+          return;
+        }
         const payload={roleId:role.id,contactId:chosen.contactId,channels,fee,message};
         sending=true;form.inert=true;submit.textContent='Registrando…';showError('');
         try{

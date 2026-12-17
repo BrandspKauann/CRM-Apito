@@ -44,6 +44,8 @@ test('a escala acompanha convites, conflitos e vínculo do grupo com dados exist
       (2,'Outro evento',now()+interval '1 day 1 hour',now()+interval '1 day 2 hours','Local B'),
       (3,'Evento seguinte',now()+interval '1 day 2 hours',now()+interval '1 day 3 hours','Local C'),
       (4,'Evento antigo',now()-interval '2 days',now()-interval '1 day','Local D');
+    CREATE TABLE crm.operation_events(staffing_event_id int,status text);
+    INSERT INTO crm.operation_events SELECT id,'confirmed' FROM crm.staffing_events;
     INSERT INTO crm.staffing_roles(id,event_id,name,capacity)
       SELECT id,id,'Equipe',1 FROM crm.staffing_events;
     INSERT INTO crm.staffing_assignments(id,role_id,contact_id,status) VALUES
@@ -62,6 +64,10 @@ test('a escala acompanha convites, conflitos e vínculo do grupo com dados exist
   const post=(path,body={})=>request(db,path,{method:'POST',body});
   const patch=(path,body)=>request(db,path,{method:'PATCH',body});
   const publicInvite=(token,action)=>post('-invite',{token,action});
+  await database.exec("UPDATE crm.operation_events SET status='cancelled'");
+  assert.deepEqual((await request(db)).body.events,[]);
+  assert.equal((await post('/events')).status,409);
+  await database.exec("UPDATE crm.operation_events SET status='confirmed'");
   const findAssignment=async id=>{
     const response=await request(db);
     assert.equal(response.status,200);

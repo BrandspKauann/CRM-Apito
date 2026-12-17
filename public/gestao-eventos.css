@@ -118,10 +118,6 @@
 @media(max-width:600px){.ge-body{gap:11px}.ge-workspace .ge-banner{padding:17px;align-items:flex-start;flex-direction:column;gap:14px}.ge-banner-main{gap:10px}.ge-banner-icon{width:37px;height:37px}.ge-banner-icon .ge-icon{width:21px;height:21px}.ge-metrics,.ge-metrics.ge-three{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.ge-metric{min-height:68px;padding:9px;gap:7px}.ge-metric .ge-tile-icon{width:26px;height:30px}.ge-tile-icon .ge-icon{width:16px}.ge-metric div span{font-size:10px}.ge-metric strong{font-size:17px}.ge-panel-head{padding:13px;flex-wrap:wrap}.ge-panel-head h3{font-size:15px}.ge-filters{padding:11px;gap:7px}.ge-search{flex-basis:100%}.ge-workspace .ge-filters select{flex:1;min-width:115px;font-size:12px}.ge-phases button{padding:9px 10px}.ge-form{grid-template-columns:1fr;padding:14px}.ge-dialog form>header,.ge-dialog form>footer{padding:12px 15px}.ge-dialog header h2{font-size:18px}.ge-workspace .ge-banner .ge-btn{min-height:34px;padding:7px 10px}.ge-tag{font-size:10px}}
 @media(prefers-reduced-motion:reduce){.ge-workspace *,.ge-dialog *{transition:none!important}}
 
-.ge-roles>header,.ge-roles [data-role]{display:flex;align-items:center;justify-content:space-between;gap:9px}
-.ge-roles [data-role]{align-items:flex-end;margin-top:8px}
-.ge-roles [data-role] label{flex:1;min-width:0}
-.ge-roles [data-role] label:nth-child(2){max-width:76px}
 .ge-comparison{padding:10px 19px}
 .ge-comparison-row{display:grid;grid-template-columns:minmax(100px,.36fr) minmax(0,1fr);gap:16px;padding:10px 0;align-items:center}
 .ge-comparison-row+.ge-comparison-row{border-top:1px solid var(--ge-line)}
@@ -150,25 +146,46 @@
 .ge-workspace a.ge-btn,.ge-group-link{text-decoration:none}
 .ge-workspace [data-event-team],.ge-workspace .ge-archive{min-width:0}
 .ge-team [data-team-notice]:not(:empty){margin:12px 18px}
-.ge-team-empty,.ge-group-link,.ge-team-summary,.ge-presence,.ge-team-roles button,.ge-invite .ge-invite-channel,.ge-invite [data-person],.ge-invite-search,.ge-pick-title,.ge-person-line{display:flex;align-items:center;gap:9px}
+.ge-team-empty,.ge-group-link,.ge-presence,.ge-invite .ge-invite-channel,.ge-invite [data-person],.ge-invite-search,.ge-pick-title,.ge-person-line{display:flex;align-items:center;gap:9px}
 .ge-team-empty{padding:18px;color:var(--ge-muted);font-size:13px;flex-wrap:wrap;justify-content:space-between}
 .ge-group-link{color:#196341;font-weight:650;font-size:13px;margin-right:6px;gap:6px}
 .ge-group-link:hover{text-decoration:underline}
 .ge-group-link .ge-icon:last-child{width:13px}
-.ge-team-summary{padding:13px 18px;gap:16px;background:#fcfafb;border-bottom:1px solid var(--ge-line);flex-wrap:wrap}
-.ge-team-tally{font-size:13px;font-weight:550;color:var(--ge-muted)}
-.ge-team-tally strong{font-size:19px;color:var(--ge-ink);letter-spacing:-.04em;margin-right:4px;vertical-align:middle}
-.ge-team-progress{display:flex;flex:1;height:7px;border-radius:10px;background:#ede7ea;overflow:hidden;min-width:90px}
+.ge-team-summary{margin:0 18px;display:grid;grid-template-columns:repeat(4,1fr);padding:18px 0 0;gap:14px 0}
+.ge-team-summary>div:not(:last-child){display:grid;gap:4px;border-left:1px solid var(--ge-line);padding-left:clamp(12px,2vw,36px);font-size:12px;color:var(--ge-muted)}
+.ge-team-summary>div:first-child{border:0;padding:0}
+.ge-team-summary strong{color:var(--ge-ink);font-size:21px;letter-spacing:-.04em}
+.ge-team-summary>div:nth-child(2) strong,.ge-role-balance>.ge-icon{color:var(--ge-green)}
+.ge-team-summary>div:nth-child(3) strong{color:#875814}
+.ge-team-summary>div:nth-child(4) strong{color:var(--ge-wine)}
+.ge-team-progress{display:flex;grid-column:1/-1;height:6px;border-radius:8px;background:#eee9eb;overflow:hidden}
 .ge-team-progress span{background:#298356}.ge-team-progress i{background:#d8a143}
-.ge-team-roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:8px;padding:14px 18px}
-.ge-team-roles button{border:1px solid var(--ge-line);border-radius:9px;background:white;text-align:left;padding:11px 12px;gap:6px;min-width:0;color:var(--ge-ink);font-size:13px}
-.ge-team-roles button:disabled{opacity:1;cursor:default;background:#faf9f9}
-.ge-team-roles button:hover:enabled{background:#fdf7fa;border-color:#ac6583}
-.ge-team-roles button>span:first-child{min-width:0;flex:1;overflow-wrap:anywhere}
-.ge-team-roles button small,.ge-invite small{display:block;font-size:11.5px;font-weight:400;color:var(--ge-muted);margin-top:2px}
-.ge-team-roles .ge-icon{width:15px;color:var(--ge-wine)}
-.ge-team-capacity{font:650 12px/1.4 var(--font);color:var(--ge-wine);background:var(--ge-tint);padding:3px 7px;border-radius:6px}
-.ge-team-capacity.ge-full{color:var(--ge-green);background:#e8f3eb}.ge-team-capacity.ge-full+.ge-icon{color:var(--ge-green)}
+.ge-team-roles{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,295px),1fr));gap:12px;padding:18px;margin:0}
+.ge-team-role{min-width:0;padding:12px 14px 10px;border:1px solid var(--ge-line);border-radius:11px;display:flex;flex-direction:column;background:white}
+.ge-team-role:focus-within,.ge-team-role:has(button):hover{border-color:#bd889d;box-shadow:0 2px 8px #7710370c}
+.ge-team-role>div,.ge-role-balance>span,.ge-role-balance button{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.ge-team-role strong{overflow-wrap:anywhere;font-size:14px;letter-spacing:-.02em}
+.ge-role-quota{white-space:nowrap;font-weight:700;color:var(--ge-wine);background:var(--ge-tint);padding:3px 9px;border-radius:6px;font-size:13px}
+.ge-team-role small,.ge-invite small{display:block;font-size:12px;font-weight:400;color:var(--ge-muted);margin-top:2px}
+.ge-team-role small{margin-bottom:10px}
+.ge-role-balance{margin-top:auto;border-top:1px solid #f2edf0;padding-top:8px;min-height:39px}
+.ge-role-balance>span{flex-wrap:wrap;justify-content:flex-start;gap:4px}
+.ge-role-balance .ge-tag{font-size:11px;padding:3px 7px}
+.ge-role-balance button{background:#fff;border:none;color:var(--ge-wine);font-size:12px;font-weight:700;padding:6px;border-radius:6px}
+.ge-role-balance button:hover{background:var(--ge-tint)}
+.ge-role-balance button .ge-icon{width:15px;height:15px}
+.ge-team h4.ge-sent-title{font-size:15px;padding:14px 18px;border-top:1px solid var(--ge-line)}
+.ge-invite .ge-quota{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;background:#fff;border:1px solid var(--ge-line);border-radius:9px;padding:8px 0;gap:2px;font-size:11px;color:var(--ge-muted)}
+.ge-quota b{display:block;color:var(--ge-green);font-size:16px}
+.ge-quota span+span{border-left:1px solid var(--ge-line)}
+.ge-quota span:nth-child(2) b{color:#875814}.ge-quota span:last-child b{color:var(--ge-wine)}
+@media(max-width:760px){
+  .ge-team-summary{grid-template-columns:1fr 1fr;margin:0 13px}
+  .ge-team-summary>div:nth-child(3){border:0;padding:0}
+  .ge-team-summary strong{font-size:18px}
+  .ge-team-roles{gap:9px;padding:13px}
+  .ge-role-balance button{min-height:36px}
+}
 .ge-presence{cursor:pointer;width:fit-content;color:var(--ge-wine);font-weight:600}
 .ge-presence:has(:checked){color:var(--ge-green)}
 .ge-invite input[type=checkbox],.ge-presence input{width:16px;height:16px;min-height:0;accent-color:var(--ge-wine);margin:0;flex:none}
@@ -216,12 +233,6 @@
 .ge-invite button:disabled{cursor:not-allowed}
 .ge-dialog .ge-btn.ge-back-pick{display:none}
 @media(max-width:760px){
-  .ge-team-summary{gap:7px 12px}
-  .ge-team-summary>span{flex-basis:100%}
-  .ge-team-roles{padding:11px;grid-template-columns:repeat(2,minmax(0,1fr))}
-  .ge-team-roles button{display:grid;grid-template-columns:1fr auto;gap:5px;padding:9px}
-  .ge-team-roles button>span:first-child{grid-column:1/-1}
-  .ge-team-roles .ge-team-capacity{justify-self:start}
   .ge-team .ge-table,.ge-team .ge-table tbody{display:block;white-space:normal}
   .ge-team .ge-table thead{position:absolute;clip-path:inset(50%);height:1px;overflow:hidden}
   .ge-team .ge-table tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:12px 14px;border-top:1px solid var(--ge-line);align-items:center}
@@ -249,6 +260,6 @@
   .ge-phases button{font-size:12px;min-width:0;padding:10px 3px;flex:1 0 22%;gap:3px;line-height:1.2}
   .ge-phases .ge-icon{display:none}
   .ge-phases:has(button:nth-child(5)) button{flex-basis:29%}
-  .ge-team .ge-actions{flex:1 0 100%;display:grid;grid-template-columns:1fr auto auto}
+  .ge-team .ge-actions{flex:1 0 100%;display:grid;grid-template-columns:1fr auto}
   .ge-team .ge-actions .ge-primary{grid-column:1/-1}
 }

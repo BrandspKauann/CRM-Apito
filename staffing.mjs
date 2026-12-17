@@ -21,6 +21,7 @@ const listSql = `
            AND confirmed_event.starts_at<e.ends_at AND confirmed_event.ends_at>e.starts_at
          ) AS conflict
   FROM crm.staffing_events e
+  JOIN crm.operation_events linked ON linked.staffing_event_id=e.id AND linked.status<>'cancelled'
   LEFT JOIN crm.staffing_roles r ON r.event_id=e.id
   LEFT JOIN crm.staffing_assignments a ON a.role_id=r.id
   LEFT JOIN brain.contacts c ON c.id=a.contact_id
@@ -106,16 +107,6 @@ function allowedWrite(req) {
   if (!req.headers.origin) return true;
   try { return new URL(req.headers.origin).host === req.headers.host; }
   catch { return false; }
-}
-async function createEvent(query, body) {
-  const name=textField(body.name,160,true);
-  const location=textField(body.location,250);
-  const link=textField(body.group_url,600);
-  const start=instant(body.starts_at), end=instant(body.ends_at);
-  if (!(start < end)) throw new StaffingError(400,'Informe início e fim válidos, com o fim posterior ao início.');
-  if (!validLink(link)) throw new StaffingError(400,'Informe um link de convite do WhatsApp.');
-  return (await query(`INSERT INTO crm.staffing_events(name,starts_at,ends_at,location,group_url)
-    VALUES($1,$2,$3,$4,$5) RETURNING id`,[name,new Date(start),new Date(end),location,link])).rows[0];
 }
 async function updateGroupLink(query,id,body) {
   if (typeof body.group_url!=='string') throw new StaffingError(400,'Informe o link do grupo.');
@@ -281,17 +272,21 @@ export async function handleStaffing(req,res,{query,transaction}) {
     const links=path.match(/^\/api\/staffing\/assignments\/(\d+)\/link$/);
     const shares=path.match(/^\/api\/staffing\/assignments\/(\d+)\/shared$/);
     const groups=path.match(/^\/api\/staffing\/events\/(\d+)\/group$/);
-    const isEvent=path==='/api/staffing/events';
+    if(path==='/api/staffing/events')throw new StaffingError(409,'Prepare a escala pela Gestão de Eventos.');
     const entityRoute=roles || invites || responses || links || shares || groups;
-    if (!isEvent && !entityRoute) throw new StaffingError(404,'Rota de escala não encontrada.');
+    if (!entityRoute) throw new StaffingError(404,'Rota de escala não encontrada.');
     if (req.method!==(responses || groups ? 'PATCH' : 'POST')) throw new StaffingError(405,'Método inválido.');
     if (!allowedWrite(req)) throw new StaffingError(403,'Origem ou formato inválido.');
     const id=Number(entityRoute?.[1]);
-    if (!isEvent && !validId(id)) throw new StaffingError(400,'Identificador inválido.');
+    if (!validId(id)) throw new StaffingError(400,'Identificador inválido.');
+    const source=roles||groups?'SELECT $1::integer':invites?
+      'SELECT event_id FROM crm.staffing_roles WHERE id=$1':
+      'SELECT r.event_id FROM crm.staffing_assignments a JOIN crm.staffing_roles r ON r.id=a.role_id WHERE a.id=$1';
+    const bound=await query(`SELECT 1 FROM crm.operation_events WHERE staffing_event_id=(${source}) AND status<>'cancelled'`,[id]);
+    if(!bound.rows.length)throw new StaffingError(404,'Escala sem evento ativo.');
     const body=await bodyOf(req);
     let result;
-    if (isEvent) result=await createEvent(query,body);
-    else if (roles) result=await createRole(query,id,body);
+    if (roles) result=await createRole(query,id,body);
     else if (invites) result=await invite(query,id,body);
     else if (links) result=await issueLink(transaction,id);
     else if (shares) result=await markShared(transaction,id,body);

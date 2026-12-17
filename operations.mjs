@@ -211,7 +211,7 @@ async function overview(query) {
   const rows=await Promise.all([
     ...names.map(name=>query('SELECT * FROM crm.'+entities[name].table+' ORDER BY lower(name),id')),
     query(eventReadSql),
-    query('SELECT id,name,starts_at,ends_at,location FROM crm.staffing_events ORDER BY starts_at DESC,id DESC'),
+    query('SELECT id,name,starts_at,ends_at,location FROM crm.staffing_events s WHERE EXISTS (SELECT FROM crm.operation_events e WHERE e.staffing_event_id=s.id) ORDER BY starts_at DESC,id DESC'),
   ]);
   const data=Object.fromEntries([...names,'events','staffing'].map((name,index)=>[name,rows[index].rows]));
   if(data.events.length){
@@ -341,6 +341,8 @@ async function linkPartnerReference(query,resource,id,body) {
 async function saveEvent(query,id,values) {
   if (id) {
     const stored=await loadEvent(query,id);
+    // A produção pode ter preenchido a equipe após a abertura do formulário.
+    if (stored.staffing_event_id) values.staffing_event_id=stored.staffing_event_id;
     if(stored.deal_id && (values.deal_id!==stored.deal_id || Number(values.proposal_price)!==Number(stored.proposal_price))){
       const {rows:[link]}=await query(`SELECT coalesce(l.proposal_id,${quotedProposalSql}) AS proposal_id
         FROM crm.operation_events e LEFT JOIN crm.deal_event_links l ON l.event_id=e.id

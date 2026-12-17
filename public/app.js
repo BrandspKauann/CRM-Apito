@@ -20,14 +20,13 @@ const pages = {
   inventoryList: 'Estoque',
   partnerList: 'Parceiros e fornecedores',
   casting: 'Casting / equipe',
-  staffing: 'Escalas de eventos',
   automations: 'Automações',
   integrations: 'Integrações'
 };
 const navigationGroups = [
   {title: 'CRM', pages: ['dashboard']},
   {title: 'Comercial', pages: ['commercialInbox', 'leadOrigins', 'deals', 'commercialPipelines', 'commercialTasks', 'commercialConversations', 'whatsapp', 'contacts', 'companies', 'segments']},
-  {title: 'Operação', pages: ['eventManagement', 'serviceOrders', 'operations', 'venueList', 'inventoryList', 'partnerList', 'casting', 'staffing']},
+  {title: 'Operação', pages: ['eventManagement', 'serviceOrders', 'operations', 'venueList', 'inventoryList', 'partnerList', 'casting']},
   {title: 'Gestão', pages: ['finance', 'nfse', 'integrations', 'automations']}
 ];
 const commercialPages = ['commercialPipelines', 'commercialTasks', 'commercialInbox', 'commercialConversations'];
@@ -38,7 +37,7 @@ const operationViews = {
 const pageAnchors = {
   eventManagement: '#gestao-de-eventos', dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
   serviceOrders: '#ordens-de-servico',
-  partnerList: '#parceiros', casting: '#casting', staffing: '#escalas', whatsapp: '#whatsapp', automations: '#automacoes',
+  partnerList: '#parceiros', casting: '#casting', whatsapp: '#whatsapp', automations: '#automacoes',
   segments: '#segmentacao-de-contatos', nfse: '#notas-fiscais', deals: '#negocios', commercialTasks: '#tarefas'
 };
 function taskFromHash() {
@@ -84,7 +83,7 @@ const iconPaths = {
 };
 // Solid silhouettes and a second ink for the navigation emblems.
 const navEmblems = {
-  staffing: '<path d="M2 5h20v17H2z"/><path class="ink-cut" d="M4 10h16v10H4z"/><path class="ink-accent" d="M6 2h3v5H6zm9 0h3v5h-3zM7 12h4v3H7zm6 0h4v3h-4z"/>',
+
   automations: '<path d="M14 1 3 14h8l-1 9L22 9h-9z"/>',
   dashboard: '<path d="M2 3h2v17h18v2H2zM7 13h3v5H7zm5-4h3v9h-3z"/><path class="ink-accent" d="M17 5h4v13h-4z"/>',
   finance: '<path d="M2 5h19v4H2zm0 5h20v11H2z"/><path class="ink-accent" d="M14 12h9v7h-9z"/><circle class="ink-cut" cx="17" cy="15.5" r="1.2"/>',
@@ -119,6 +118,7 @@ const money = amount => Number(amount || 0).toLocaleString('pt-BR', { style: 'cu
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 let pageContextId = taskFromHash();
+if (location.hash === '#escalas') history.replaceState(null, '', pageAnchors.eventManagement);
 let page = pageContextId ? 'commercialTasks' : Object.keys(pageAnchors).find(key => pageAnchors[key] === location.hash) || 'dashboard';
 let data, editing, search = '';
 let crmDataLoad, crmRecordsLoad;
@@ -1237,7 +1237,6 @@ function draw() {
     inventoryList: 'Consulte o saldo, as reservas e as movimentações de cada item.',
     partnerList: 'Consulte parceiros e fornecedores e vincule-os a eventos ou itens de estoque.',
     casting: 'Cadastre e consulte a equipe que pode ser escalada para os eventos.',
-    staffing: 'Organize as vagas, os convites e as confirmações de cada evento.',
     automations: 'Crie fluxos para etapas e segmentos de negócios.',
     integrations: 'Acompanhe o status e reconecte os serviços usados pelo CRM.'
   })[page] || '';
@@ -1344,7 +1343,7 @@ function draw() {
       taskId:pageContextId, taskToolbar:page === 'commercialTasks' ? periodHost : undefined});
     return;
   }
-  if (page === 'staffing') { EventStaffing.mount($('#content'), data, directory, apiFetch, pageContextId); return; }
+
   if (page === 'automations') {
     AutomationFlows.mount($('#content'), {apiFetch, stages:data.stages, deals:data.deals});
     return;
@@ -2487,6 +2486,7 @@ $('#record-editor').onsubmit = async event => {
   }
 };
 window.addEventListener('hashchange', () => {
+  if (location.hash === '#escalas' && data) return changePage('eventManagement');
   const taskId = taskFromHash();
   if (taskId && data) changePage('commercialTasks', taskId);
 });

@@ -1334,7 +1334,6 @@ window.ApitoOperations = (() => {
         fieldSpec('contact_id','Contato do cliente','lookup',{rows:contacts}),
         fieldSpec('deal_id','Oportunidade no funil','lookup',{rows:deals}),
         fieldSpec('partner_id','Parceiro principal','select',{options:optionsFor(records.partners),numeric:true}),
-        fieldSpec('staffing_event_id','Escala vinculada','select',{options:optionsFor(records.staffing),numeric:true,placeholder:'Nenhuma escala'}),
         fieldSpec('proposal_price','Preço da proposta (R$)','number',{placeholder:'Calcular a partir dos itens e da margem'}),
         fieldSpec('target_margin','Margem desejada (%)','number',{defaultValue:33,max:'99.99'}),
         fieldSpec('tax_percent','Impostos (%)','number',{defaultValue:0,max:'99.99'}),
@@ -1346,6 +1345,7 @@ window.ApitoOperations = (() => {
     function renderEventEditor(row) {
       const newLabel=active==='budgets'?'Novo orçamento':'Novo evento';
       const edit=editor(row?'Editar evento':newLabel,eventFields(),row || editing?.mode,'Salvar evento',payload=>{
+        if (row) payload.staffing_event_id=row.staffing_event_id || null;
         mutate('/events'+(row?'/'+row.id:''),row?'PUT':'POST',payload,'Evento salvo.',value=>{
           selected=value.id ?? value.event?.id ?? row?.id;
           editing=null;
@@ -1386,29 +1386,6 @@ window.ApitoOperations = (() => {
       term.input.addEventListener('input',()=>{search=term.input.value;fill();});
       status.input.addEventListener('change',()=>{filter=status.input.value;fill();});
       fill();
-      content.append(section);
-      if (!budgets) renderUnlinkedStaffing();
-    }
-    function renderUnlinkedStaffing() {
-      const linked=new Set(records.events.map(event=>event.staffing_event_id));
-      const available=records.staffing.filter(event=>!linked.has(event.id));
-      if (!available.length) return;
-      const section=card();
-      const top=el('div',null,'ops-toolbar');
-      top.append(el('h2','Escalas sem planejamento'));
-      if (navigate) top.append(button('Ver todas as escalas',()=>navigate('staffing')));
-      section.append(top);
-      const list=el('div',null,'ops-list');
-      for (const schedule of available.slice(0,8)) {
-        const line=el('article',null,'ops-row');
-        const info=el('div',null,'ops-row-main');
-        info.append(el('h3',schedule.name),el('p',dateTime.format(new Date(schedule.starts_at))));
-        line.append(info,button('Planejar evento',()=>openEditor('event',null,{
-          name:schedule.name,starts_at:schedule.starts_at,ends_at:schedule.ends_at,staffing_event_id:schedule.id
-        })));
-        list.append(line);
-      }
-      section.append(list);
       content.append(section);
     }
     function clientName(event) {
@@ -1474,17 +1451,11 @@ window.ApitoOperations = (() => {
         ['Local',venue?.name || 'A definir'],
         ['Cliente',clientName(event)],
         ['Oportunidade',dealById.get(Number(event.deal_id))?.name],
-        ['Parceiro',nameOf(records.partners,event.partner_id)],
-        ['Escala',nameOf(records.staffing,event.staffing_event_id)]
+        ['Parceiro',nameOf(records.partners,event.partner_id)]
       ]);
       overview.append(related);
       if (event.notes) overview.append(el('p',event.notes,'ops-event-notes'));
-      if (event.staffing_event_id && navigate) {
-        overview.append(button('Abrir escala',()=>navigate('staffing',event.staffing_event_id)));
-      } else if (event.starts_at && event.ends_at) {
-        overview.append(button('Criar escala para este evento',()=>mutate('/events/'+event.id+'/staffing','POST',{},
-          'Escala vinculada ao evento.')));
-      }
+      if (navigate && event.won_deal_id) overview.append(button('Equipe na produção',()=>navigate('eventManagement',{eventId:event.id})));
       content.append(overview);
       if (editing?.type==='event') renderEventEditor(event);
       const budget=card('Precificação');

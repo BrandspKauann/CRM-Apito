@@ -204,10 +204,9 @@ const EventStaffing = (() => {
         };
         toolbar.append(picker);
       }
-      toolbar.append(action('Novo evento',openEventForm,{primary:true}));
       view.replaceChildren(toolbar);
       if (event) renderEvent(event);
-      else view.append(element('p','Crie um evento para organizar funções, vagas e convites.','staff-empty'));
+      else view.append(element('p','Nenhuma escala vinculada. Prepare a equipe na Gestão de Eventos.','staff-empty'));
     }
 
     function dialogFor(title) {
@@ -245,31 +244,6 @@ const EventStaffing = (() => {
       form.append(fields);
       modal.panel.append(form);
       return {form,body,save};
-    }
-
-    function openEventForm() {
-      const modal=dialogFor('Novo evento');
-      const {form,body}=dialogForm(modal,'Criar evento');
-      const name=field(body,'Nome do evento','text',true);
-      name.maxLength=160;
-      const start=field(body,'Início','datetime-local',true);
-      const end=field(body,'Término','datetime-local',true);
-      const where=field(body,'Local','text');
-      where.maxLength=250;
-      const url=field(body,'Link do grupo do WhatsApp (opcional)','url');
-      url.placeholder='https://chat.whatsapp.com/…';
-      url.maxLength=600;
-      form.onsubmit=event=>{
-        event.preventDefault();
-        if (!name.value.trim()) { name.focus(); modal.status.textContent='Informe o nome do evento.'; return; }
-        if (!(new Date(end.value)>new Date(start.value))) {
-          end.focus(); modal.status.textContent='Informe um término posterior ao início.'; return;
-        }
-        void change('/events','POST',{name:name.value.trim(),starts_at:new Date(start.value).toISOString(),
-          ends_at:new Date(end.value).toISOString(),location:where.value.trim(),group_url:url.value.trim()},
-          'Evento criado.',{modal,afterWrite:row=>{selectedId=row.id;roleFilter=statusFilter='';}});
-      };
-      showDialog(modal,name);
     }
 
     function openGroupForm(event) {

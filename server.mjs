@@ -82,8 +82,6 @@ const assets = {
   '/brain-segments.js': ['brain-segments.js','text/javascript'],
   '/brain-segments.css': ['brain-segments.css','text/css'],
   '/segments.js': ['segments.js','text/javascript'],
-  '/staffing.js': ['staffing.js','text/javascript'],
-  '/staffing.css': ['staffing.css','text/css'],
   '/staffing-cast.js': ['staffing-cast.js','text/javascript'],
   '/staffing-cast.css': ['staffing-cast.css','text/css'],
   '/gestao-eventos.js': ['gestao-eventos.js','text/javascript'],
