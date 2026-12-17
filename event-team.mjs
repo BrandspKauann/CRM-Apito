@@ -68,7 +68,27 @@ export async function eventTeam(query,eid){
      channels:[row.via_wa&&'whatsapp',row.via_email&&'email'].filter(Boolean),delivery:row.delivery});
   }
  }
- return {event:publicEvent,staffingId:sid,groupUrl:group_url||'',groupStatus,
+ // Antes da confirmação dos horários ainda não há vagas persistidas.
+ const preview=!sid && event.status==='confirmed' && (!event.startsAt||!event.endsAt);
+ if(preview){
+   const {rows}=await query(`SELECT p.snapshot->>'date' AS schedule,p.production->'lines' AS lines
+     FROM crm.deal_event_links l JOIN crm.deal_proposals p ON p.id=l.proposal_id
+     WHERE l.event_id=$1 AND p.decision='approved'`,[eid]);
+   publicEvent.proposalSchedule=rows[0]?.schedule||'';
+   const lines=rows[0]?.lines;
+   for(const line of Array.isArray(lines)?lines:[]){
+     if(!['staff','cast'].includes(line?.category))continue;
+     const name=String(line.name||'').replace(/^.* — /,'').trim().slice(0,120);
+     const qty=Number(line.quantity);
+     if(!name||!Number.isInteger(qty)||qty<1||qty>999)continue;
+     const fee=line.unitCost!=null&&Number.isFinite(Number(line.unitCost))?Number(line.unitCost):null;
+     const role=roles.get(name)||{id:null,name,capacity:0,fee,assignments:[]};
+     role.capacity+=qty;
+     if(role.fee!==fee)role.fee=null;
+     roles.set(name,role);
+   }
+ }
+ return {preview,event:publicEvent,staffingId:sid,groupUrl:group_url||'',groupStatus,
    emailReady:!!mail,whatsappReady:!!wa&&!!(await findConnectedWhatsAppAccount(query)),roles:[...roles.values()]};
 }
 

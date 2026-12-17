@@ -49,8 +49,8 @@ window.ApitoEventTeam = (() => {
     const canAttend = () => !simulation && ['confirmed','completed'].includes(team.event.status) && team.event.startsAt && new Date(team.event.startsAt)<=new Date();
     const canInvite = () => {
       const {status,startsAt,endsAt}=team.event;
-      return simulation || (record.won_deal_id && status==='confirmed' &&
-        new Date(startsAt)>new Date() && new Date(endsAt)>new Date(startsAt));
+      return !team.preview && (simulation || (record.won_deal_id && status==='confirmed' &&
+        new Date(startsAt)>new Date() && new Date(endsAt)>new Date(startsAt)));
     };
 
     function assignmentRow(a,role) {
@@ -93,7 +93,8 @@ window.ApitoEventTeam = (() => {
           </div>
         </li>`;
       }).join('');
-      const explanation = event.status==='cancelled'?'Evento cancelado.':
+      const explanation = team.preview?(event.proposalSchedule?'Proposta · '+event.proposalSchedule+'. ':'')+'Para convidar a equipe, confirme a data e os horários do evento.':
+        event.status==='cancelled'?'Evento cancelado.':
         event.status==='completed'||(event.startsAt && new Date(event.startsAt)<=new Date())?'O período de convites deste evento terminou.':
         !record.won_deal_id?'Os convites ficam disponíveis quando a oportunidade é marcada como ganha.':
         !eligible?'Confira a data de início e o término em Editar evento.':
@@ -110,7 +111,7 @@ window.ApitoEventTeam = (() => {
         </header>
         <div data-team-notice class="ge-status" role="status"></div>
         ${summary}
-        ${!eligible||!slots?`<div class="ge-team-empty">${esc(explanation)}</div>`:''}
+        ${!eligible||!slots?`<div class="ge-team-empty">${esc(explanation)}${team.preview?'<button type="button" class="ge-btn ge-primary" data-ge="edit">Definir horários</button>':''}</div>`:''}
         ${roles.length?`<ul class="ge-team-roles" aria-label="Vagas por função">${vacancyList}</ul>`:''}
         ${rows?`<h4 class="ge-sent-title">Profissionais e convites</h4><div class="ge-table-wrap"><table class="ge-table"><thead><tr><th>Profissional</th><th>Canal</th><th>Cachê</th><th>Convite</th><th>Presença</th></tr></thead><tbody>${rows}</tbody></table></div>`:''}
       </section>`;
