@@ -1535,11 +1535,13 @@ function renderGoogleIntegration(integration, config) {
 
 async function drawIntegrations() {
   const content = $('#content');
+  const smtp = document.createElement('article');
   const developer = document.createElement('div');
   const grid = document.createElement('div');
   grid.className = 'integration-grid';
   grid.innerHTML = '<p class="loading-state">Carregando integrações…</p>';
-  content.replaceChildren(developer,grid);
+  content.replaceChildren(smtp,developer,grid);
+  SmtpSettings.mount(smtp,{apiFetch});
   DeveloperIntegrations.mount(developer,{apiFetch});
   try {
     const response = await apiFetch('/api/integrations');

@@ -1,7 +1,7 @@
 import {randomBytes,createHash} from 'node:crypto';
 import {eventReadSql} from './operations.mjs';
 import {proposalPdf,money,formatDay} from './event-proposal-pdf.mjs';
-import {openAutomationSmtp} from './automation-smtp.mjs';
+import {openProposalSmtp} from './automation-smtp.mjs';
 import {openWhatsAppConversation,queueWhatsAppText,WhatsAppOutboxError} from './whatsapp-outbox.mjs';
 
 const uuid=/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
@@ -122,7 +122,7 @@ async function send(transaction,query,eventId,id,body,actor){
   if(prepared.previous)return {status:prepared.previous,detail:prepared.detail};
   let sender,started=false,status='failed',detail='';
   try{
-    sender=await openAutomationSmtp(query);
+    sender=await openProposalSmtp(query);
     if(!sender)problem(503,'Configure o SMTP empresarial nas integrações.');
     started=true;
     const sent=await sender.transport.sendMail({from:sender.username,to:prepared.destination,subject:'Proposta comercial '+prepared.code+' | Apito de Mestre',text:prepared.text,attachments:[{filename:prepared.code+'.pdf',content:prepared.pdf,contentType:'application/pdf'}]});
@@ -142,7 +142,7 @@ export async function handleEventProposals(req,res,{query,transaction,authentica
   const [,eventId,id,action]=match;
   try{
     if(req.method==='GET'&&id==='channels'){
-      const {rows:[state]}=await query("SELECT EXISTS(SELECT 1 FROM crm.automation_smtp_settings WHERE id=1) AS email, EXISTS(SELECT 1 FROM crm.whatsapp_connection WHERE id=1 AND state='connected' AND connected_account_id IS NOT NULL AND updated_at>=now()-interval '90 seconds') AS whatsapp");
+      const {rows:[state]}=await query("SELECT (EXISTS(SELECT 1 FROM crm.proposal_mail_settings WHERE id=1) OR EXISTS(SELECT 1 FROM crm.automation_smtp_settings WHERE id=1)) AS email, EXISTS(SELECT 1 FROM crm.whatsapp_connection WHERE id=1 AND state='connected' AND connected_account_id IS NOT NULL AND updated_at>=now()-interval '90 seconds') AS whatsapp");
       json(res,200,state);
     }else if(req.method==='GET'&&id==='contacts'){
       const term=(url.searchParams.get('q')||'').trim().slice(0,100);

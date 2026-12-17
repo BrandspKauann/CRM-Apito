@@ -2,7 +2,7 @@ import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {buildProduction,modelForProduct,loadProductionModels} from './production-models.mjs';
 import {calculateProduction} from './public/production-pricing.js';
 import {catalogDescription} from './catalog-description.mjs';
-import {openAutomationSmtp} from './automation-smtp.mjs';
+import {openProposalSmtp} from './automation-smtp.mjs';
 import {openWhatsAppConversation,queueWhatsAppText} from './whatsapp-outbox.mjs';
 import {proposalPdf,formatDay} from './event-proposal-pdf.mjs';
 import {classifyEvent,validCompany} from './deploy/apitinho/event-types.mjs';
@@ -79,7 +79,7 @@ const dealSql=`SELECT d.id,d.name,d.amount,d.stage,d.contact,co.name AS company,
   l.event_id AS "eventId" FROM crm.deals d LEFT JOIN brain.companies co ON co.id=d.company
   LEFT JOIN crm.deal_event_links l ON l.deal_id=d.id WHERE NOT EXISTS(SELECT FROM crm.deal_archives ar WHERE ar.deal_id=d.id) AND `;
 const catalogSql='SELECT id,name,description,category,unit,price,cost,source_id FROM crm.operation_catalog ORDER BY lower(name),id';
-const channelSql=`SELECT EXISTS(SELECT FROM crm.automation_smtp_settings WHERE id=1) AS email,
+const channelSql=`SELECT (EXISTS(SELECT FROM crm.proposal_mail_settings WHERE id=1) OR EXISTS(SELECT FROM crm.automation_smtp_settings WHERE id=1)) AS email,
   EXISTS(SELECT FROM crm.whatsapp_connection WHERE id=1 AND state='connected' AND connected_account_id IS NOT NULL
          AND updated_at>=now()-interval '90 seconds')
   AND NOT EXISTS(SELECT FROM pg_trigger WHERE tgrelid='crm.whatsapp_outbox'::regclass
@@ -189,7 +189,7 @@ async function send(deps,proposalId,body,manual,actor){
   if(prepared.status)return prepared;
   let sender,started=false,status='failed';
   try{
-    sender=await openAutomationSmtp(deps.query);
+    sender=await openProposalSmtp(deps.query);
     if(sender){
       started=true;
       const result=await sender.transport.sendMail({from:sender.username,to:prepared.destination,subject:'Apito de Mestre | Proposta '+prepared.code,

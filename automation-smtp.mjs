@@ -38,17 +38,17 @@ function associatedData(username) {
   return Buffer.from('crm-apito/automation-smtp/v1\n' + username);
 }
 
-function seal(password, username) {
+function seal(password, username, key=channelKey()) {
   const nonce = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', channelKey(), nonce);
+  const cipher = createCipheriv('aes-256-gcm', key, nonce);
   cipher.setAAD(associatedData(username));
   const value = Buffer.concat([cipher.update(password, 'utf8'), cipher.final()]);
   return Buffer.concat([nonce, cipher.getAuthTag(), value]).toString('base64');
 }
 
-function unseal(value, username) {
+function unseal(value, username, key=channelKey()) {
   const data = Buffer.from(value, 'base64');
-  const decipher = createDecipheriv('aes-256-gcm', channelKey(), data.subarray(0, 12));
+  const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12));
   decipher.setAAD(associatedData(username));
   decipher.setAuthTag(data.subarray(12, 28));
   return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString('utf8');
@@ -132,4 +132,55 @@ export async function saveAutomationSmtp(query, body, {actor, createTransport = 
     throw new AutomationSmtpError('O SMTP foi atualizado enquanto você configurava. Reabra os dados e tente novamente.', 409);
   }
   return {configured:true, canConfigure:true, ...result.rows[0]};
+}
+
+// O remetente de propostas tem credencial e contexto próprios.
+function proposalKey() {
+  return createHmac('sha256', channelKey()).update('crm-apito/proposals/v1').digest();
+}
+function mailContext({host,username,port}){
+  if(!smtpHosts.has(host))throw new AutomationSmtpError('Escolha Google ou Hostinger.');
+  return [username,host,port].join('\n');
+}
+export function sealProposalPassword(password,settings) {
+  return seal(password,mailContext(settings),proposalKey());
+}
+export function proposalPassword(row){
+  try {
+    return unseal(row.password_encrypted,mailContext(row),proposalKey());
+  }catch{
+    throw new AutomationSmtpError('Não foi possível abrir a credencial protegida. Informe a senha novamente.',503);
+  }
+}
+
+export const proposalMailColumns='host,port,username,revision,updated_at AS "updatedAt"';
+export async function readProposalMailbox(query){
+  const {rows:[row]}=await query('SELECT '+proposalMailColumns+',password_encrypted FROM crm.proposal_mail_settings WHERE id=1');
+  return row;
+}
+
+// Reabre a sessão a cada envio. Só há uma nova tentativa antes do envelope SMTP.
+// Uma queda durante DATA pode significar entrega e nunca é repetida aqui.
+export async function openProposalSmtp(query,createTransport=nodemailer.createTransport) {
+  const row=await readProposalMailbox(query);
+  if(!row)return openAutomationSmtp(query,createTransport);
+  const settings={...row,password:proposalPassword(row)};
+  let active=createSmtpTransport(settings,createTransport);
+  const transport={
+    close(){ active.close(); },
+    async sendMail(message){
+      try{return await active.sendMail(message);}
+      catch(error){
+        if(!/^(?:CONN|EHLO|HELO|STARTTLS)$/i.test(error?.command||'') ||
+          !['ETIMEDOUT','ESOCKET','ECONNECTION','ECONNRESET','EAI_AGAIN','EDNS'].includes(error.code) ||
+          error.responseCode)throw error;
+        active.close();
+        const latest=await readProposalMailbox(query);
+        if(!latest || latest.revision!==row.revision)throw error;
+        active=createSmtpTransport(settings,createTransport);
+        return active.sendMail(message);
+      }
+    }
+  };
+  return {transport,username:row.username};
 }

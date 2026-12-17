@@ -41,6 +41,7 @@ test('ciclo completo no Postgres isolado, incluindo decisão, ganho repetido, pr
     CREATE TABLE crm.commercial_deal_pipelines(deal_id int PRIMARY KEY,pipeline_id int);
     CREATE TABLE crm.commercial_pipelines(id int,is_main boolean);
     CREATE TABLE crm.automation_smtp_settings(id int);
+    CREATE TABLE crm.proposal_mail_settings(id int);
     CREATE TABLE crm.whatsapp_connection(id int,state text,updated_at timestamptz,connected_account_id text);
     CREATE TABLE crm.whatsapp_outbox(id int PRIMARY KEY,status text);
     CREATE TABLE crm.staffing_events(id int PRIMARY KEY,name text,starts_at timestamptz, ends_at timestamptz,location text);

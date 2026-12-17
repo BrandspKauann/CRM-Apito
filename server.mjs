@@ -1,6 +1,7 @@
 import {handleBrainSegments} from './brain-segments-api.mjs';
 import {deleteContactSegment, listContactSegments, segmentData, validContactSegmentId, validSegment, saveSegment} from './contact-segments.mjs';
 import {rulesApi,writeDeal} from './automations.mjs';
+import {handleSmtpIntegration} from './smtp-integration.mjs';
 import {handleAutomationFlows} from './automation-flow-api.mjs';
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -52,6 +53,8 @@ const assets = {
   '/documentacao-api.css': ['documentacao-api.css','text/css'],
   '/documentacao-api.js': ['documentacao-api.js','text/javascript'],
   '/openapi.json': ['openapi.json','application/json'],
+  '/smtp-settings.js': ['smtp-settings.js','text/javascript'],
+  '/smtp-settings.css': ['smtp-settings.css','text/css'],
   '/developer-integrations.js': ['developer-integrations.js','text/javascript'],
   '/developer-integrations.css': ['developer-integrations.css','text/css'],
   '/favicon.png': ['favicon.png', 'image/png'],
@@ -199,6 +202,7 @@ export async function handler(req, res) {
     if (await handlePublicEventProposal(req, res, eventDeps)) return;
     if (await handlePublicDealProposal(req,res,eventDeps)) return;
     if (!await requireAuth(req, res)) return;
+    if (await handleSmtpIntegration(req,res,eventDeps)) return;
     if (await handleEventTeam(req,res,eventDeps)) return;
     if (await handleDealProposals(req,res,eventDeps)) return;
     if (await handleServiceOrders(req,res,eventDeps)) return;
