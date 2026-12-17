@@ -3,6 +3,8 @@ window.StaffingCast = (() => {
   const pageSize = 10;
   const normalize = text => String(text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR').trim();
   const roleKey = role => normalize(role).replace(/\s+/g,' ');
+  const allRoles = member => [member.role,...(member.skills ?? [])];
+  const roleChoices = members => new Map(members.flatMap(allRoles).filter(roleKey).map(title=>[roleKey(title),title]));
   const compareNames = new Intl.Collator('pt-BR', {sensitivity:'base',numeric:true}).compare;
   const formatCount = new Intl.NumberFormat('pt-BR');
   const icons = {
@@ -102,6 +104,13 @@ window.StaffingCast = (() => {
     if (glyph) node.prepend(icon(glyph));
     return node;
   }
+  function memberRoles(member) {
+    const main=badge(member.role,'case','casting-role');
+    if (!member.skills?.length) return main;
+    const stack=el('div',null,'casting-roles');
+    stack.append(main,el('small','Também atua em '+member.skills.join(' · '),'casting-secondary-roles'));
+    return stack;
+  }
   function memberStatus(member) {
     const node=badge(member.active?'Ativo':'Inativo',null,'casting-status');
     node.dataset.active=String(member.active);
@@ -133,7 +142,7 @@ window.StaffingCast = (() => {
     const stats = [
       ['active','Profissionais ativos','people'],
       ['scheduled_this_month','Escalados no mês','calendar', 'Profissionais ativos com pelo menos uma escala confirmada neste mês.'],
-      ['roles','Funções cadastradas','star','Funções da equipe ativa.'],
+      ['roles','Funções cadastradas','star','Funções principais e competências adicionais da equipe ativa.'],
       ['available_this_month','Disponíveis','refresh','Profissionais ativos sem escala confirmada neste mês.']
     ];
     const statValues = new Map(stats.map(([key,label,glyph,description])=>{
@@ -220,7 +229,7 @@ window.StaffingCast = (() => {
     }
     function updateRoles() {
       const previous=roles.value;
-      const options=new Map(members.map(member=>[roleKey(member.role),member.role]));
+      const options=roleChoices(members);
       roles.replaceChildren(new Option('Todas as funções',''),
         ...[...options].filter(([key])=>key).sort((a,b)=>compareNames(a[1],b[1])).map(([key,name])=>new Option(name,key)));
       roles.value=options.has(previous)?previous:'';
@@ -276,7 +285,7 @@ window.StaffingCast = (() => {
       header.append(heading);
       const body=table.createTBody();
       for (const member of visible) {
-        const values=[memberIdentity(member),badge(member.role,'case','casting-role'),
+        const values=[memberIdentity(member),memberRoles(member),
           contactLink(member.phone,'phone'),contactLink(member.email,'email'),memberStatus(member),memberActions(member)];
         const row=body.insertRow();
         for (const [index,value] of values.entries()) {
@@ -298,7 +307,7 @@ window.StaffingCast = (() => {
         const controls=el('div',null,'casting-card-footer');
         details.append(contactLink(member.phone,'phone'),contactLink(member.email,'email'));
         controls.append(memberStatus(member),memberActions(member));
-        card.append(memberIdentity(member),badge(member.role,'case','casting-role'),details,controls);
+        card.append(memberIdentity(member),memberRoles(member),details,controls);
         grid.append(card);
       }
       return grid;
@@ -341,9 +350,9 @@ window.StaffingCast = (() => {
       const digits=/^\+?[\d .()-]+$/.test(term)?term.replace(/\D/g,''):'';
       const visible=members.filter(member=>{
         if (status.value!=='all' && member.active!==(status.value==='active')) return false;
-        if (roles.value && roleKey(member.role)!==roles.value) return false;
+        if (roles.value && !allRoles(member).some(title=>roleKey(title)===roles.value)) return false;
         if (availability.value && !member[availability.value]) return false;
-        return !term || normalize([member.name,member.role,member.email,member.phone].join(' ')).includes(term) ||
+        return !term || normalize([member.name,...allRoles(member),member.email,member.phone].join(' ')).includes(term) ||
           (digits && String(member.phone ?? '').replace(/\D/g,'').includes(digits));
       }).sort((a,b)=>{
         const compare=orderBy==='active'?Number(b.active)-Number(a.active):compareNames(a[orderBy] ?? '',b[orderBy] ?? '');
@@ -448,7 +457,71 @@ window.StaffingCast = (() => {
       const name=field(details,'Nome',{name:'name',type:'text',required:true,maxLength:200,value:member?.name ?? ''});
       const phone=field(details,'Telefone (opcional)',{name:'phone',type:'tel',maxLength:40,value:member?.phone ?? ''});
       const email=field(details,'E-mail (opcional)',{name:'email',type:'email',maxLength:254,value:member?.email ?? ''});
-      const role=field(fields,'Função',{name:'role',type:'text',required:true,maxLength:120,value:member?.role ?? ''});
+      const choices=roleChoices(members);
+      if (member) choices.set(roleKey(member.role),member.role);
+      const role=filterSelect(fields,'Função principal',[
+        ['Selecione a função',''],
+        ...[...choices.values()].sort(compareNames).map(title=>[title,title])
+      ]);
+      role.name='role';
+      role.required=true;
+      role.value=member?.role ?? '';
+      const addRole=new Option('+ Cadastrar outra função','');
+      role.add(addRole);
+      const custom=field(fields,'Nova função',{type:'text',maxLength:120,placeholder:'Ex.: Palestrante'});
+      const adding=()=>role.selectedOptions[0]===addRole;
+      function toggleCustom(){
+        custom.parentElement.style.display=adding()?'':'none';
+        custom.disabled=!adding();
+        custom.required=adding();
+        if (adding()) custom.focus();
+      }
+      const primaryTitle=()=>adding()?custom.value.trim().replace(/\s+/g,' '):role.value.trim();
+      const skills=new Map((member?.skills ?? []).map(title=>[roleKey(title),title]));
+      const extra=el('div',null,'casting-skills');
+      const skillInput=field(extra,'Competências adicionais (opcional)',{
+        type:'text',maxLength:120,placeholder:'Selecione ou digite outra função',autocomplete:'off'
+      });
+      const suggestions=el('datalist');
+      suggestions.id='casting-skill-options';
+      skillInput.setAttribute('list',suggestions.id);
+      const skillHelp=el('small','Inclua apenas funções que a pessoa pode exercer. Elas também entram nas sugestões da produção.');
+      skillHelp.id='casting-skill-help';
+      skillInput.setAttribute('aria-describedby',skillHelp.id);
+      const selectedSkills=el('div',null,'casting-skill-tags');
+      selectedSkills.setAttribute('aria-live','polite');
+      const addSkill=button('Adicionar',()=>{appendSkill();skillInput.focus();},{glyph:'plus'});
+      extra.append(addSkill,suggestions,skillHelp,selectedSkills);
+      fields.append(extra);
+      function renderSkills() {
+        const primary=roleKey(primaryTitle());
+        suggestions.replaceChildren(...[...choices].filter(([key])=>key!==primary&&!skills.has(key))
+          .map(([,title])=>title).sort(compareNames).map(title=>new Option(title,title)));
+        selectedSkills.replaceChildren();
+        for (const [key,title] of skills) {
+          if (key===primary) continue;
+          const remove=button(title+' ×',()=>{skills.delete(key);renderSkills();skillInput.focus();});
+          remove.setAttribute('aria-label','Remover competência '+title);
+          selectedSkills.append(remove);
+        }
+      }
+      function appendSkill() {
+        const title=skillInput.value.trim().replace(/\s+/g,' ');
+        const key=roleKey(title);
+        if (key && key!==roleKey(primaryTitle()) && !skills.has(key)) skills.set(key,choices.get(key)||title);
+        skillInput.value='';
+        renderSkills();
+      }
+      skillInput.onkeydown=event=>{
+        if (event.key==='Enter' && !event.isComposing) {
+          event.preventDefault();
+          appendSkill();
+        }
+      };
+      role.onchange=()=>{toggleCustom();renderSkills();};
+      custom.oninput=renderSkills;
+      toggleCustom();
+      renderSkills();
       let linked, active, linkSearch;
 
       const save=el('button',member?'Salvar alterações':linkOnly?'Vincular profissional':'Cadastrar profissional','casting-button casting-primary');
@@ -523,8 +596,10 @@ window.StaffingCast = (() => {
       form.addEventListener('submit',event=>{
         event.preventDefault();
         if (submitting || (linkOnly && !linked)) return;
-        if (!role.value.trim() || (!linked && !name.value.trim())) {
-          (!linked && !name.value.trim()?name:role).focus();
+        const selected=primaryTitle();
+        const roleName=choices.get(roleKey(selected))||selected;
+        if (!roleName || (!linked && !name.value.trim())) {
+          (!linked && !name.value.trim()?name:adding()?custom:role).focus();
           setNotice('Informe o nome e a função.','error',message);
           return;
         }
@@ -533,8 +608,11 @@ window.StaffingCast = (() => {
           ? Object.fromEntries(Object.entries(personal).filter(([key,value])=>value!==(member[key] ?? '').trim()))
           : personal;
         if (!linked && Object.hasOwn(changed,'email') && !email.reportValidity()) return;
-        const payload=linked?{contact_id:Number(linked.id),role:role.value.trim()}:{...changed};
-        if (!member || role.value.trim()!==member.role) payload.role=role.value.trim();
+        const payload=linked?{contact_id:Number(linked.id)}:{...changed};
+        if (!member || roleName!==member.role) payload.role=roleName;
+        if (skillInput.value.trim()) appendSkill();
+        const additional=[...skills.values()].filter(title=>roleKey(title)!==roleKey(roleName));
+        if (JSON.stringify(additional)!==JSON.stringify(member?.skills ?? [])) payload.skills=additional;
         if (member && active.checked!==member.active) payload.active=active.checked;
         if (!Object.keys(payload).length) return close();
         void saveMember(member,payload,message,dialog,!linked && Object.keys(changed).length>0,trigger);

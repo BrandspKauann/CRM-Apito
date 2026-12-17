@@ -19,7 +19,8 @@ test('pede empresa apenas no contexto empresarial',async()=>{
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {PDFDocument} from 'pdf-lib'
-import {coach,quotePdf} from './quote.mjs'
+import {quotePdf} from './quote.mjs'
+import {coach} from './legacy-prompts.fixture.mjs'
 import {v9Html} from './v9.mjs'
 import {classifyEvent} from './event-types.mjs'
 import prices from './prices.json' with {type:'json'}
@@ -39,7 +40,7 @@ test('perfis antigos geram somente títulos de catálogo e preservam o tipo corr
    assert.equal(r.profile.evento,title)
    assert.equal(r.profile.tipoEventoId,id)
    const html=v9Html(p,r.items,'AP-TEST')
-   assert.ok(html.includes('<b>'+title+'</b>'))
+   assert.ok(html.includes('<small>'+title+'</small>'))
    assert.ok(!html.includes(raw))
  }
  assert.equal(run({evento:'Quero casar em dezembro',empresa:'',servico:'Team building'}).profile.empresa,'')
@@ -73,13 +74,17 @@ test('Excel, som e repetição',()=>{
 test('nenhuma proposta indevida',()=>{
  for(const r of [run({servico:'outro'}),run({infraestrutura:'talvez'}),run({canal:'email'}),run({}, {},'não quero proposta'),run({}, {},'parar','opt_out'),run({}, {},'oi','humano')])assert.ok(!r.items)
 })
-test('18 PDFs com leitura válida',async()=>{
+test('V9 completo para os 18 serviços, inclusive em casamentos',async()=>{
  assert.equal(Object.keys(prices).length,18)
  for(const servico of Object.keys(prices)){
  const r=run({servico})
  assert.equal(r.items[0].name,servico)
- const pdf=await quotePdf(r.profile,r.items,'AP-1')
- assert.equal((await PDFDocument.load(pdf)).getPageCount(),/din[aâ]mica|team building/i.test(servico)?5:3)
+ const wedding={...r.profile,evento:'Casamento',empresa:''}
+ const html=v9Html(wedding,r.items,'AP-1')
+ assert.match(html,/<small>Casamento<\/small>/)
+ for(const section of ['A causa que defendemos','Método RITMO','Conteúdo programático','Conheça nossas experiências','Vídeos de apresentação','Infraestrutura técnica','Investimento e pagamento','Ana Rosa'])assert.ok(html.includes(section),servico+' · '+section)
+ const pdf=await quotePdf(wedding,r.items,'AP-1')
+ assert.equal((await PDFDocument.load(pdf)).getPageCount(),5,servico)
  }
 })
 

@@ -145,7 +145,10 @@ window.ApitoGestaoEventos = (() => {
     }
     function costs(e){
       const value=v=>v==null?'A conferir':brl(v);
-      return section('Produção e ordem de serviço',facts([
+      const breakdown=e.has_production&&e.estimated_cost!=null?[
+        ['Custos diretos',value(e.production_direct)],['Comissão de vendas',value(e.production_commission)],['Imposto da nota fiscal',value(e.production_tax)]
+      ]:[];
+      return section('Produção e ordem de serviço',facts([...breakdown,
         ['Custo previsto',value(e.estimated_cost)],['Resultado previsto',value(e.production_profit)],
         ['Margem prevista',e.net_margin==null?'A conferir':decimal.format(e.net_margin)+'%'],
         ['Custo realizado',value(e.actual_production_cost)],['Resultado realizado',value(e.actual_production_profit)]
@@ -153,16 +156,25 @@ window.ApitoGestaoEventos = (() => {
         '<div class="ge-panel-foot">'+button('order','Editar produção e gerar OS','file','ge-primary')+'</div>');
     }
     function budget(e) {
-      const totals=[['Custo estimado',e.estimated_cost==null?'A conferir':brl(e.estimated_cost)],['Impostos',decimal.format(e.tax_percent||0)+'%'],['Comissão',decimal.format(e.commission_percent||0)+'%'],['Margem desejada',decimal.format(e.target_margin??33)+'%'],[e.has_production?'Venda sugerida':'Preço mínimo',e.suggested_price==null?'A conferir':brl(e.suggested_price)]];
+      const charges=e.has_production?
+        [['Imposto incluso',e.estimated_cost==null?'A conferir':brl(e.production_tax)],['Comissão inclusa',e.estimated_cost==null?'A conferir':brl(e.production_commission)]]:
+        [['Impostos',decimal.format(e.tax_percent||0)+'%'],['Comissão',decimal.format(e.commission_percent||0)+'%']];
+      const totals=[['Custo estimado',e.estimated_cost==null?'A conferir':brl(e.estimated_cost)],...charges,['Margem desejada',decimal.format(e.target_margin??33)+'%'],[e.has_production?'Venda sugerida':'Preço mínimo',e.suggested_price==null?'A conferir':brl(e.suggested_price)]];
       const items=e.items||[];
       return '<div class="ge-detail-grid">'+section('Composição do orçamento',items.length?'<div class="ge-table-wrap"><table class="ge-table"><thead><tr><th>Item</th><th>Qtd.</th><th>Custo unit.</th><th>Preço unit.</th><th></th></tr></thead><tbody>'+items.map(i=>'<tr><td><b>'+esc(i.name)+'</b></td><td>'+decimal.format(i.quantity)+'</td><td>'+brl(i.unit_cost)+'</td><td>'+brl(i.unit_price)+'</td><td><button type="button" class="ge-round" data-ge="item" data-id="'+esc(i.id)+'" aria-label="Editar '+esc(i.name)+'">'+icon('edit')+'</button></td></tr>').join('')+'</tbody></table></div>':blank('Nenhum item no orçamento','Adicione equipe, equipamentos ou serviços para compor o preço.','layers'),button('item','Adicionar item','plus'))+
         section('Precificação',facts(totals)+'<div class="ge-total"><span>Valor da proposta</span><strong>'+brl(price(e))+'</strong></div>'+(e.net_margin!=null?'<p class="ge-footnote '+(Number(e.net_margin)<Number(e.target_margin)?'ge-warning':'')+'">Margem calculada de '+decimal.format(e.net_margin)+'%.</p>':'')+'<div class="ge-panel-foot">'+(['draft','quoted'].includes(e.status)?button('travel','Custos por cidade','pin'):'')+button('edit','Ajustar valores','edit')+'</div>')+'</div>';
+    }
+    function forecastNotice(e) {
+      if(!workflow?.confirmation||!e.forecast_outdated)return '';
+      return '<div class="ge-panel-foot"><p class="ge-footnote ge-warning">Os custos da produção mudaram desde a última previsão.</p>'+
+        button('reconcile','Atualizar previsão','refresh')+'</div>';
     }
     function confirmation(e) {
       if(workflowError)return '<p class="ge-notes">'+esc(workflowError)+'</p><div class="ge-panel-foot">'+button('retry','Tentar novamente','refresh')+'</div>';
       if(!workflow)return '<p class="ge-notes" role="status">Consultando a venda…</p>';
       const confirmed=!!workflow?.confirmation;
-      if(confirmed)return '<div class="ge-info"><span class="ge-tile-icon">'+icon('check')+'</span><div><strong>Venda confirmada</strong><p>'+esc(date(workflow.confirmation.confirmedAt))+' · '+brl(workflow.confirmation.price)+'</p></div></div>';
+      if(confirmed)return '<div class="ge-info"><span class="ge-tile-icon">'+icon('check')+'</span><div><strong>Venda confirmada</strong><p>'+esc(date(workflow.confirmation.confirmedAt))+' · '+brl(workflow.confirmation.price)+'</p></div></div>'+forecastNotice(e);
+      if(e.has_production&&e.estimated_cost==null&&!['cancelled','completed'].includes(e.status))return '<p class="ge-notes">Complete a ficha de produção para preparar as reservas e o financeiro.</p>'+button('order','Conferir custos','file');
       return '<div class="ge-panel-foot">'+(['cancelled','completed'].includes(e.status)?tag(e):button('confirm',e.won_deal_id?'Preparar reservas e financeiro':'Confirmar venda','check','ge-primary'))+'</div>';
     }
     function production(e) {
@@ -175,7 +187,7 @@ window.ApitoGestaoEventos = (() => {
       const received=Number(e.actual_revenue)||0,paid=Number(e.actual_cost)||0,estimate=Number(e.estimated_cost)||0,quoted=Number(workflow?.confirmation?.price??price(e));
       const max=Math.max(1,received,paid,estimate,quoted);
       const bar=(label,planned,actual)=>'<div class="ge-comparison-row"><strong>'+label+'</strong><div>'+[['Previsto',planned],['Realizado',actual]].map(([kind,value])=>'<div class="ge-bar"><span>'+kind+'</span><i><b class="'+(kind==='Realizado'?'ge-actual':'')+'" style="width:'+Math.round(value/max*100)+'%"></b></i><em>'+brl(value)+'</em></div>').join('')+'</div></div>';
-      return section('Previsto e realizado','<div class="ge-comparison">'+bar('Receitas',quoted,received)+bar('Custos operacionais',estimate,paid)+'</div>');
+      return section('Previsto e realizado','<div class="ge-comparison">'+bar('Receitas',quoted,received)+bar('Custos operacionais',estimate,paid)+'</div>'+forecastNotice(e));
     }
     function finance(e) {
       const expenses=e.expenses||[];
@@ -295,20 +307,32 @@ window.ApitoGestaoEventos = (() => {
     }
     function editExpense(e,id){
       const x=lookup(e.expenses||[],id)||{};
-      openModal(x.id?'Editar lançamento':'Novo lançamento',field('Descrição','description',x.description,'text','required maxlength="240"',true)+
+      const managed=x.sale_forecast&&x.kind==='expense';
+      const form=openModal(x.id?'Editar lançamento':'Novo lançamento',(managed?'<p class="ge-wide ge-notes">A previsão acompanha a ficha de produção. Para registrar um pagamento, selecione Realizado e informe o valor pago.</p>':'')+field('Descrição','description',x.description,'text','required maxlength="240"',true)+
         select('Tipo','kind',[['expense','Despesa'],['revenue','Receita']],x.kind)+select('Situação','status',[['planned','Previsto'],['realized','Realizado']],x.status)+
         field('Valor (R$)','amount',x.amount,'number','required min=".01" step=".01"')+field('Vencimento ou baixa','occurred_on',x.occurred_on?.slice(0,10),'date')+
         field('Categoria','category',x.category,'text','maxlength="120"')+select('Fornecedor ou parceiro','partner_id',namedOptions(records.partners,'Sem parceiro'),x.partner_id),'Salvar lançamento',async v=>{
           await request('/api/operations/events/'+e.id+'/expenses'+(x.id?'/'+x.id:''),x.id?'PUT':'POST',v);
         });
+      if(managed){
+        form.elements.kind.querySelector('[value="revenue"]').disabled=true;
+        const adjust=()=>{
+          const locked=form.elements.status.value==='planned';
+          form.elements.amount.readOnly=locked;
+          if(locked)form.elements.amount.value=x.amount;
+        };
+        form.elements.status.onchange=adjust;
+        adjust();
+      }
     }
-    function confirmEvent(e){
-      const action=e.won_deal_id?'Preparar reservas e financeiro':'Confirmar venda';
-      const description=e.won_deal_id?'A equipe vem da proposta. Confira o vencimento antes de gerar as reservas e previsões financeiras.':'Registre o aceite para preparar as reservas e as previsões financeiras do evento.';
-      openModal(action,'<div class="ge-wide ge-confirm"><h3>'+esc(e.name)+'</h3><strong>'+brl(price(e))+'</strong><p>'+description+'</p></div>'+
-        field('Vencimento do recebimento','dueOn','','date','',true),
+    function confirmEvent(e,reconcile=false){
+      const action=reconcile?'Atualizar previsão':e.won_deal_id?'Preparar reservas e financeiro':'Confirmar venda';
+      const description=reconcile?'Atualize a despesa prevista com a ficha de produção. Pagamentos e lançamentos manuais serão preservados.':e.won_deal_id?'A equipe vem da proposta. Confira o vencimento antes de gerar as reservas e previsões financeiras.':'Registre o aceite para preparar as reservas e as previsões financeiras do evento.';
+      openModal(action,'<div class="ge-wide ge-confirm"><h3>'+esc(e.name)+'</h3><strong>Venda de '+brl(price(e))+'</strong><p>Custo previsto de '+brl(e.estimated_cost)+' com comissão e imposto inclusos.</p><p>'+description+'</p></div>'+
+        (reconcile?'':field('Vencimento do recebimento','dueOn','','date','',true)),
         action,async values=>{
           await request('/api/event-workflow/'+e.id+'/confirm','POST',{confirm:true,expectedPrice:price(e).toFixed(2),...(values.dueOn?{dueOn:values.dueOn}:{})});
+          if(reconcile)return 'Previsão de despesas atualizada.';
           return e.won_deal_id?'Reservas e previsões financeiras preparadas.':'Venda confirmada.';
         });
     }
@@ -329,6 +353,7 @@ window.ApitoGestaoEventos = (() => {
       if(a==='item')editItem(e,id);
       if(a==='expense')editExpense(e,id);
       if(a==='confirm')confirmEvent(e);
+      if(a==='reconcile'&&workflow?.confirmation)confirmEvent(e,true);
       if(a==='finish')openModal('Concluir evento','<div class="ge-wide ge-confirm"><h3>'+esc(e.name)+'</h3><p>Encerrar a produção e marcar o evento como concluído?</p>'+facts([['Receitas realizadas',brl(e.actual_revenue)],['Despesas realizadas',brl(e.actual_cost)],['Saldo realizado',brl(e.actual_balance)]])+'</div>','Concluir evento',async()=>{await request('/api/event-workflow/'+e.id+'/complete','POST',{confirm:true});return 'Evento concluído.';});
       if(a==='travel')window.EventTravel.open({...e,venue_city:venue(e)?.city},{apiFetch,onSaved:()=>refresh()});
       if(a==='operations')navigate('operations',{eventId:e.id,focusFinance:false});

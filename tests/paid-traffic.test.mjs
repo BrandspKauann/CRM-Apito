@@ -26,6 +26,7 @@ test('PostgreSQL atribui uma venda apenas uma vez com duas propostas, dois lanç
       CREATE TABLE crm.operation_expenses(event_id int,kind text,status text,amount numeric,occurred_on date);
       CREATE TABLE crm.commercial_inbox(id int,source text,status text,phone text,email text,created_at timestamptz,
         attribution jsonb,converted_deal_id int);
+      CREATE TABLE crm.deal_archives(deal_id int PRIMARY KEY);
       CREATE TABLE crm.deals(id int,stage text,amount numeric,lead_origin_override text,follow_up_on date);
       CREATE TABLE crm.integration_configs(provider text,base_url text);
       CREATE TABLE kommo_import.sync_state(account_id int,stream text,cursor jsonb);

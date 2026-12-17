@@ -36,7 +36,10 @@ services:
       timeout: 5s
       retries: 3
   pdf:
-    image: ${APITINHO_IMAGE:-apitinho-test-assistant}
+    build:
+      context: .
+      target: renderer
+    image: ${APITINHO_PDF_IMAGE:-apitinho-test-pdf}
     pull_policy: never
     command: ["node", "pdf-worker.mjs"]
     init: true

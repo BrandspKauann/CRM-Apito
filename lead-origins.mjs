@@ -2,11 +2,11 @@ import {openGoogleReporting} from './google-integrations.mjs';
 import {saveIntegrationSnapshot} from './integration-snapshots.mjs';
 
 const timeZone = 'America/Sao_Paulo';
-import {originForAttribution, websiteAttribution} from './lead-presentation.mjs';
+import {originForAttribution, websiteAttribution,leadPresentation} from './lead-presentation.mjs';
 export {originForAttribution, websiteAttribution};
-function formOrigin(raw) {
-  const origin=originForAttribution(raw);
-  return origin.confidence==='unknown' ? {...origin,source:'Formulário do site'} : origin;
+function entryOrigin(row) {
+  const info=leadPresentation({source:'form',...row});
+  return {source:info.originLabel,medium:info.medium,campaign:info.campaign,confidence:info.confidence,channel:info.channelLabel};
 }
 
 export const leadOriginPeriods = ['today','yesterday','week','month','lastMonth','last3Months','last6Months','lastYear'];
@@ -67,19 +67,13 @@ export async function leadOrigins(query, days, {traffic = analyticsTraffic} = {}
   const [leads, ga] = await Promise.all([
     query(`
       WITH leads AS (
-        SELECT id,title,contact_name AS "contactName",created_at AS "createdAt",status,attribution
+        SELECT id,title,source,contact_name AS "contactName",created_at AS "createdAt",status,attribution
         FROM crm.commercial_inbox
-        WHERE source='form' AND created_at >= ($1::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+        WHERE created_at >= ($1::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
           AND created_at < (($2::date+1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
       ), grouped AS (
-        SELECT jsonb_build_object(
-          'utm_source',attribution->>'utm_source',
-          'utm_medium',attribution->>'utm_medium',
-          'utm_campaign',attribution->>'utm_campaign',
-          'referrer_host',attribution->>'referrer_host',
-          'click_signals',attribution->'click_signals'
-        ) AS attribution,count(*)::int AS total
-        FROM leads GROUP BY 1
+        SELECT source,attribution,count(*)::int AS total
+        FROM leads GROUP BY source,attribution
       ), recent AS (
         SELECT * FROM leads ORDER BY "createdAt" DESC,id DESC LIMIT 50
       )
@@ -108,16 +102,16 @@ export async function leadOrigins(query, days, {traffic = analyticsTraffic} = {}
   const summary = {identified:0,probable:0,unknown:0};
   const grouped = new Map();
   for (const entry of groups) {
-    const origin = formOrigin(entry.attribution);
+    const origin = entryOrigin(entry);
     summary[origin.confidence] += entry.total;
     const key = JSON.stringify(origin);
     if (!grouped.has(key)) grouped.set(key,{...origin,total:0});
     grouped.get(key).total += entry.total;
   }
-  const origins = [...grouped.values()].sort((a,b) => b.total - a.total || a.source.localeCompare(b.source,'pt-BR')).slice(0,15);
+  const origins = [...grouped.values()].sort((a,b) => b.total - a.total || a.source.localeCompare(b.source,'pt-BR'));
   return {
     period,total,attributed,summary,origins,
-    recent:recent.map(row => ({...row,origin:formOrigin(row.attribution)})),
+    recent:recent.map(({attribution,...row}) => ({...row,origin:entryOrigin({...row,attribution})})),
     analytics:ga,
   };
 }

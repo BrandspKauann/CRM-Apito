@@ -211,6 +211,13 @@
 .ge-invite .ge-pick-title b{font-size:13px;color:var(--ge-ink)}
 .ge-invite [data-results]{flex:1;height:0;min-height:230px;overflow-y:auto;overscroll-behavior:contain;margin:-4px -8px 0;padding:4px;scrollbar-width:thin}
 .ge-invite [data-results] p{padding:8px}
+.ge-invite .ge-channel-state{font-size:12px;color:#734a11;background:#fff4df;border-radius:8px;padding:8px 10px;line-height:1.55}
+.ge-invite [data-person]>span:nth-child(2){min-width:0}
+.ge-invite .ge-pick{overflow-y:auto}
+.ge-invite [data-composer] .ge-invite-channel small{user-select:text}
+.ge-invite .ge-draft-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.ge-invite .ge-draft-actions small{flex-basis:100%}
+.ge-invite .ge-draft-actions a.ge-btn{text-decoration:none}
 .ge-invite [data-person]{width:100%;background:transparent;border:1px solid transparent;border-bottom-color:var(--ge-line);gap:10px;padding:11px 9px;text-align:left;font-size:13px;overflow-wrap:anywhere}
 .ge-invite [data-person]:hover:enabled,.ge-invite [data-person][aria-pressed=true]{background:#fff;border-color:#d8b0c1;border-radius:8px}
 .ge-invite .ge-pick [data-person][aria-pressed=true]{background:var(--ge-tint);border-color:var(--ge-wine)}
@@ -263,3 +270,11 @@
   .ge-team .ge-actions{flex:1 0 100%;display:grid;grid-template-columns:1fr auto}
   .ge-team .ge-actions .ge-primary{grid-column:1/-1}
 }
+
+.ge-team-warning,.ge-group-setup{background:#fff8ec;color:#744313;border:1px solid #efd8b5;border-radius:10px;padding:14px 16px;margin:10px 0 16px;line-height:1.5}
+.ge-group-setup{background:#faf8f9;color:inherit;border-color:#e6dce0}
+.ge-group-setup summary{cursor:pointer;font-weight:650}
+.ge-group-setup p{max-width:78ch}
+.ge-group-setup label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+.ge-group-setup input[type=tel]{border:1px solid #cfc5c8;border-radius:7px;font:inherit;padding:8px;background:white}
+.ge-group-setup input[type=checkbox]{width:16px;height:16px;accent-color:#892041}

@@ -799,3 +799,9 @@
 .wa-views { display:flex; gap:3px; padding:3px; background:#f6f3f4; border-radius:10px; }
 .wa-views .wa-button { flex:1; min-width:0; padding:7px 3px; font-size:12px; border:0; background:transparent; }
 .wa-views .wa-button[aria-pressed="true"] { background:#861637; color:white; }
+.wa-reviews { padding: 1rem; margin-bottom: 1rem; }
+.wa-reviews[hidden] { display:none; }
+.wa-reviews-list { display:grid; gap:.6rem; }
+.wa-review-card { border:1px solid #e4d8dd; border-radius:10px; padding:.8rem; overflow-wrap:anywhere; }
+.wa-review-card p { margin:.4rem 0; white-space:pre-wrap; }
+.wa-review-card .wa-actions { margin-top:.6rem; flex-wrap:wrap; }

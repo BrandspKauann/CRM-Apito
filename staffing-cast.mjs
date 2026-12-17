@@ -1,6 +1,8 @@
 // Register after authentication. Assignment and invitation records keep their contact IDs.
 const path = '/api/casting';
-const memberFields = 'm.id,m.contact_id,c.name,m.role,c.email,c.phone,m.active';
+// Keep the roster readable during a rolling upgrade. Writes of skills require migration 065.
+const skillsSql = "coalesce(to_jsonb(m)->'skills','[]'::jsonb) AS skills";
+const memberFields = 'm.id,m.contact_id,c.name,m.role,c.email,c.phone,m.active,' + skillsSql;
 const castContacts = 'FROM crm.staffing_cast m JOIN brain.contacts c ON c.id=m.contact_id';
 const membersSql = `SELECT ${memberFields} ${castContacts}`;
 const rosterSql = `
@@ -51,6 +53,20 @@ function phoneField(value) {
 
 function normalizedName(value) {
   return value.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function additionalSkills(values, role) {
+  if (!Array.isArray(values)) throw new CastError(400, 'Confira as competências adicionais.');
+  const seen = new Set([normalizedName(role)]);
+  const skills = [];
+  for (const value of values) {
+    const title = textField(value, 'a competência', 120, true).replace(/\s+/g, ' ');
+    const key = normalizedName(title);
+    if (!key || /[\u0000-\u001f]/.test(title)) throw new CastError(400, 'Confira a competência.');
+    if (!seen.has(key)) skills.push(title);
+    seen.add(key);
+  }
+  return skills;
 }
 
 function phoneVariants(value) {
@@ -119,6 +135,7 @@ async function checkDuplicate(client, {name, email, phone}, company, contactId =
 
 async function createMember(transaction, body) {
   const role = textField(body.role, 'a função', 120, true);
+  const skills = additionalSkills(body.skills === undefined ? [] : body.skills, role);
   const linked = body.contact_id != null;
   if (linked && !validId(body.contact_id)) throw new CastError(400, 'Selecione um contato válido.');
   const fields = linked ? null : {
@@ -138,9 +155,9 @@ async function createMember(transaction, body) {
       );
       contactId = rows[0].id;
     }
-    const {rows: [member]} = await client.query(
-      'INSERT INTO crm.staffing_cast(contact_id,role) VALUES ($1,$2) RETURNING id', [contactId, role]
-    );
+    const {rows: [member]} = skills.length
+      ? await client.query('INSERT INTO crm.staffing_cast(contact_id,role,skills) VALUES ($1,$2,$3::text[]) RETURNING id', [contactId,role,skills])
+      : await client.query('INSERT INTO crm.staffing_cast(contact_id,role) VALUES ($1,$2) RETURNING id', [contactId,role]);
     const {rows} = await client.query(membersSql + ' WHERE m.id=$1', [member.id]);
     return rows[0];
   });
@@ -169,16 +186,20 @@ async function updateMember(transaction, id, body) {
   const hasActive = Object.hasOwn(body, 'active');
   if (hasActive && typeof body.active !== 'boolean') throw new CastError(400, 'Informe uma situação válida.');
   const editContact = ['name', 'email', 'phone'].some(key => Object.hasOwn(body, key));
-  if (!role && !hasActive && !editContact) throw new CastError(400, 'Informe quais campos deseja atualizar.');
+  const editSkills = Object.hasOwn(body, 'skills');
+  if (!role && !hasActive && !editContact && !editSkills) throw new CastError(400, 'Informe quais campos deseja atualizar.');
 
   return transaction(async client => {
-    const {rows: [member]} = await client.query('SELECT contact_id FROM crm.staffing_cast WHERE id=$1 FOR UPDATE', [id]);
+    const {rows: [member]} = await client.query('SELECT m.contact_id,m.role,' + skillsSql + ' FROM crm.staffing_cast m WHERE m.id=$1 FOR UPDATE', [id]);
     if (!member) throw new CastError(404, 'Pessoa não encontrada no casting.');
+    const skills = editSkills || (role && member.skills.length)
+      ? additionalSkills(editSkills ? body.skills : member.skills, role || member.role) : null;
     if (editContact) await updateContact(client, member.contact_id, body);
-    if (role || hasActive) {
+    if (role || hasActive || skills) {
       await client.query(
-        'UPDATE crm.staffing_cast SET role=coalesce($2,role),active=coalesce($3,active) WHERE id=$1',
-        [id, role, hasActive ? body.active : null]
+        'UPDATE crm.staffing_cast SET role=coalesce($2,role),active=coalesce($3,active)' +
+          (skills ? ',skills=$4::text[]' : '') + ' WHERE id=$1',
+        [id, role, hasActive ? body.active : null, ...(skills ? [skills] : [])]
       );
     }
     const {rows} = await client.query(membersSql + ' WHERE m.id=$1', [id]);
@@ -194,6 +215,7 @@ async function listCast(query) {
     if (!member.active) continue;
     metrics.active++;
     activeRoles.add(normalizedName(member.role));
+    for (const skill of member.skills ?? []) activeRoles.add(normalizedName(skill));
     if (member.scheduled_this_month) metrics.scheduled_this_month++;
     if (member.available_this_month) metrics.available_this_month++;
   }
@@ -226,6 +248,7 @@ export async function handleStaffingCast(req, res, {query, transaction}) {
     if (error instanceof CastError) reply(res, error.status, {error:error.message});
     else if (error.code === '23503') reply(res, 404, {error:'Contato não encontrado.'});
     else if (error.code === '23505') reply(res, 409, {error:'Essa pessoa já faz parte do casting.'});
+    else if (error.code === '42703' && error.message?.includes('skills')) reply(res, 503, {error:'Instale a atualização 065 do casting antes de salvar competências.'});
     else if (error.code === '42P01') reply(res, 503, {error:'A estrutura de casting ainda precisa ser instalada no banco de dados.'});
     else throw error;
   }

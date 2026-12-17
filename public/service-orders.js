@@ -156,7 +156,8 @@ window.ServiceOrders=(()=>{
     function applyModel(){
       const chosen=templates.find(t=>t.id===$('[data-model]').value);
       if(!chosen)return;
-      const recorded=model.lines.filter(hasActual);
+      const linked=model.lines.filter(line=>/^(?:expense|convite)-\d+$/.test(line.id));
+      const recorded=model.lines.filter(line=>!linked.includes(line)&&hasActual(line));
       const actualFees=[...Object.values(model.actualRates),...Object.values(model.actualAmounts)].some(v=>v!=null);
       const warning=recorded.length||actualFees?'\n\nHá lançamentos reais. Os itens sem correspondência ficarão em linhas com previsão zerada. As taxas reais informadas serão mantidas.':'';
       if(!window.confirm('Substituir todos os itens e taxas previstos por “'+templateName(chosen)+'”? O preço contratado e as orientações serão mantidos.'+warning+
@@ -170,6 +171,15 @@ window.ServiceOrders=(()=>{
         const [old]=recorded.splice(i,1);
         line.actualQuantity=old.actualQuantity;
         line.actualUnitCost=old.actualUnitCost;
+      }
+      for(const item of linked){
+        if(item.id.startsWith('convite-')){
+          const role=item.name.split(' · ')[0].trim().toLowerCase();
+          const slot=lines.find(l=>l.category==='staff'&&!l.id.startsWith('convite-')&&l.quantity>0&&
+            l.name.split(' — ').at(-1).trim().toLowerCase()===role);
+          if(slot)slot.quantity--;
+        }
+        lines.push(item);
       }
       if(lines.length+recorded.length>700){notice('A nova composição ultrapassa o limite de 700 itens. A ficha foi mantida.',true);return;}
       for(const old of recorded)lines.push({...old,id:crypto.randomUUID(),quantity:0,unitCost:0,autoMeals:false});
@@ -212,6 +222,16 @@ window.ServiceOrders=(()=>{
           ${lines?`<div class="os-grid os-head"><span>Descrição</span><span>Qtd. prev.</span><span>Unit. prev.</span><span>Previsto</span><span>Qtd. real</span><span>Unit. real</span><span>Realizado</span></div>${lines}`:''}
         </section>`;
       }).join('');
+      for(const row of dialog.querySelectorAll('[data-line]')){
+        const line=model.lines[row.dataset.line];
+        const expense=line.id.startsWith('expense-');
+        if(!expense&&!line.id.startsWith('convite-'))continue;
+        row.title=expense?'Despesa vinculada. Edite no Financeiro.':'Cachê confirmado. Ajuste apenas o realizado.';
+        for(const control of row.querySelectorAll('input,select,button')){
+          control.disabled=expense||!control.dataset.field?.startsWith('actual');
+          if(control.dataset.field==='actualQuantity'&&!expense)control.max='1';
+        }
+      }
     }
     function rateTable(){
       return `<div class="os-box"><h3>Taxas e comissões</h3><p>Digite um percentual ou valor em reais. O outro campo será recalculado. As taxas reais em branco seguem a previsão.</p>
@@ -299,6 +319,7 @@ window.ServiceOrders=(()=>{
       recalculate();
     }
     function copyCosts(line,missingOnly){
+      if(line.id.startsWith('expense-'))return;
       if(!missingOnly||line.actualQuantity==null)line.actualQuantity=line.quantity;
       if(!missingOnly||line.actualUnitCost==null)line.actualUnitCost=line.unitCost;
     }

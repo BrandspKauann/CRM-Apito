@@ -3,7 +3,7 @@ import {eventReadSql, OperationsError, quotedProposalSql} from './operations.mjs
 import {calculateProduction,categoryLabels,rateLabels,termLabels} from './public/production-pricing.js';
 import {serviceOrderPdf} from './service-order-pdf.mjs';
 import {loadProductionModels} from './production-models.mjs';
-import {confirmedFees,withEventCosts} from './event-costs.mjs';
+import {confirmedFees,withEventCosts,syncProductionForecast,seedForEvent} from './event-costs.mjs';
 
 // A escolha manual também exige que as quantidades marcadas sejam revisadas.
 const modelForEditor=({id,name,source,rates,lines,warnings,review})=>({
@@ -48,6 +48,19 @@ export function normalizeProduction(input,source,models=[]) {
       actualQuantity:number(line.actualQuantity,'a quantidade real '+label,{scale}),
       actualUnitCost:number(line.actualUnitCost,'o custo real '+label)};
   });
+  // Os vínculos são propriedade do Financeiro e da escala. O navegador não cria nem remove estes IDs.
+  const reserved=key=>/^(?:convite|expense)-\d+$/.test(key);
+  const linked=new Map((source.lines||[]).filter(l=>reserved(l.id)).map(l=>[l.id,l]));
+  for(const line of lines){
+    if(!reserved(line.id))continue;
+    const original=linked.get(line.id);
+    if(!original)fail(409,conflict);
+    const actual=line.id.startsWith('convite-')?{actualQuantity:line.actualQuantity,actualUnitCost:line.actualUnitCost}:{};
+    if(actual.actualQuantity>1)fail(400,'A presença individual não pode exceder uma pessoa.');
+    Object.assign(line,original,actual);
+    linked.delete(line.id);
+  }
+  if(linked.size)fail(409,conflict);
   const selected=models.find(m=>m.id===input.modelId);
   if(input.modelId!=null && !selected)fail(400,'Escolha uma composição disponível.');
   const normalized={lines,term:input.term,notes:text(input.notes,4000,'observações'),rates:{},actualRates:{},amounts:{},actualAmounts:{},
@@ -69,7 +82,8 @@ export function normalizeProduction(input,source,models=[]) {
 }
 
 const contextSql=`
-SELECT e.id,e.name,e.status,e.staffing_event_id,e.starts_at,e.ends_at,e.venue_name,e.notes,e.items,e.expenses,e.effective_price,
+SELECT e.id,e.name,e.status,e.staffing_event_id,
+  EXISTS(SELECT FROM crm.operation_sale_confirmations sc WHERE sc.event_id=e.id) AS finance_prepared,e.starts_at,e.ends_at,e.venue_name,e.notes,e.items,e.expenses,e.effective_price,
   e.tax_percent,e.commission_percent,e.deal_id,d.amount AS deal_amount,d.name AS deal_name,
   v.address,v.city,v.state,v.postal_code,c.name AS client,c.email,c.phone,co.name AS company,
   coalesce(p.snapshot,legacy.snapshot) AS proposal,coalesce(p.code,legacy.code) AS proposal_code,p.production AS model,
@@ -92,15 +106,6 @@ LEFT JOIN LATERAL (SELECT version,production FROM crm.event_production
 LEFT JOIN crm.service_orders so ON so.event_id=e.id
 WHERE e.id=$1`;
 
-function seedForEvent(row) {
-  const items=(row.items||[]).map(i=>({id:'item-'+i.id,name:i.name,category:i.inventory_id?'material':'other',
-    quantity:Number(i.quantity),unitCost:Number(i.unit_cost),unitPrice:Number(i.unit_price)}));
-  const expenses=(row.expenses||[]).filter(i=>i.kind==='expense' && i.status==='planned' && !i.sale_forecast)
-    .map(i=>({id:'expense-'+i.id,name:i.description,category:'other',quantity:1,unitCost:Number(i.amount)}));
-  return {lines:[...items,...expenses],term:'full',warnings:[],
-    rates:{agency:0,equipment:0,commission:Number(row.commission_percent),tax:Number(row.tax_percent),cash:0,days30:0,days60:0,days90:0}};
-}
-
 export async function readProduction(query,eventId) {
   const {rows:[row]}=await query(contextSql,[eventId]);
   if(!row)fail(404,'Evento não encontrado.');
@@ -120,7 +125,7 @@ export async function readProduction(query,eventId) {
     warnings:row.production?.warnings??row.model?.warnings??[]},fees,row.expenses);
   const source=createHash('sha256').update(JSON.stringify([event,contractedPrice,row.status,row.production?null:model,fees,row.expenses])).digest('hex');
   const order=row.order_id?{id:row.order_id,code:code(row.order_id),issuedAt:row.issued_at,version:row.issued_version}:null;
-  return {version:row.version||0,source,event,production,order,history:row.history||[],
+  return {financePrepared:!!row.finance_prepared,version:row.version||0,source,event,production,order,history:row.history||[],
     awaitingSale:snap.source==='apitinho' && ['draft','quoted'].includes(row.status)};
 }
 
@@ -153,6 +158,7 @@ async function changeProduction(query,eventId,actor,action,body) {
   const {rows:[saved]}=await query(
     'INSERT INTO crm.event_production(event_id,version,action,production,totals,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING created_at',
     [eventId,version,action,production,totalsForHistory(totals),actor]);
+  if(action!=='delete'&&current.financePrepared)await syncProductionForecast(query,eventId,totals.planned);
   if(action==='delete'){
     const result=await query('DELETE FROM crm.service_orders WHERE event_id=$1 AND id=$2',[eventId,current.order.id]);
     if(result.rowCount!==1)fail(409,conflict);
@@ -217,6 +223,7 @@ export async function handleServiceOrders(req,res,{query,transaction,readJson,js
     }else fail(405,'Método inválido.');
   }catch(error){
     if(error instanceof OperationsError)json(res,error.status,{error:error.message});
+    else if(error.code==='P0001')json(res,409,{error:error.message});
     else if(error instanceof RangeError)json(res,400,{error:'Confira os valores informados e a composição dos custos.'});
     else throw error;
   }

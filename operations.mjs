@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {calculateProduction} from './public/production-pricing.js';
-import {confirmedFees,withEventCosts} from './event-costs.mjs';
+import {confirmedFees,seedForEvent,syncProductionForecast,withEventCosts} from './event-costs.mjs';
 
 // Vincule o orçamento provisório sem criar o registro de venda ganha.
 export const quotedProposalSql = `(SELECT q.id FROM crm.deal_proposals q
@@ -214,34 +214,56 @@ async function overview(query) {
     query('SELECT id,name,starts_at,ends_at,location FROM crm.staffing_events s WHERE EXISTS (SELECT FROM crm.operation_events e WHERE e.staffing_event_id=s.id) ORDER BY starts_at DESC,id DESC'),
   ]);
   const data=Object.fromEntries([...names,'events','staffing'].map((name,index)=>[name,rows[index].rows]));
-  if(data.events.length){
-    const {rows:links}=await query(`
-      SELECT e.id,l.deal_id AS won_deal_id,p.id AS proposal_id,p.code AS proposal_code,
-        p.decided_at AS accepted_at,p.sent_at AS proposal_sent_at,p.snapshot->>'company' AS proposal_company,
-        p.snapshot->>'client' AS proposal_client,p.snapshot->>'venue' AS proposal_venue,
-        coalesce(saved.production,p.production) AS model
-      FROM crm.operation_events e
-      LEFT JOIN crm.deal_event_links l ON l.event_id=e.id
-      LEFT JOIN crm.deal_proposals p ON p.id=coalesce(l.proposal_id,${quotedProposalSql})
-      LEFT JOIN LATERAL (SELECT production FROM crm.event_production WHERE event_id=e.id ORDER BY version DESC LIMIT 1) saved ON true
-      WHERE l.event_id IS NOT NULL OR saved.production IS NOT NULL OR p.id IS NOT NULL`);
-    const byId=new Map(data.events.map(e=>[e.id,e]));
-    const fees=await confirmedFees(query,data.events.map(e=>e.staffing_event_id).filter(Boolean));
-    for(const {id,model,...info} of links){
-      const event=byId.get(id);
-      if(!event)continue;
-      Object.assign(event,info);
-      if(!model)continue;
-      // A composição da produção usa as bases em cascata da planilha.
-      // Evite exibir a margem simplificada ou presumir custo zero.
-      const {planned,actual}=calculateProduction(withEventCosts({...model,contractedPrice:Number(event.effective_price)},
-        fees.get(event.staffing_event_id),event.expenses));
-      Object.assign(event,{has_production:true,estimated_cost:planned.complete?planned.totalCost:null,
-        net_margin:planned.margin,suggested_price:planned.suggestedPrice,production_profit:planned.profit,
-        actual_production_cost:actual.complete?actual.totalCost:null,actual_production_profit:actual.profit});
-    }
-  }
+  await applyEventProduction(query,data.events);
   return data;
+}
+
+// Mesma composição para o painel, a confirmação da venda e a conciliação.
+// Não retorne as linhas da ficha no resumo dos eventos.
+export async function applyEventProduction(query,events){
+  const plans=new Map();
+  if(!events.length)return plans;
+  const byId=new Map(events.map(e=>[e.id,e]));
+  const {rows:links}=await query(`
+    SELECT e.id,l.deal_id AS won_deal_id,p.id AS proposal_id,p.code AS proposal_code,
+      p.decided_at AS accepted_at,p.sent_at AS proposal_sent_at,p.snapshot->>'company' AS proposal_company,
+      p.snapshot->>'client' AS proposal_client,p.snapshot->>'venue' AS proposal_venue,
+      saved.production,p.production AS model,coalesce(p.snapshot,legacy.snapshot)->>'total' AS total,
+      d.amount AS deal_amount
+    FROM crm.operation_events e
+    LEFT JOIN crm.deals d ON d.id=e.deal_id
+    LEFT JOIN crm.deal_event_links l ON l.event_id=e.id AND l.deal_id=e.deal_id
+    LEFT JOIN crm.deal_proposals p ON p.id=coalesce(l.proposal_id,${quotedProposalSql})
+      AND p.deal_id=e.deal_id AND (l.proposal_id IS NULL OR p.decision='approved')
+    LEFT JOIN LATERAL (SELECT ep.snapshot FROM crm.event_proposals ep
+      WHERE ep.event_id=e.id AND ep.decision='approved' AND p.id IS NULL ORDER BY ep.version DESC LIMIT 1) legacy ON true
+    LEFT JOIN LATERAL (SELECT production FROM crm.event_production WHERE event_id=e.id ORDER BY version DESC LIMIT 1) saved ON true
+    WHERE e.id=ANY($1::int[])`,[[...byId.keys()]]);
+  const fees=await confirmedFees(query,events.map(e=>e.staffing_event_id).filter(Boolean));
+  for(const {id,production,model,total,deal_amount,...info} of links){
+    const event=byId.get(id);
+    if(!event)continue;
+    Object.assign(event,info);
+    const source=production||(model?.lines?.length?model:seedForEvent(event));
+    const contractedPrice=Number(total??(Number(deal_amount)>0?deal_amount:event.effective_price));
+    const {planned,actual}=calculateProduction(withEventCosts({...source,contractedPrice},
+      fees.get(event.staffing_event_id),event.expenses));
+    plans.set(id,planned);
+    let managed=0,other=0;
+    for(const x of event.expenses){
+      if(x.kind!=='expense')continue;
+      const cents=Math.round(Number(x.amount)*100);
+      if(x.status==='planned'&&x.sale_forecast)managed+=cents;
+      else other+=cents;
+    }
+    Object.assign(event,{has_production:true,estimated_cost:planned.complete?planned.totalCost:null,
+      net_margin:planned.margin,suggested_price:planned.suggestedPrice,production_profit:planned.profit,
+      production_tax:planned.tax,production_commission:planned.commission,production_direct:planned.directCost,
+      forecast_outdated:event.status==='confirmed'&&event.confirmed_estimated_cost!=null&&planned.complete&&
+        managed!==Math.max(0,Math.round(planned.totalCost*100)-other),
+      actual_production_cost:actual.complete?actual.totalCost:null,actual_production_profit:actual.profit});
+  }
+  return plans;
 }
 
 async function partnerDetails(query,id) {
@@ -779,14 +801,30 @@ export async function handleOperations(req,res,{query,transaction,readMeEventos,
       const owner=identifier(relation[1],true),spec=entities[relation[2]];
       result=await transaction(async client=>{
         const write=client.query.bind(client);
-        await loadEvent(write,owner);
+        const event=await loadEvent(write,owner);
+        if(id && event.confirmed_estimated_cost!=null && relation[2]==='expenses'){
+          const {rows:[forecast]}=await write(`SELECT amount FROM crm.operation_expenses
+            WHERE id=$1 AND event_id=$2 AND kind='expense' AND sale_forecast AND status='planned'`,[id,owner]);
+          if(forecast && (method==='DELETE'||body.kind!=='expense'||
+            (body.status==='planned'&&Number(body.amount)!==Number(forecast.amount)))){
+            throw new OperationsError(409,'Ajuste a previsão na ficha de produção ou selecione Realizado para registrar um pagamento.');
+          }
+        }
+        let changed;
         if (method==='DELETE') {
           const deleted=await write('DELETE FROM crm.'+spec.table+' WHERE id=$1 AND event_id=$2 RETURNING id',[id,owner]);
           if (!deleted.rowCount) throw new OperationsError(404,'Registro não encontrado.');
-          return deleted.rows[0];
+          changed=deleted.rows[0];
+        } else {
+          const values=spec.values(body);
+          changed=id?await update(write,spec.table,id,values,owner):await insert(write,spec.table,{...values,event_id:owner});
         }
-        const values=spec.values(body);
-        return id?update(write,spec.table,id,values,owner):insert(write,spec.table,{...values,event_id:owner});
+        if(event.status==='confirmed'&&event.confirmed_estimated_cost!=null){
+          const {rows}=await write('SELECT * FROM ('+eventReadSql+') priced WHERE id=$1',[owner]);
+          const planned=(await applyEventProduction(write,rows)).get(owner);
+          await syncProductionForecast(write,owner,planned);
+        }
+        return changed;
       });
     } else if (movement) {
       const inventory=identifier(movement[1],true),values=movementValues(body);

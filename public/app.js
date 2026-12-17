@@ -1227,7 +1227,7 @@ function draw() {
     contacts: 'Consulte telefones, e-mails e empresas vinculadas.',
     commercialPipelines: 'Organize as oportunidades por processo de venda.',
     commercialInbox: 'Revise novas entradas antes de criar uma oportunidade.',
-    leadOrigins: 'Veja os leads recebidos pelo formulário e acompanhe o tráfego por campanha.',
+    leadOrigins: 'Acompanhe as entradas por canal e campanha. Cada entrada é contada uma vez, mesmo quando o contato já existe.',
     commercialConversations: 'Consulte conversas e modelos importados da Kommo.',
     whatsapp: 'Abra uma conversa ou responda pelo número conectado.',
     operations: 'Organize eventos, locais, materiais, parceiros e orçamentos.',

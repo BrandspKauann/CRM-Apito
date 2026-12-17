@@ -2,6 +2,8 @@
 services:
   assistant:
     environment:
+      APITINHO_MANUAL: /run/manual
       APITINHO_BRIEFING: /run/secrets/briefing
     volumes:
+      - ./manual:/run/manual:ro
       - ./briefing.key:/run/secrets/briefing:ro

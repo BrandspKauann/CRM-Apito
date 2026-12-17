@@ -79,6 +79,38 @@ function clean(value) {
   const label = attributionText(value);
   return /^(unknown|undefined|null|origem desconhecida|desconhecid[oa]|sem utm|\(not set\))$/i.test(label) ? '' : label;
 }
+export const tag=v=> typeof v==='string' && !/^(?:\(.*\)|unknown|desconhecid[oa]|null|undefined|sem utm|not set|direct)$/i.test(v.trim()) &&
+ !/[<>{}@]|https?:/i.test(v) ? v.trim().slice(0,180) : '';
+export const normalize=v=>tag(v).normalize('NFC').toLowerCase().replace(/\s+/g,' ');
+const key=v=>normalize(v).replace(/[-_ ]+/g,'');
+
+export function identify(r={}) {
+  const source=key(r.utm_source),medium=key(r.utm_medium||r.medium);
+  const keys=[source,medium,key(r.source)];
+  const signals=Array.isArray(r.click_signals)?r.click_signals:[];
+  const click=name=>Boolean(r[name])||signals.includes(name);
+  const paid=['cpc','ppc','paid','paidsearch','paidsocial','ads','trafegopago','pmax','display','cpm','cpv','cpa','performancemax'].includes(medium);
+  if (['gclid','gbraid','wbraid'].some(click) || keys.includes('googleads') || paid && ['google','youtube'].includes(source)) return 'google';
+  if (r.meta_ad_id || r.meta_source || keys.some(k=>['metaads','facebookads','instagramads'].includes(k)) || paid && ['facebook','instagram','meta','fb','ig'].includes(source)) return 'meta';
+  if (click('msclkid')||keys.some(k=>['microsoftadvertising','bingads','microsoftads'].includes(k))||paid && source==='bing') return 'microsoft';
+  if(paid||r.paid===true)return 'other';
+  return '';
+}
+
+export function tracking(row,k){
+  const primary=row.track||{};
+  const explicit=identify({source:row.override});
+  const options=[primary,primary.kommo_attribution,k?.track].filter(Boolean);
+  // Do not replace a known organic touch with a different paid channel.
+  if(!explicit && /^(organic|referral|organico)$/.test(key(primary.utm_medium))&&!identify(primary))return null;
+  const platform=explicit||options.map(identify).find(Boolean);
+  if(!platform)return null;
+  const allowed=options.filter(t=>identify(t)===platform||(!identify(t)&&!t.utm_source));
+  const campaign=allowed.map(t=>tag(t.utm_campaign)||tag(t.campaign)).find(Boolean)||'';
+  const id=allowed.map(t=>tag(t.campaign_id)||tag(t.utm_id)).find(v=>/^\d+$/.test(v))||'';
+  return {platform,campaign,id,adId:platform==='meta'?allowed.map(t=>String(t.meta_ad_id||'')).find(v=>/^\d+$/.test(v)):''};
+}
+
 export function leadPresentation(row) {
   const raw = row.attribution ?? {};
   const source = clean(row.source).toLowerCase();
@@ -91,11 +123,16 @@ export function leadPresentation(row) {
   if (raw.paid===true && ['Google Ads','Meta Ads','Microsoft Advertising','Tráfego pago'].includes(raw.source)) acquisition=raw.source;
   if (/^(kommo|whatsapp|waba|com\.amocrm\.amocrmwa|chat|chats|form|mail)$/i.test(acquisition)) acquisition='';
   if (/^(meta|instagram|facebook)( ads)?$/i.test(acquisition) && /^(cpc|ppc|paid|paid_social|paid-social)$/i.test(tracked.medium)) acquisition='Meta Ads';
-  const capturedOrigin = acquisition || channelLabel;
+  const ref=tracking({track:raw});
+  const nested=raw.kommo_attribution || {};
+  const evidence=ref && identify(raw)!==ref.platform && identify(nested)===ref.platform?nested:raw;
+  const labels={meta:'Meta Ads',google:'Google Ads',microsoft:'Microsoft Advertising',other:'Tráfego pago'};
+  const capturedOrigin = labels[ref?.platform] || acquisition || channelLabel;
   return {
     originLabel:clean(row.lead_origin_override) || capturedOrigin, capturedOrigin, channelLabel,
-    campaign:clean(raw.utm_campaign) || clean(raw.campaign) || null,
-    medium:tracked.medium || null,
+    campaign:ref ? ref.campaign||null : clean(raw.utm_campaign) || clean(raw.campaign) || null,
+    medium:clean(evidence.utm_medium)||clean(evidence.medium)||tracked.medium||null,
+    confidence:ref||clean(row.lead_origin_override)||clean(raw.source)&&acquisition&&tracked.confidence==='unknown'?'identified':tracked.confidence,
   };
 }
 

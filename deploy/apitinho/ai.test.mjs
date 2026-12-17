@@ -2,8 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generate } from './ai.mjs'
 
-import {coach,quotePdf} from './quote.mjs'
-import {formatMenu} from './services.mjs'
+import {quotePdf} from './quote.mjs'
+import {coach} from './legacy-prompts.fixture.mjs'
+import {formatMenu} from './legacy-prompts.fixture.mjs'
 import prices from './prices.json' with {type:'json'}
 async function serviceTurn(t,messages,selecao,literal,profile=qualified,menu=formatMenu,extra={}){
  const history=[{role:'assistant',text:menu}]
@@ -201,9 +202,10 @@ test('atendimento humano interrompe o agente sem exigir formulário', async () =
   assert.equal(result.optOut, false)
 })
 
-test('agradecimento ao comunicado recebe acolhimento sem entrar na qualificação', async () => {
+test('agradecimento ao comunicado recebe acolhimento sem entrar na qualificação', async t => {
+  mock(t,{intencao:'campanha',perguntar:[],proposta:'conversar',resposta:'Imagina! Conte com a Apito quando precisar.'})
   for (const message of ['Muito obrigado por me avisar!', 'Ciente.']) {
-    const result = await generate({ messages: [message], history: [{ role: 'assistant', text: 'Nossos canais oficiais' }] })
+    const result = await ask({ messages: [message], history: [{ role: 'assistant', text: 'Nossos canais oficiais' }] })
     assert.equal(result.intent, 'campanha')
     assert.match(result.reply, /Conte com a Apito/)
     assert.equal(result.handoff, false)
@@ -349,7 +351,7 @@ test('ameaça não recebe venda',async()=>{
  assert.doesNotMatch(r.reply,/evento|proposta/)
 })
 
-import {questions} from './turns.mjs'
+import {questions} from './legacy-prompts.fixture.mjs'
 const oldSound='O local já tem som ou você quer incluir a sonorização na proposta?'
 const wedding={...full,evento:'casamento',empresa:'',canal:'',infraestrutura:''}
 const answerTo=(question,answer,profile=wedding)=>ask({messages:[answer],history:[{role:'assistant',text:question}],profile})

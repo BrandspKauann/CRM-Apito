@@ -87,6 +87,27 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
   const params = new URLSearchParams(search);
 
   try {
+    if (endpoint === 'reviews') {
+      const actor=username(req);
+      if (!actor || !sameOrigin(req)) return send(403,{error:'Acesso não autorizado.'});
+      if (req.method === 'GET') {
+        const {rows}=await query(`SELECT r.message_id::text AS "messageId",r.reason,r.created_at AS "createdAt",
+          m.conversation_id AS "conversationId",m.sent_at AS "sentAt",left(m.text,500) AS text,
+          coalesce(nullif(w.name,''),nullif(w.phone,''),'Conversa do WhatsApp') AS name
+          FROM crm.event_reply_review r JOIN crm.whatsapp_messages m ON m.id=r.message_id
+          JOIN crm.whatsapp_conversations w ON w.id=m.conversation_id
+          WHERE r.reviewed_at IS NULL ORDER BY r.created_at DESC,r.message_id DESC LIMIT 100`);
+        return send(200,{items:rows});
+      }
+      if(req.method!=='POST')return send(405,{error:'Método inválido.'});
+      if(!allowedWrite())return send(403,{error:'Origem ou formato inválido.'});
+      const body=await readJson(req,res,1024);
+      if(body===undefined)return true;
+      if(!body || Object.keys(body).length!==1 || typeof body.messageId!=='string' || !/^[1-9]\d{0,17}$/.test(body.messageId))
+        return send(400,{error:'Selecione uma revisão válida.'});
+      const {rows:[result]}=await query('SELECT crm.event_resolve_reply_review($1::bigint,$2) AS resolved',[body.messageId,actor]);
+      return result?.resolved ? send(200,{resolved:true}) : send(404,{error:'Revisão já tratada ou não encontrada.'});
+    }
     if (endpoint === 'apitinho') {
       const read = async run => {
         const {rows:[status]} = await run('SELECT * FROM crm.apitinho_status');

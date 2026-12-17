@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
-import {createStaffing, eventReadSql, OperationsError, stockMovement} from './operations.mjs';
+import {applyEventProduction, createStaffing, eventReadSql, OperationsError, stockMovement} from './operations.mjs';
+import {syncProductionForecast} from './event-costs.mjs';
 
 const confirmationColumns = `confirmed_at AS "confirmedAt", confirmed_by AS "confirmedBy", price,
   staffing_event_id AS "staffingEventId", reserved_items AS "reservedItems"`;
@@ -11,6 +12,7 @@ async function readConfirmation(query,id) {
 
 async function readEvent(query,id) {
   const {rows} = await query(`SELECT budget.*,coalesce(company.name,contact.name,'') AS customer_name,
+    to_regclass('crm.event_production') IS NOT NULL AS production_installed,
     coalesce(venue.city,'') AS municipality,
     to_char(budget.starts_at AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD') AS service_day
     FROM (${eventReadSql}) budget
@@ -79,22 +81,27 @@ async function reserveItems(query,id) {
   return rows.length;
 }
 
-async function generateForecasts(query,event,dueOn) {
-  // Preserve despesas avulsas, recebimentos parciais e previsões já cadastradas.
-  await query(`WITH existing AS (
-    SELECT coalesce(sum(amount) FILTER (WHERE kind='revenue'),0) AS revenue,
-           coalesce(sum(amount) FILTER (WHERE kind='expense'),0) AS expense
-    FROM crm.operation_expenses WHERE event_id=$1
-  ), forecasts AS (
-    SELECT 'revenue' AS kind,'Recebimento da proposta' AS description,'Venda' AS category,
-      $2::numeric-revenue AS amount FROM existing
-    UNION ALL
-    SELECT 'expense','Custos previstos do evento','Produção',
-      $3::numeric+round($2::numeric*$4::numeric/100,2)+round($2::numeric*$5::numeric/100,2)-expense FROM existing
+async function forecastRevenue(query,event,dueOn) {
+  await query(`WITH balance AS (
+    SELECT $2::numeric-coalesce(sum(amount),0) AS remaining
+    FROM crm.operation_expenses WHERE event_id=$1 AND kind='revenue'
   ) INSERT INTO crm.operation_expenses(event_id,kind,status,description,category,amount,occurred_on,sale_forecast)
-    SELECT $1,kind,'planned',description,category,amount,CASE WHEN kind='revenue' THEN $6::date END,true
-    FROM forecasts WHERE amount>0`,
-    [event.id,event.effective_price,event.estimated_cost,event.tax_percent,event.commission_percent,dueOn]);
+    SELECT $1,'revenue','planned','Recebimento da proposta','Venda',remaining,$3::date,true
+    FROM balance WHERE remaining>0`,[event.id,event.effective_price,dueOn]);
+}
+
+async function salePlan(query,event) {
+  if(!event.production_installed){
+    // Somente bancos anteriores à ficha de produção (migração 053).
+    const {rows:[legacy]}=await query(`SELECT $1::numeric + round($2::numeric*$3::numeric/100,2)
+      + round($2::numeric*$4::numeric/100,2) AS amount`,
+      [event.estimated_cost,event.effective_price,event.tax_percent,event.commission_percent]);
+    return {complete:true,totalCost:Number(legacy.amount),directCost:event.estimated_cost};
+  }
+  const plan=(await applyEventProduction(query,[event])).get(event.id);
+  if(!plan?.complete)throw new OperationsError(409,'Complete os custos, as quantidades e as taxas da ficha de produção antes de preparar o financeiro.');
+  if(plan.price!==Number(event.effective_price))throw new OperationsError(409,'Confira o valor contratado na produção antes de preparar o financeiro.');
+  return plan;
 }
 
 function validDay(value) {
@@ -115,6 +122,10 @@ export async function confirmEventSale(query,id,expectedPrice,actor,{roles=[],du
   const existing=await readConfirmation(query,id);
   if (existing) {
     if (Number(existing.price)!==Number(expectedPrice)) throw new OperationsError(409,'Venda já confirmada com outro valor.');
+    const event=await readEvent(query,id);
+    if(event.production_installed && event.status==='confirmed'){
+      await syncProductionForecast(query,id,await salePlan(query,event));
+    }
     return existing;
   }
   const event=await readEvent(query,id);
@@ -134,10 +145,13 @@ export async function confirmEventSale(query,id,expectedPrice,actor,{roles=[],du
   }
   const staffingId=await prepareStaffing(query,event,requestedRoles);
   const reserved=await reserveItems(query,id);
-  await generateForecasts(query,event,dueOn);
-  await query("UPDATE crm.operation_events SET status='confirmed',proposal_price=$2,confirmed_estimated_cost=$3 WHERE id=$1",[id,event.effective_price,event.estimated_cost]);
+  const plan=await salePlan(query,{...event,staffing_event_id:staffingId});
+  await forecastRevenue(query,event,dueOn);
+  // O orçamento histórico guarda o custo direto, a previsão financeira já inclui comissão e imposto.
+  await query("UPDATE crm.operation_events SET status='confirmed',proposal_price=$2,confirmed_estimated_cost=$3 WHERE id=$1",[id,event.effective_price,plan.directCost]);
   const {rows:[receipt]}=await query(`INSERT INTO crm.operation_sale_confirmations(event_id,price,confirmed_by,staffing_event_id,reserved_items)
     VALUES ($1,$2,$3,$4,$5) RETURNING ${confirmationColumns}`,[id,event.effective_price,actor,staffingId,reserved]);
+  await syncProductionForecast(query,id,plan);
   return receipt;
 }
 

@@ -1,7 +1,7 @@
 // Convites individuais da produção. A página nunca inicia um envio no carregamento.
 window.ApitoEventTeam = (() => {
   const channelName = {whatsapp:'WhatsApp',email:'E-mail'};
-  const groupState = {pending:'Criando grupo…',failed:'Falha ao criar grupo',unknown:'Grupo a verificar',none:'Sem grupo'};
+  const groupState = {participant:'Escolher participante inicial',pending:'Criando grupo…',failed:'Falha ao criar grupo',unknown:'Grupo a verificar',none:'Sem grupo'};
   const statusName = {confirmed:'Confirmado',declined:'Recusado',invited:'Aguardando resposta',draft:'Não convidado'};
   const deliveryName = {pending:'Em envio',failed:'Falha no envio',unknown:'Verificar envio'};
   const money = new Intl.NumberFormat('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -104,12 +104,20 @@ window.ApitoEventTeam = (() => {
         <header class="ge-panel-head">
           <h3>${icon('people')}Equipe do evento</h3>
           <div class="ge-actions">
-            ${simulation?badge('Simulação · sem envio','completed'):group?`<a href="${esc(group)}" rel="noopener noreferrer" target="_blank" class="ge-group-link">${icon('whatsapp')} Abrir grupo ${icon('external')}</a>`:badge(groupState[team.groupStatus]||'Grupo indisponível',team.groupStatus==='failed'?'cancelled':'')}
+            ${simulation?badge('Simulação · sem envio','completed'):group?`<a href="${esc(group)}" rel="noopener noreferrer" target="_blank" class="ge-group-link">${icon('whatsapp')} Abrir grupo ${icon('external')}</a>`:badge(groupState[event.needsParticipant?'participant':team.groupStatus]||'Grupo indisponível',team.groupStatus==='failed'?'cancelled':'')}
             <button class="ge-round" type="button" aria-label="Atualizar equipe" title="Atualizar equipe" data-team="reload">${icon('refresh')}</button>
             ${eligible&&left?tool('invite','Convidar equipe','send','ge-primary'):''}
           </div>
         </header>
         <div data-team-notice class="ge-status" role="status"></div>
+        ${event.scopeWarning?`<p class="ge-team-warning" role="status">${esc(event.scopeWarning)}</p>`:''}
+        ${event.needsParticipant&&eligible&&!simulation&&!group?`<details class="ge-group-setup">
+          <summary>Definir participante para criar o grupo</summary>
+          <p>O WhatsApp exige uma segunda pessoa. Escolha alguém da organização autorizado para este evento. Profissionais da equipe só entram após confirmar.</p>
+          <label>WhatsApp com DDD <input type="tel" data-group-phone autocomplete="off" maxlength="32" placeholder="(11) 90000-0000"></label>
+          <label><input type="checkbox" data-group-authorized> Tenho autorização para adicionar este número ao grupo deste evento.</label>
+          ${tool('group','Solicitar criação do grupo','whatsapp','ge-primary')}
+        </details>`:''}
         ${summary}
         ${!eligible||!slots?`<div class="ge-team-empty">${esc(explanation)}${team.preview?'<button type="button" class="ge-btn ge-primary" data-ge="edit">Definir horários</button>':''}</div>`:''}
         ${roles.length?`<ul class="ge-team-roles" aria-label="Vagas por função">${vacancyList}</ul>`:''}
@@ -158,6 +166,13 @@ window.ApitoEventTeam = (() => {
       if(!control||busy)return;
       const {team:action,roleId}=control.dataset;
       if(action==='reload')return void load();
+      if(action==='group'&&team.event.needsParticipant&&canInvite()&&!simulation){
+        const phone=root.querySelector('[data-group-phone]').value.trim();
+        const authorized=root.querySelector('[data-group-authorized]').checked;
+        if(!authorized||phone.replace(/\D/g,'').length<10)return notice('Informe o telefone e confirme a autorização para este evento.',true);
+        if(!window.confirm('Criar o grupo de '+team.event.name+' com o número '+phone+'?'))return;
+        return void update('group',{phone,authorized},'Participante registrado. A criação será verificada pelo serviço de eventos.');
+      }
       if(action==='invite'||roleId)invite(roleId);
     });
     void load();
@@ -170,6 +185,11 @@ window.ApitoEventTeam = (() => {
       const dialog=document.createElement('dialog');
       dialog.className='ge-dialog ge-invite';
       dialog.setAttribute('aria-label','Convidar equipe');
+      const waIssue=team.whatsappPaused?'Envio de convites pausado':'Envio indisponível';
+      const issues=simulation?[]:[
+        !team.whatsappReady&&('WhatsApp · '+waIssue),
+        !team.emailReady&&'E-mail · Envio indisponível'
+      ].filter(Boolean);
       dialog.innerHTML=`<form>
         <header><span class="ge-tile-icon">${icon('people')}</span><div><h2>Convidar equipe</h2><p>${esc(event.name)} · ${esc(calendar.format(new Date(event.startsAt)))}</p></div>
           <button type="button" class="ge-round" aria-label="Fechar" data-close>${icon('close')}</button>
@@ -178,7 +198,8 @@ window.ApitoEventTeam = (() => {
           <section class="ge-pick">
             <label>Função no evento<select name="role">${selectOptions(roles.map(r=>[r.id,roleLabel(r)]),role.id)}</select></label>
             <div class="ge-quota" data-quota aria-live="polite"></div>
-            <label class="ge-invite-search">${icon('search')}<input type="search" name="search" autocomplete="off" placeholder="Buscar por nome" aria-label="Buscar profissional por nome" maxlength="100"></label>
+            <label class="ge-invite-search">${icon('search')}<input type="search" name="search" autocomplete="off" placeholder="Buscar por nome ou função" aria-label="Buscar por nome ou função em todo o casting" maxlength="100"></label>
+            ${issues.length?'<div class="ge-channel-state">'+issues.map(esc).join('<br>')+'</div>':''}
             <div class="ge-pick-title"><b>Profissionais</b><span>Mais participações primeiro</span></div>
             <div data-results aria-live="polite"></div>
           </section>
@@ -197,7 +218,6 @@ window.ApitoEventTeam = (() => {
         ['whatsapp',person.phone,simulation||team.whatsappReady],
         ['email',person.email,simulation||team.emailReady]
       ];
-      const canContact=person=>channelsFor(person).some(([,value,ready])=>value&&ready);
       const showError=message=>{error.textContent=message;};
       function empty(){
         chosen=null;
@@ -212,11 +232,14 @@ window.ApitoEventTeam = (() => {
         const initial=String(person.name||'').trim().split(/\s+/).filter((_,i,parts)=>i===0||i===parts.length-1).map(part=>part[0]).join('').toUpperCase();
         const block = active?statusName[active.status]:person.conflict?'Conflito de horário':'';
         const tone = active ? (confirmed(active) ? 'confirmed' : 'quoted') : 'cancelled';
-        const secondary = [person.role||'Função não informada',count(Number(person.score)||0,'participação','participações')].join(' · ');
+        const secondary = [[person.role,...(person.skills||[])].filter(Boolean).join(' • ')||'Função não informada',count(Number(person.score)||0,'participação','participações')].join(' · ');
         return `<button type="button" data-person="${index}" aria-pressed="false" ${block?'disabled':''}>
           <span class="ge-initial">${esc(initial)}</span>
           <span><b>${esc(person.name)}</b><small>${esc(secondary)}</small>
-            ${block?badge(block,tone):!canContact(person)?badge('Sem canal disponível','quoted'):''}
+            ${person.registeredPhone||person.phone?'<small>'+esc(person.registeredPhone||person.phone)+'</small>':''}
+            ${person.email?'<small>'+esc(person.email)+'</small>':''}
+            ${person.related?badge('Verifique a experiência como instrutor','quoted'):''}
+            ${block?badge(block,tone):person.registeredPhone&&!person.phone?badge('Revisar telefone','quoted'):!person.phone&&!person.email?badge('Sem telefone ou e-mail','quoted'):''}
           </span>
           <span class="ge-channels">${channelsFor(person).map(([type,value,ready])=>value&&ready?icon(type):'').join('')}</span>
         </button>`;
@@ -235,7 +258,7 @@ window.ApitoEventTeam = (() => {
             const payload=await request(path+'/candidates?'+query);
             if(generation!==ticket||!dialog.open)return;
             results=payload.candidates.slice().sort((a,b)=>Number(b.matched)-Number(a.matched)||b.score-a.score||a.name.localeCompare(b.name,'pt-BR'));
-            list.innerHTML=results.map(candidate).join('')||'<p>'+(q?'Nenhum profissional encontrado. Tente outro nome.':'Sem sugestões para essa função. Busque pelo nome no casting.')+'</p>';
+            list.innerHTML=results.map(candidate).join('')||'<p>'+(q?'Nenhum profissional encontrado. Tente outro nome ou função.':'Nenhum profissional ativo com a função '+esc(role.name)+'. Pesquise em todo o casting ou cadastre a função em Casting / equipe.')+'</p><a class="ge-btn" href="#casting" target="_blank" rel="noopener">Abrir Casting / equipe ↗</a>';
             list.scrollTop=0;
           } catch(err){
             if(generation===ticket)list.innerHTML=`<p>${esc(err.message)}</p><button type="button" class="ge-btn" data-retry>Tentar novamente</button>`;
@@ -251,8 +274,10 @@ window.ApitoEventTeam = (() => {
         const fallbackChannel=channelsFor(person).find(([,value,ready])=>value&&ready)?.[0];
         const channels=channelsFor(person).map(([type,value,ready])=>{
           const active=Boolean(value&&ready);
+          const registered=type==='whatsapp'?person.registeredPhone||value:value;
+          const reason=!registered?'Sem cadastro':!value?'Revisar telefone':!ready?(type==='whatsapp'?waIssue:'Envio indisponível'):'';
           return `<label class="ge-invite-channel"><input name="channel" value="${type}" type="checkbox" ${active?'':'disabled'} ${type===fallbackChannel?'checked':''}>
-            <span>${icon(type)} ${channelName[type]}<small>${esc(!value?'Sem cadastro':!ready?'Canal indisponível':value)}</small></span></label>`;
+            <span>${icon(type)} ${channelName[type]}${registered?'<small>'+esc(registered)+'</small>':''}${reason?'<small>'+esc(reason)+'</small>':''}</span></label>`;
         }).join('');
         const message=`Oi, ${person.name.trim().split(/\s+/)[0]}! Tudo bem? 😊
 A Apito de Mestre quer te convidar para fazer parte da equipe!
@@ -266,13 +291,26 @@ A Apito de Mestre quer te convidar para fazer parte da equipe!
 
 Podemos contar com você? Responda CONFIRMO ou RECUSO.`;
         composer.innerHTML=`<button type="button" class="ge-btn ge-back-pick" data-return>${icon('back')} Trocar profissional</button>
-          <div class="ge-person-line" tabindex="-1"><b>${esc(person.name)}</b>${person.matched?'':badge('Outra função no casting','quoted')}</div>
+          <div class="ge-person-line" tabindex="-1"><b>${esc(person.name)}</b>${person.matched?'':badge(person.related?'Confirme a experiência como instrutor':'Outra função no casting','quoted')}</div>
           <div class="ge-compose-grid">${channels}
             <label>Cachê individual (R$)<input name="fee" type="number" step="0.01" min="0" placeholder="Informe o valor" value="${esc(suggested)}" required></label>
             <label>Chegada da equipe<input name="arrival" type="time"></label>
           </div>
-          <label class="ge-invite-text">Mensagem do convite<textarea name="message" rows="10" maxlength="2200" required>${esc(message)}</textarea></label>`;
+          <label class="ge-invite-text">Mensagem do convite<textarea name="message" rows="10" maxlength="2200" required>${esc(message)}</textarea></label>
+          <div class="ge-draft-actions"><button type="button" class="ge-btn" data-copy>Copiar texto</button>
+          <a href="#casting" target="_blank" rel="noopener" class="ge-btn">Abrir Casting / equipe ↗</a>
+          <small data-copy-note role="status">Copiar não reserva a vaga nem ativa a confirmação automática.</small></div>`;
         const {fee,arrival,message:text}=form.elements;
+        $('[data-copy]').onclick=async()=>{
+          const note=$('[data-copy-note]');
+          try{
+            await navigator.clipboard.writeText(text.value);
+            note.textContent='Texto copiado. Nenhum convite registrado ou enviado.';
+          } catch {
+            text.focus();text.select();
+            note.textContent='Texto selecionado. Use a opção Copiar do dispositivo.';
+          }
+        };
         // Substitui apenas o dado financeiro ou de horário sem apagar a edição do vendedor.
         fee.oninput=()=>{
           const next=feeText(fee.value);
@@ -288,7 +326,7 @@ Podemos contar com você? Responda CONFIRMO ou RECUSO.`;
           previousArrival=next;
         };
         submit.disabled=!fallbackChannel;
-        if(!fallbackChannel)showError('Nenhum canal disponível para este profissional. Verifique o cadastro e as conexões.');
+        if(!fallbackChannel)showError(person.phone||person.email?'Envio pelo CRM indisponível para os contatos acima.':person.registeredPhone?'Revise o telefone em Casting / equipe.':'Cadastre um telefone ou e-mail em Casting / equipe.');
         dialog.classList.add('ge-composing');
         $('[data-return]').onclick=()=>{empty();search.focus();};
         if(window.matchMedia('(max-width: 760px)').matches){

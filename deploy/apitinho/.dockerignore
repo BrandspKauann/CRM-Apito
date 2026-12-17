@@ -2,6 +2,7 @@
 !package.json
 !package-lock.json
 !ai.mjs
+!dialogue.mjs
 !turns.mjs
 !knowledge.json
 !knowledge.mjs
@@ -19,3 +20,8 @@
 !shared/production-models.mjs
 !shared/public/production-pricing.js
 !services.mjs
+!model.mjs
+!manual.mjs
+!atendimento.md
+!conhecimento.md
+!v9-assets.json

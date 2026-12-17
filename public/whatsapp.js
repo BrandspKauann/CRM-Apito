@@ -777,7 +777,43 @@ window.WhatsAppCRM = (() => {
     layout.append(inbox, thread, context);
     const workspace = new AbortController();
     const apitinho = createApitinho(apiFetch, getIcon, workspace.signal);
-    root.append(workspaceHead, apitinho.panel, layout);
+    const reviewsPanel=node('section','wa-panel wa-reviews');
+    reviewsPanel.hidden=true;
+    reviewsPanel.setAttribute('aria-label','Revisões de respostas');
+    const reviewsStatus=node('p','wa-muted');reviewsStatus.setAttribute('role','status');
+    const reviewsList=node('div','wa-reviews-list');
+    const reviewReasons={unresolved_identity:'Identidade do WhatsApp não identificada',
+      ambiguous_proposal:'Proposta não identificada com segurança',conditional_response:'Resposta precisa de análise'};
+    const reviewsButton=button('Revisões pendentes',async()=>{
+      reviewsPanel.hidden=!reviewsPanel.hidden;
+      if(reviewsPanel.hidden)return;
+      reviewsButton.disabled=true;reviewsList.replaceChildren();reviewsStatus.textContent='Carregando revisões…';
+      try {
+        const data=await request(apiFetch,'/reviews',{signal:workspace.signal});
+        if(!Array.isArray(data.items))throw Error('Não foi possível carregar as revisões.');
+        reviewsStatus.textContent=data.items.length ? 'Confira a conversa antes de marcar como tratada. Exibindo até 100 revisões.' : 'Nenhuma revisão pendente.';
+        for(const item of data.items){
+          const card=node('article','wa-review-card');
+          card.append(node('strong','',item.name||'Conversa do WhatsApp'),
+            node('p','wa-muted',reviewReasons[item.reason]||'Resposta precisa de análise'),
+            node('p','',item.text||'Mensagem sem texto'),timeElement(item.sentAt));
+          const actions=node('div','wa-actions');
+          actions.append(button('Abrir conversa',()=>{reviewsPanel.hidden=true;void openConversation(item.conversationId);}));
+          const resolve=button('Marcar como tratada',async()=>{
+            resolve.disabled=true;
+            try {await request(apiFetch,'/reviews',{method:'POST',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({messageId:item.messageId}),signal:workspace.signal});card.remove();
+              if(!reviewsList.childElementCount)reviewsStatus.textContent='Nenhuma revisão pendente nesta lista.';
+            } catch(error){reviewsStatus.textContent=error.message;resolve.disabled=false;}
+          });
+          actions.append(resolve);card.append(actions);reviewsList.append(card);
+        }
+      } catch(error){if(!workspace.signal.aborted)reviewsStatus.textContent=error.message;}
+      finally{reviewsButton.disabled=false;}
+    });
+    connectionActions.append(reviewsButton);
+    reviewsPanel.append(node('h2','','Revisões de respostas'),reviewsStatus,reviewsList);
+    root.append(workspaceHead, apitinho.panel, reviewsPanel, layout);
     host.replaceChildren(root);
 
     let conversations = [];

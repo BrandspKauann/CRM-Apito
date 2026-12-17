@@ -5,6 +5,7 @@ import {catalogDescription} from './catalog-description.mjs';
 import {openAutomationSmtp} from './automation-smtp.mjs';
 import {openWhatsAppConversation,queueWhatsAppText} from './whatsapp-outbox.mjs';
 import {proposalPdf,formatDay} from './event-proposal-pdf.mjs';
+import {classifyEvent,validCompany} from './deploy/apitinho/event-types.mjs';
 import {PDFDocument,PDFName} from 'pdf-lib';
 
 const publicBase='https://crm-apito.vercel.app/api/public/deal-proposals/';
@@ -57,12 +58,18 @@ export function commercialSnapshot(body,catalog){
   const total=(subtotal+Math.round(subtotal*Math.round(adjustment*100)/10000))/100;
   if(total<=0||total>9999999999)problem(400,'Informe um valor de venda positivo dentro do limite.');
   const startsAt=time(body.startsAt),endsAt=time(body.endsAt);
-  if((startsAt||endsAt)&&(!startsAt||!endsAt||endsAt<=startsAt))problem(400,'Preencha início e término em ordem, ou deixe ambos em branco.');
+  if(!startsAt||!endsAt||endsAt<=startsAt)problem(400,'Informe o início e o término do evento em ordem cronológica.');
+  const title=text(body.title,160,true),company=text(body.company,180),venue=text(body.venue,300);
+  const occasion=body.occasion??(classifyEvent(title).tipoEvento==='Casamento'?'wedding':'other');
+  if(!['wedding','other'].includes(occasion))problem(400,'Confira o tipo de evento.');
+  if(occasion!=='wedding'&&!validCompany(company))problem(400,'Informe o nome da empresa. Apenas casamentos dispensam esse campo.');
+  if(!venue)problem(400,'Informe o local do evento.');
+  if(body.guests==null)problem(400,'Informe o número de convidados.');
   if(!['standard','direct'].includes(body.priceTable))problem(400,'Selecione a tabela de preços.');
-  return {contactId:id(body.contactId),client:text(body.client,180,true),company:text(body.company,180),
-    email:text(body.email,254),phone:text(body.phone,40),title:text(body.title,160,true),venue:text(body.venue,300),
+  return {contactId:id(body.contactId),client:text(body.client,180,true),company,occasion,
+    email:text(body.email,254),phone:text(body.phone,40),title,venue,
     startsAt,endsAt,date:startsAt?dateLabel(startsAt)+' até '+dateLabel(endsAt)+' (Brasília)':'',
-    guests:body.guests==null?null:decimal(body.guests,1,10000000,0),scope:text(body.scope,3200),conditions:text(body.conditions,1500),
+    guests:decimal(body.guests,1,10000000,0),scope:text(body.scope,3200),conditions:text(body.conditions,1500),
     validUntil:day(text(body.validUntil,10,true)),priceTable:body.priceTable,items,adjustment,subtotal:subtotal/100,total};
 }
 

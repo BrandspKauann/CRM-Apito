@@ -37,15 +37,15 @@ window.LeadOrigins = (() => {
         const {start,end} = data.period;
         feedback.textContent = (start === end ? day(start) : day(start)+' a '+day(end)) + ' · Horário de Brasília';
         target.innerHTML = '<div class="lead-origin-cards">' +
-          [['Leads do formulário',data.total],['Origem identificada',data.summary.identified],
-            ['Origem provável',data.summary.probable],['Formulário sem referência',data.summary.unknown]]
+          [['Entradas no CRM',data.total],['Origem identificada',data.summary.identified],
+            ['Origem provável',data.summary.probable],['Somente canal',data.summary.unknown]]
           .map(([label,count]) => '<article class="dashboard-card"><span>'+label+'</span><strong>'+number.format(count)+'</strong></article>').join('') +
-          '</div><article class="dashboard-card"><h2>Leads por origem</h2>' +
-          table(['Origem','Meio','Campanha','Leads'],data.origins.map(row =>
-            [show(row.source),show(row.medium),show(row.campaign),number.format(row.total)]),'Nenhum lead de formulário neste período.') +
-          '</article><article class="dashboard-card"><h2>Leads recentes do site</h2>' +
-          table(['Data de entrada','Lead','Origem','Campanha','Situação'],data.recent.map(row => [
-            row.createdAt && Number.isFinite(Date.parse(row.createdAt)) ? date.format(new Date(row.createdAt)) : '—',show(row.contactName || row.title),show(row.origin.source),
+          '</div><article class="dashboard-card"><h2>Entradas por canal e origem</h2>' +
+          table(['Canal','Origem','Meio','Campanha','Entradas'],data.origins.map(row =>
+            [show(row.channel),show(row.source),show(row.medium),show(row.campaign),number.format(row.total)]),'Nenhuma entrada neste período.') +
+          '</article><article class="dashboard-card"><h2>Últimas 50 entradas no CRM</h2>' +
+          table(['Data de entrada','Lead','Canal','Origem','Campanha','Situação'],data.recent.map(row => [
+            row.createdAt && Number.isFinite(Date.parse(row.createdAt)) ? date.format(new Date(row.createdAt)) : '—',show(row.contactName || row.title),show(row.origin.channel),show(row.origin.source),
             show(row.origin.campaign),show(status[row.status])]),'Nenhum cadastro no período.') +
           '</article><article class="dashboard-card"><h2>Tráfego no Google Analytics</h2>' +
           (data.analytics.available

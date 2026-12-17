@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {nextBatch,decision,fallback} from './batch.mjs';
+import {nextBatch,decision} from './batch.mjs';
 import {handleWhatsApp} from '../../whatsapp-api.mjs';
 
 const start=Date.parse('2026-01-10T15:00:00Z');
@@ -43,7 +43,8 @@ test('fecha lote em 45s e não pula áudio ainda em transcrição',()=>{
 
 test('não inventa transcrição e pausa após transferência ou descadastro',()=>{
   const batch=nextBatch([msg(4,{kind:'audio',text:null,transcript:'unavailable'})],null,start);
-  assert.match(fallback(batch,{}).reply,/por escrito/);
+  assert.equal(batch.unreadable,true);
+  assert.deepEqual(batch.messages,[]);
   assert.equal(decision({optOut:true,handoff:true}),'blocked');
   assert.equal(decision({handoff:true,intent:'qualificado'}),'qualified');
   assert.equal(decision({handoff:true,intent:'humano'}),'human');

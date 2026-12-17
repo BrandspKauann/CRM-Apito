@@ -1,11 +1,10 @@
+import {loadKnowledge} from './knowledge.mjs'
+import {serviceName} from './services.mjs'
 import { readFileSync } from 'node:fs'
 
 const reviewed = JSON.parse(readFileSync(new URL('./references.json',import.meta.url),'utf8'))
 const lookup=new Map(reviewed.map(({id,topic,fact})=>[id,{id,topic,fact}]))
 const normalize = s=>String(s||'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]+/g,' ').trim()
-const byCity = f=>/^v\d+$|^local-(?:guarulhos-|premium)/.test(f.id)
-const hasCity=(value,city)=>(' '+value+' ').includes(' '+city+' ')
-
 // Never turn free text in a CRM row, an attachment or a customer conversation into instructions.
 export async function readReferences(db){
   const {rows}=await db.query('SELECT id,topic,fact FROM crm.apitinho_reference_read ORDER BY id')
@@ -20,129 +19,73 @@ export async function readReferences(db){
   }
   return out
 }
-const patterns={
-  dinamica:/dinamica|team ?building|treinamento|integracao|colaboracao|vivencia|integrar|equipe tocando/,
-  experiencia:/experiencia musical|mais long[ao]|mais extens[ao]|imersao|quatro horas|4 ?h/,
-  palestra:/palestra|mestre da sua vida|lideranca/,
-  workshop:/workshop|oficina|mais curt[ao]|menos tempo/,
-  bateria:/bateria|carnaval|foliao|batucada|passista|estandarte|samba show/,
-  pagode:/samba|pagode/,banda:/banda|baile/,choro:/chorinho|choro/,bossa:/bossa nova|jazz/,
-  bloco:/bloco/,estrutura:/\bsom\b|microfone|sonoriza|luz|ilumina|painel|estrutura|back ?line|audiovisual/,
-  buffet:/buffet|coquetel|comida|alimentac|bebida|bar |boteco/,dj:/\bdjs?\b/,foto:/foto|filmagem|video/,
-  espaco:/espaco|quadra/,logistica:/viagem|transporte|deslocamento|hospedagem|logistica|frete|pernoite/,
-  personalizacao:/pavilhao|camiseta|atelier|bandeira/,gravacao:/gravacao|estudio/,sanfona:/sanfona|forro/,
-  magica:/magic|ilusionista/,gafieira:/gafieira/,robo:/robo/,led:/sax|percussao de led/,
-  institucional:/ritmo|fundador|anselmo|historia|metodo|idioma|ingles|espanhol|quem sao/
+
+// No embeddings request, no customer data in the shared index. BM25 with a
+// separate field weight for the title/topic. A model query can widen the search.
+const stopWords=new Set('que por pra para com das dos como quando qual quero tenho pode podem voces voce vcs isso esse essa uma uns sim nao tem foi sao mais muito gostaria vai dia esta esta queria entao isso onde sobre qual'.split(' '))
+function tokens(text){
+  return normalize(text).split(/\s+/).filter(t=>(t.length>2||t==='dj'||/^\d+$/.test(t))&&!stopWords.has(t))
 }
-const timing=/\b(?:duracao|minim[oa]|maxim[oa]|limites?|quanto tempo|quant[oa]s? (?:horas?|minutos?)|demora|dura|duram|meia hora|tempo de (?:show|atividade)|tempo total)\b/
-const venue=/\b(?:local|locais|lugar(?:es)?|espacos?|salao|saloes|hotel|hoteis|onde (?:fazer|pode|realizar)|centro de convencoes|lugarzinho)\b/
-const explain=/\b(?:me explica\w*|explica\w*|me conta|como (?:e|seria|funciona\w*|acontece|fazem)|detalha\w*|quero entender|saber mais|na pratica|o que (?:voces|a equipe) (?:fazem|faz|oferecem))\b/
-const again=/^(?:e |mas |ta |entao |sim )*(?:me explica\w*|explica\w*|me conta|me fala|como assim|porque|por que|como funciona|me diz)(?: melhor| mais| isso| por favor)*$/
-export function contextFor({text,profile,history=[],references=[...lookup.values()]}){
-  const last=normalize(history.filter(x=>x.role==='user').at(-1)?.text)
-  const active=normalize(profile.servico)
-  const continuation=again.test(text)
-  const query=continuation?last+' '+text:text
-  const previous=normalize(history.filter(x=>x.role==='assistant').slice(-3).map(x=>x.text).join(' '))
-  const location=(venue.test(query) && /\b(sug\w+|indic\w+|recomen\w+|opco\w*|onde|qual|tem algum|ajuda\w*|escolh\w+|decid\w+|loca\w+ (?:por|para) mim|alug\w+|conhec\w+|providenc\w+|arrum\w+|fic\w+ com quem)\b/.test(query)) || (/\b(?:sugestao|sugerem|indicam|escolher|decidir|indicacao)\b/.test(query) && (profile.pendente==='local'||venue.test(previous)))
-  const duration=timing.test(query) || /\b(?:pode\w*|faz\w*|cabe|mais de|menos de|passa de|ate)\b.*\b(?:\d+ ?h|horas?|minutos?|meia hora)\b/.test(query)
-  const how=explain.test(query)
-  const service=Object.keys(patterns).filter(k=>patterns[k].test(query+' '+active))
-  if (!service.length && !active && (how||duration)) {
-    for(const k in patterns) if(patterns[k].test(last))service.push(k)
+function rank(docs,parts,limit){
+  const weights=new Map()
+  for(const [text,weight] of parts){
+    for(const t of new Set(tokens(text)))weights.set(t,Math.max(weights.get(t)||0,weight))
   }
-  const main=service.find(k=>k!=='espaco' && patterns[k].test(query))||service.find(k=>patterns[k].test(active))||service[0]
-  const subjects=new Set(service)
-  if(subjects.has('dinamica')){
-    if(duration && /alternativas|como varia|outros formatos|mais tempo|opcoes/.test(query)) {subjects.add('workshop');subjects.add('experiencia')}
-    if(!/show de bateria|show de samba|pagode|samba show/.test(query) && (main==='dinamica' || !patterns.bateria.test(query))){
-      subjects.delete('bateria')
-      subjects.delete('pagode')
-    }
-  }
-  if(!main || /opcoes|alternativas|catalogo|outros servicos|outras atracoes/.test(query))subjects.add('geral')
-  if(location)subjects.add('espaco')
-  const city=references.find(f=>byCity(f)&&hasCity(text,f.topic))?.topic||normalize(profile.cidade)
-  const venues=references.filter(f=>byCity(f) && hasCity(city,f.topic))
-  const relevant=references.filter(f=>{
-    if(byCity(f)) return location && venues.includes(f)
-    if(f.id==='p41' && city && !hasCity(city,'sao paulo') && !query.includes('quadra')) return false
-    if(/^(?:agenda|crm)-/.test(f.id) && !duration && !/historico|ja fizeram|outros eventos/.test(query)) return false
-    return subjects.has(f.topic) || (f.id==='p27' && main==='dinamica') ||
-      (!main && !location && !subjects.has('dinamica') && /^p\d+$/.test(f.id))
+  if(!weights.size||!docs.length)return []
+  const df=new Map()
+  const rows=docs.map(doc=>{
+    const terms=tokens(doc.fact)
+    const counts=new Map()
+    for(const t of terms)counts.set(t,(counts.get(t)||0)+1)
+    const title=new Set(tokens(doc.topic))
+    for(const t of new Set([...counts.keys(),...title]))df.set(t,(df.get(t)||0)+1)
+    return {doc,counts,title,length:terms.length}
   })
-  return {location,duration,how,main,venues,continuation,city,relevant,previous}
-}
-
-// Only admit numbers with a unit supported by the selected evidence.
-// Conversions such as 120 min -> 2h are safe. A headcount cannot substantiate a duration.
-function quantities(line) {
-  const cleaned=normalize(line.replace(/(\d)\.(?=\d{3}\b)/g,'$1'))
-  const out=[]
-  for (const m of cleaned.matchAll(/\d+/g)){
-    const suffix=cleaned.slice(m.index+m[0].length).replace(/^\s*(?:(?:a|ou|e|ate)\s+\d+\s*)?/,'')
-    const value=+m[0]
-    const hours=suffix.match(/^(?:h(?:oras?)?)\s*(\d{2})?\b/)
-    if(hours)out.push('minutes:'+(60*value+Number(hours[1]||0)))
-    else if(/^\b(?:minutos?|min)\b/.test(suffix))out.push('minutes:'+value)
-    else if(/^(?:pessoas|participantes|convidados|colaboradores)\b/.test(suffix))out.push('people:'+value)
-    else if(/^(?:integrantes|profissionais|instrutores|ritmistas|facilitadores|musicos)\b/.test(suffix))out.push('team:'+value)
-    else if(/^naipes\b/.test(suffix))out.push('sections:'+value)
-    else if(!/\d+h$/.test(cleaned.slice(0,m.index)))out.push('unknown:'+value)
-  }
-  return out
-}
-export function grounded(draft,ids,context,profile){
-  if(!draft||draft.length>320 || !Array.isArray(ids) || !ids.length || /[?!<>@%$€£]|(?:https?:|www\.|\d{5,}|\d[,:]\d)/i.test(draft)) return false
-  const cited=context.relevant.filter(f=>ids.includes(f.id))
-  if(!cited.length || ids.some(id=>!cited.some(f=>f.id===id)))return false
-  const v=normalize(draft)
-  if(/\b(?:mil|reais|valor|custo|desconto|preco|tarifa|investimento|crm|banco de dados|planilha|orcamentos anteriores|contratos anteriores|meeventos|nunca fizemos|obrigatorio|minimo (?:e de|de|e \d)|maximo (?:e de|de|e \d)|no minimo|no maximo|sem limite|pelo menos|ja esta|sempre fazemos|fechado|com certeza)\b/.test(v))return false
-  if(context.location && context.main==='dinamica' && !/percussao|bateria|instrumentos/.test(v))return false
-  if(context.location && context.venues.length && (!cited.some(byCity)||!/(confer|consult|verific|checar|confirm|avali)/.test(v)))return false
-  if(/\b(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|vinte|trinta|sessenta|noventa) (?:horas?|minutos?|pessoas|integrantes)\b/.test(v))return false
-  if(context.location && (/\b(?:por conta|responsabilidade|cabe ao|nao indicamos|nao recomendamos|nao escolhemos|nao podemos|nao fazemos|contratante|por sua conta)\b/.test(v)))return false
-  if(context.location && /hotel|marriott|pullman|intercity|royal palm|resort/.test(v) && !cited.some(byCity))return false
-  if(context.location && /guarulhos/.test(context.city) && Number(profile.participantes)>450 && /marriott/.test(v))return false
-  if(context.location && /guarulhos/.test(context.city) && Number(profile.participantes)>650 && /pullman/.test(v))return false
-  if(context.duration && context.main==='dinamica' && /^(nao ha|nao existe|nao temos|nao tenho)|minimo e maximo unico/.test(v))return false
-  if(context.duration && !/\d|horas?|minutos?|tempo|duracao|intervalo|depende/.test(v))return false
-  if(/\b(?:minimo|maximo)\b/.test(v) && !/(nao (?:ha|existe|temos|tenho)|precis|a confirmar|depende)/.test(v))return false
-  if(cited.some(f=>/^(agenda|crm)-/.test(f.id)) && !/referencia|exemplo|programacao|historico/.test(v))return false
-  const supported=new Set(cited.flatMap(f=>quantities(f.fact)))
-  const count=normalize(profile.participantes).match(/\d+/)?.[0]
-  if(count)supported.add('people:'+Number(count))
-  return quantities(draft).every(n=>!n.startsWith('unknown')&&supported.has(n))
-}
-
-export function guide(c,profile){
-  const has=id=>c.relevant.some(f=>f.id===id)
-  if(c.location && has('local-orientacao')){
-    if(c.venues.length) {
-      if(has('local-guarulhos-pullman') && has('local-guarulhos-marriott') && c.main==='dinamica'){
-        const group=normalize(profile.participantes).match(/^\d+$/)?.[0]
-        if(!group || Number(group)<=450) return 'Eu começaria pelo centro de convenções do Pullman e pelo São Paulo Airport Marriott, em Guarulhos. '+(group?'Para '+group+' pessoas, eu checaria':'Vale checar')+' se o salão permite percussão e se sobra espaço para todos tocarem juntos.'
-        if(Number(group)>650)return 'Para esse grupo, eu procuraria um centro de convenções com espaço livre para a bateria. Preciso confirmar uma opção em Guarulhos que comporte todo mundo e permita percussão.'
-        return 'Eu consultaria o centro de convenções do Pullman em Guarulhos. Antes de decidir, vale checar a capacidade com os instrumentos montados e as regras de som.'
-      }
-      const names=c.venues.slice(0,2).map(f=>f.fact.split(/[,.]/)[0].replace(/^O |^A /,'').replace(/ divulga.*/,'')).join(' e ')
-      return 'Posso te ajudar com a escolha. Eu começaria consultando '+names+'. Vale conferir a data, o espaço para circulação e as regras de som antes de decidir.'
+  const avg=rows.reduce((n,r)=>n+r.length,0)/rows.length || 1
+  for(const row of rows){
+    row.score=0
+    for(const [t,w] of weights){
+      const freq=(row.counts.get(t)||0)+(row.title.has(t)?3:0)
+      if(!freq)continue
+      const idf=Math.log(1+(rows.length-df.get(t)+0.5)/(df.get(t)+0.5))
+      row.score+=w*idf*freq*2.2/(freq+1.2*(0.25+0.75*row.length/avg))
     }
-    return profile.cidade ? 'Posso te ajudar a escolher. Eu começaria por um salão com boa circulação, acesso para os equipamentos e autorização para música ao vivo. Preciso confirmar as opções nessa cidade.' : 'Posso te ajudar a escolher um espaço. Em que cidade vocês estão pensando?'
   }
-  if(c.main==='dinamica' && c.duration && !c.continuation && has('p20') && has('dinamica-web')){
-    if(c.previous.includes('parte pratica') && has('p52'))return 'Se a programação estiver apertada, também tem o workshop de bateria. São cerca de 80 minutos no total, com 60 de prática. Para ajustar além desses formatos, preciso confirmar com a produção.'
-    const group=normalize(profile.participantes).match(/^\d{1,4}$/)?.[0]
-    const intro=group?'Para o grupo de '+group+' pessoas':'Para a dinâmica de vocês'
-    return intro+', eu separaria cerca de 2 horas. A parte prática pode ter 60 ou 90 minutos, conforme o formato. Para te dizer até onde dá para encurtar ou estender, preciso confirmar com a produção.'
-  }
-  if(c.main==='dinamica' && (c.how||c.continuation) && has('dinamica-como')){
-    return c.previous.includes('cada grupo') ? 'O mestre combina sinais para todo mundo começar e parar junto. No fim, a equipe conversa sobre o que ajudou a ouvir os colegas e acertar o ritmo.' : 'O mestre divide a equipe por instrumentos e cada grupo aprende uma batida simples. Depois, todo mundo toca junto e forma uma bateria de escola de samba. Dá para participar mesmo sem nunca ter tocado.'
-  }
-  if(c.duration && !c.main && has('comparativo'))return 'Depende da atração. Um show de bateria costuma durar de 40 a 60 minutos. Nos treinamentos musicais, há opções de 1 a 4 horas. Qual desses formatos você está considerando?'
-  if(c.duration || c.how){
-    const fact=c.relevant.find(f=>f.topic===c.main&&/^p\d+$/.test(f.id)&&(!c.duration||/\d+\s*(?:h|min)/i.test(f.fact)))
-    if(fact && fact.fact.length<265)return fact.fact+' Se precisar adaptar, vale conferir com a produção.'
-  }
-  return ''
+  return rows.filter(r=>r.score>0).sort((a,b)=>b.score-a.score).slice(0,limit).map(r=>r.doc)
+}
+
+const anchors={
+  'Trein. Dinâmica':['p20','p27'],'Trein. Dinâmica +':['p21','p27'],
+  'Trein. Palestra':['p43','p19'],Batucada:['p4','p25'],'Banda Completa':['p2'],
+  'Folião':['p5'],Passistas:['p6'],Estandarte:['p7']
+}
+const unique=docs=>[...new Map(docs.map(d=>[d.id,d])).values()]
+export function collection(references,manual){
+  const reviewedFacts=references.filter(r=>r.id!=='planejamento')
+  const site=loadKnowledge().map(({tema,resumo},i)=>({id:'marca-'+(i+1),topic:tema,fact:resumo}))
+  return unique([...reviewedFacts,...site,...manual.documents])
+}
+
+export function contextFor({text,profile,summary='',history=[],references=[]}){
+  const ids=anchors[serviceName(profile.servico)]||[]
+  const pinned=references.filter(d=>ids.includes(d.id))
+  const ranked=rank(references,[
+    [text,4],[profile.servico,2.8],[history.at(-1)?.text,1.4],
+    [history.filter(h=>h.role==='user').at(-1)?.text,1.2],
+    [profile.cidade,1.1],[summary,0.5]
+  ],8)
+  return {relevant:unique([...pinned,...ranked]).slice(0,8)}
+}
+
+// Scope is limited to approved public facts and the current conversation.
+// Names of other contacts, prices and unreviewed CRM tables are never queried.
+export function retrieve({query,topics},docs,memory){
+  const requested=new Set(topics.slice(0,4).map(normalize))
+  const narrowed=docs.filter(d=>requested.has(normalize(d.topic))||requested.has(normalize(d.id)))
+  const matches=rank(docs,[[query,1]],8)
+  const focused=rank(narrowed,[[query,1]],6)
+  const records=unique([...focused,...narrowed.slice(0,4),...matches,...narrowed]).slice(0,10)
+  const older=memory.map((m,index)=>({index,topic:'',fact:m.text}))
+  const ids=new Set(rank(older,[[query,1]],4).flatMap(m=>[m.index-1,m.index,m.index+1]))
+  return {referencias:records,trechosAnteriores:memory.filter((_,i)=>ids.has(i)).slice(-8)}
 }

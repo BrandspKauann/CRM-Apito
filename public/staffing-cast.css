@@ -169,6 +169,8 @@ a.casting-contact:hover { color: var(--casting-accent); text-decoration: underli
   line-height: 1.2;
 }
 .casting-role { background: #f5edef; overflow-wrap: anywhere; }
+.casting-secondary-roles { display: block; margin-top: 4px; color: var(--casting-muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.casting-table .casting-secondary-roles { max-width: 26ch; }
 .casting-role .casting-icon { width: 15px; height: 15px; color: var(--casting-accent); }
 .casting-status { background: #efecee; color: #60545b; }
 .casting-status[data-active=true] { background: #e3f3e3; color: #1f5426; }
@@ -225,6 +227,11 @@ a.casting-contact:hover { color: var(--casting-accent); text-decoration: underli
 .casting-form { display: grid; gap: 13px; min-width: 0; padding: 0; margin: 0; border: 0; }
 .casting-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 .casting-fields > :first-child { grid-column: 1/-1; }
+.casting-skills { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 8px; align-items: end; }
+.casting-skills > small { grid-column: 1/-1; color: var(--casting-muted); font-size: 12px; line-height: 1.45; }
+.casting-skill-tags { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; grid-column: 1/-1; }
+.casting-skill-tags:empty { display: none; }
+.casting-skill-tags .casting-button { min-height: 29px; padding: 4px 9px; color: var(--casting-accent); background: var(--casting-tint); border-color: transparent; overflow-wrap: anywhere; white-space: normal; }
 .casting-form > .casting-actions { justify-content: flex-end; }
 .casting-active { display: inline-flex; justify-self: start; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; }
 .casting-active input { width: 16px; height: 16px; min-height: 0; accent-color: var(--casting-accent); }
@@ -251,6 +258,6 @@ a.casting-contact:hover { color: var(--casting-accent); text-decoration: underli
   .casting-reset { justify-self: start; }
 }
 @container (max-width: 380px) {
-  .casting-fields { grid-template-columns: minmax(0,1fr); }
+  .casting-fields, .casting-skills { grid-template-columns: minmax(0,1fr); }
   .casting-pagination { padding-inline: 6px; }
 }

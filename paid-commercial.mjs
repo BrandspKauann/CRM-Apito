@@ -1,3 +1,5 @@
+import {normalize,tracking} from './lead-presentation.mjs';
+export {tag,normalize,identify} from './lead-presentation.mjs';
 // Cohorts originate at lead receipt. Group all one-to-many tables before attributing a deal.
 const day = field => "to_char("+field+" AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD')";
 export const commercialSql = `
@@ -21,12 +23,13 @@ SELECT i.id,i.source, i.status, ${day('i.created_at')} AS day,
   CASE WHEN i.tel ~ '^55[0-9]{2}9[6-9][0-9]{7}$' THEN left(i.tel,4)||right(i.tel,8) ELSE i.tel END
  ) END AS phone_key,
  CASE WHEN i.email LIKE '%@%' THEN md5(lower(trim(i.email))) END AS mail_key,
- i.attribution AS track,d.id as deal,d.stage,d.follow_up_on::text as due,
+ (ar.deal_id IS NOT NULL) AS archived,i.attribution AS track,d.id as deal,d.stage,d.follow_up_on::text as due,
  d.lead_origin_override AS override,coalesce(e.proposal_price,d.amount) as amount,
  e.status='cancelled' AS cancelled,s.deal_id IS NOT NULL AS sent,${day('w.won_at')} AS won_day,
  coalesce(c.received,0) AS received,coalesce(c.collected,0) AS collected
  FROM candidates i
  LEFT JOIN crm.deals d ON d.id=i.converted_deal_id
+ LEFT JOIN crm.deal_archives ar ON ar.deal_id=d.id
  LEFT JOIN crm.operation_events e ON e.deal_id=d.id
  LEFT JOIN won w ON w.deal_id=d.id LEFT JOIN sent s ON s.deal_id=d.id LEFT JOIN cash c ON c.event_id=e.id
  ORDER BY i.created_at,i.id`;
@@ -58,38 +61,6 @@ WHERE created < (($2::date+1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
  payload->>'closed_at'>=extract(epoch FROM ($1::date::timestamp AT TIME ZONE 'America/Sao_Paulo'))::bigint::text)
  OR EXISTS(SELECT FROM crm.commercial_inbox i WHERE i.attribution->>'kommo_lead_id'=raw.kid))`;
 
-export const tag=v=> typeof v==='string' && !/^(?:\(.*\)|unknown|desconhecid[oa]|null|undefined|sem utm|not set|direct)$/i.test(v.trim()) &&
- !/[<>{}@]|https?:/i.test(v) ? v.trim().slice(0,180) : '';
-export const normalize=v=>tag(v).normalize('NFC').toLowerCase().replace(/\s+/g,' ');
-const key=v=>normalize(v).replace(/[-_ ]+/g,'');
-
-export function identify(r={}) {
-  const source=key(r.utm_source),medium=key(r.utm_medium||r.medium);
-  const keys=[source,medium,key(r.source)];
-  const signals=Array.isArray(r.click_signals)?r.click_signals:[];
-  const click=name=>Boolean(r[name])||signals.includes(name);
-  const paid=['cpc','ppc','paid','paidsearch','paidsocial','ads','trafegopago','pmax','display','cpm','cpv','cpa','performancemax'].includes(medium);
-  if (['gclid','gbraid','wbraid'].some(click) || keys.includes('googleads') || paid && ['google','youtube'].includes(source)) return 'google';
-  if (r.meta_ad_id || r.meta_source || keys.some(k=>['metaads','facebookads','instagramads'].includes(k)) || paid && ['facebook','instagram','meta','fb','ig'].includes(source)) return 'meta';
-  if (click('msclkid')||keys.some(k=>['microsoftadvertising','bingads','microsoftads'].includes(k))||paid && source==='bing') return 'microsoft';
-  if(paid||r.paid===true)return 'other';
-  return '';
-}
-
-function tracking(row,k){
-  const primary=row.track||{};
-  const explicit=identify({source:row.override});
-  const options=[primary,primary.kommo_attribution,k?.track].filter(Boolean);
-  // Do not replace a known organic touch with a different paid channel.
-  if(!explicit && /^(organic|referral|organico)$/.test(key(primary.utm_medium))&&!identify(primary))return null;
-  const platform=explicit||options.map(identify).find(Boolean);
-  if(!platform)return null;
-  const allowed=options.filter(t=>identify(t)===platform||(!identify(t)&&!t.utm_source));
-  const campaign=allowed.map(t=>tag(t.utm_campaign)||tag(t.campaign)).find(Boolean)||'';
-  const id=allowed.map(t=>tag(t.campaign_id)||tag(t.utm_id)).find(v=>/^\d+$/.test(v))||'';
-  return {platform,campaign,id,adId:platform==='meta'?allowed.map(t=>String(t.meta_ad_id||'')).find(v=>/^\d+$/.test(v)):''};
-}
-
 export function acquisitions(inbox,imported) {
   const kommo=new Map(imported.map(row=>[String(row.kid),row]));
   const linked=new Set();
@@ -103,6 +74,8 @@ export function acquisitions(inbox,imported) {
     const k=kommo.get(kid);
     const already=kid&&linked.has(kid);
     if(kid)linked.add(kid);
+    // Archived opportunities leave the active funnel. A historical sale or payment stays in cash reporting.
+    if(row.archived && !['Ganho','Clientes'].includes(row.stage) && !Number(row.received) && !Number(row.collected))continue;
     const ref=tracking(row,k);
     if(!ref)continue;
     const ids=[row.phone_key,row.mail_key].filter(Boolean).map(x=>[ref.platform,normalize(ref.campaign)||ref.id,x].join('/'));
@@ -131,11 +104,11 @@ export function acquisitions(inbox,imported) {
     const opp=native||kommoOpp;
     const won=native ? !row.cancelled && ['Ganho','Clientes'].includes(row.stage) : k?.kstatus==='142';
     const lost=native ? row.cancelled || row.stage==='Perdido' : k?.kstatus==='143';
-    const open=opp && !lost && !won && row.stage!=='Finalizado sem desfecho';
+    const open=!row.archived && opp && !lost && !won && row.stage!=='Finalizado sem desfecho';
     const price=Number(native?row.amount:k?.price)||0;
     return {day:row.day,ref:row.ref,deal:row.deal||null,stage:row.stage,due:row.due,price,opp,won,lost,open,
       wonDay:won?(native?row.won_day:k.closed):null,
-      pending:!opp && row.status==='new',proposal:!!row.sent||['Proposta','Orçamento aprovado'].includes(row.stage),
+      pending:!row.archived && !opp && row.status==='new',proposal:!!row.sent||['Proposta','Orçamento aprovado'].includes(row.stage),
       received:row.cancelled?0:Number(row.received)||0,collected:row.cancelled?0:Number(row.collected)||0};
   })};
 }

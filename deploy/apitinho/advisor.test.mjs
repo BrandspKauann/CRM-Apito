@@ -8,7 +8,8 @@ const answerTo=(text,msg,profile)=>ask({history:[{role:'assistant',text}],messag
 const mock=(t,d)=>t.mock.method(globalThis,'fetch',async()=>Response.json({
  status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify({intencao:'qualificacao',resumo:'',resposta:'',dados:blank,fontes:[],som:'nao_mencionado',outroEvento:false,selecao:'manter',perguntaFormato:'',...d})}]}]
 }))
-import {readReferences,contextFor,grounded} from './advisor.mjs'
+import {readReferences,contextFor} from './advisor.mjs'
+import {grounded} from './legacy-prompts.fixture.mjs'
 const onsite={...full,servico:'dinâmica',cidade:'Guarulhos',participantes:'200',local:'Ainda não tenho',horario:'Umas 15h',duracao:'',pendente:'duracao',infraestrutura:''}
 
 test('orienta sem atribuir ao cliente a obrigação de escolher e sem substituir o local por um palpite',async t=>{

@@ -203,7 +203,8 @@ window.DealProposals = (() => {
       show('edit');
       const data = snapshot || {
         client:contact?.name, company:currentDeal?.company || contact?.company,
-        email:contact?.email, phone:contact?.phone, title:currentDeal?.name
+        email:contact?.email, phone:contact?.phone, title:currentDeal?.name,
+        conditions:'Sinal de 40% para reserva e saldo até 10 dias antes do evento. Formalização por contrato e nota fiscal.'
       };
       const deals = [...context.deals];
       if (currentDeal && !deals.some(d => d.id === currentDeal.id)) deals.unshift(currentDeal);
@@ -214,7 +215,7 @@ window.DealProposals = (() => {
         ${closed(context) ? '<p class="dp-warning">Oportunidade encerrada. Selecione uma nova oportunidade para enviar outra proposta.</p>' : ''}`;
       const details = contact ? `
         ${field('Nome do contato', 'client', data.client, 'maxlength="180" required')}
-        ${field('Empresa', 'company', data.company, 'maxlength="180"')}
+        ${field('Empresa', 'company', data.company, 'maxlength="180" placeholder="Obrigatório, exceto em casamento"')}
         ${field('E-mail', 'email', data.email, 'maxlength="254"', 'email')}
         ${field('Telefone com DDD', 'phone', data.phone, 'maxlength="40"', 'tel')}
         ${!context.contact ? button('switch-contact','Trocar contato','person') : ''}` : `
@@ -226,14 +227,15 @@ window.DealProposals = (() => {
             <div class="dp-stack">
               <section class="dp-card">${heading('person','Cliente')}${dealField}${details}</section>
               <section class="dp-card">${heading('calendar','Evento')}
+                <label>Tipo de evento<select name="occasion"><option value="other">Empresa ou outro evento</option><option value="wedding">Casamento</option></select></label>
                 ${field('Nome do evento', 'title', data.title, 'maxlength="160" required')}
-                ${field('Local', 'venue', data.venue, 'maxlength="300" placeholder="Espaço, cidade ou endereço"')}
+                ${field('Local', 'venue', data.venue, 'maxlength="300" required placeholder="Espaço, cidade ou endereço"')}
                 <div class="dp-times">
-                  ${field('Início', 'startsAt', data.startsAt, '', 'datetime-local')}
-                  ${field('Término', 'endsAt', data.endsAt, '', 'datetime-local')}
+                  ${field('Início', 'startsAt', data.startsAt, 'required', 'datetime-local')}
+                  ${field('Término', 'endsAt', data.endsAt, 'required', 'datetime-local')}
                 </div>
                 <p class="dp-hint">Horários de Brasília</p>
-                ${field('Número de convidados', 'guests', data.guests, 'min="1" max="10000000" step="1"', 'number')}
+                ${field('Número de convidados', 'guests', data.guests, 'required min="1" max="10000000" step="1"', 'number')}
               </section>
             </div>
             <div class="dp-stack">
@@ -274,6 +276,10 @@ window.DealProposals = (() => {
         newDeal();
       };
       if (!contact) attachPicker();
+      const occasion=control('occasion');
+      occasion.value=data.occasion||(/^casamento\b/i.test(data.title||'')||data.tipoEvento==='Casamento'?'wedding':'other');
+      occasion.onchange=()=>{if(contact)control('company').required=occasion.value!=='wedding';};
+      occasion.onchange();
       control('priceTable').value = data.priceTable || 'standard';
       control('priceTable').onchange = updateReferences;
       updateReferences();
@@ -361,7 +367,7 @@ window.DealProposals = (() => {
     }
     function readDraft() {
       const draft = {contactId:Number(contact?.id), dealId:Number(currentDeal?.id) || null};
-      for (const key of ['client','company','email','phone','title','venue','startsAt','endsAt','scope','conditions','validUntil','priceTable']) {
+      for (const key of ['client','company','email','phone','occasion','title','venue','startsAt','endsAt','scope','conditions','validUntil','priceTable']) {
         draft[key] = control(key)?.value.trim() || '';
       }
       draft.guests = control('guests').value ? Number(control('guests').value) : null;
@@ -379,8 +385,8 @@ window.DealProposals = (() => {
       event.preventDefault();
       if (!contact || busy || closed(context)) return;
       const draft = readDraft();
-      if ((draft.startsAt || draft.endsAt) && (!draft.startsAt || draft.endsAt <= draft.startsAt)) {
-        report('Informe início e término em ordem cronológica ou deixe os dois campos vazios.', true);
+      if (!draft.startsAt || draft.endsAt <= draft.startsAt) {
+        report('Informe início e término em ordem cronológica.', true);
         control(draft.startsAt ? 'endsAt' : 'startsAt').focus();
         return;
       }

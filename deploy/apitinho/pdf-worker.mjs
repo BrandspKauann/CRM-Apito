@@ -30,8 +30,8 @@ const server=createServer(async(req,res)=>{
       if(body.length>16384)return end(413)
     }
     const {profile,items,id}=JSON.parse(body)
-    if(!profile||typeof id!=='string'||!Array.isArray(items)||items.length<1||items.length>20||
-       items.some(item=>typeof item?.name!=='string'||!Number.isSafeInteger(item.cents)||item.cents<0))return end(400)
+    if(!profile||typeof id!=='string'||!Array.isArray(items)||items.length<1||items.length>3||
+       items.some(item=>typeof item?.name!=='string'||!Number.isSafeInteger(item.cents)||item.cents<=0))return end(400)
     const pdf=await printV9(profile,items,id,true)
     res.writeHead(200,{'Content-Type':'application/pdf','Content-Length':pdf.length}).end(pdf)
   }catch(error){
