@@ -164,13 +164,13 @@ export async function getWhatsAppSupportGroupText(query, {requestId,author}) {
   return item ?? null;
 }
 
-export async function listWhatsAppOutbox(query, conversationId) {
+export async function listWhatsAppOutbox(query, conversationId, withAuthor=false) {
   conversationId = identifier(conversationId);
   const {rowCount} = await query(`
     SELECT id FROM crm.whatsapp_conversations WHERE id=$1 AND chat_id NOT LIKE 'group:%'`,[conversationId]);
   if (!rowCount) return null;
   const {rows:items} = await query(`
-    SELECT o.id,o.text,o.provider_id AS "providerId",o.author='Apitinho' AS "isApitinho",${attachmentFields},CASE WHEN status='queued' AND automation_run_id IS NULL AND created_at < now()-${expiresAfter}
+    SELECT o.id,o.text,o.provider_id AS "providerId",${withAuthor?'o.author AS "senderAccount",':''}o.author='Apitinho' AS "isApitinho",${attachmentFields},CASE WHEN status='queued' AND automation_run_id IS NULL AND created_at < now()-${expiresAfter}
       THEN 'failed' ELSE status END AS status, created_at AS "createdAt", updated_at AS "updatedAt"
     FROM crm.whatsapp_outbox o WHERE o.conversation_id=$1
       AND (o.status NOT IN ('accepted','unknown') OR NOT EXISTS (

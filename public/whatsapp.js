@@ -29,16 +29,6 @@ window.WhatsAppCRM = (() => {
   const formatDate = value => Number.isFinite(Date.parse(value)) ? dateTime.format(new Date(value)) : '—';
   const prettyPhone = value => value ? '+' + String(value).replace(/^\+/, '') : '';
   const nameOf = row => row.name?.trim() || prettyPhone(row.phone) || 'Contato sem nome';
-  const stageKey = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-
-  function conversationGroup(row) {
-    const stage = stageKey(row.dealStage);
-    if (/ganh|cliente|aprovad/.test(stage)) return 'Clientes';
-    if (/orcamento enviado|proposta/.test(stage)) return 'Orçamentos enviados';
-    if (stage) return row.dealStage === 'Entrada' ? 'Entrada' : row.dealStage;
-    return row.contactId ? 'Contatos' : 'Novos contatos';
-  }
-
   function node(tag, className, text) {
     const el = document.createElement(tag);
     if (className) el.className = className;
@@ -587,7 +577,7 @@ window.WhatsAppCRM = (() => {
   function messageLine(row, path) {
     const received = row.direction !== 'outbound';
     const line = node('li', received ? 'wa-message wa-inbound' : 'wa-message wa-outbound');
-    if (!received && row.isApitinho) line.append(node('strong', 'wa-agent-author', 'Apitinho'));
+    if (!received) line.append(node('strong', 'wa-agent-author', row.senderName && row.senderName!=='Autoria não identificada' ? 'Enviado por '+row.senderName : row.isApitinho ? 'Enviado por Apitinho' : 'Autoria não identificada'));
     const audioMessage = row.kind === 'audio' || row.kind === 'voice' || row.audioAvailable;
     if (row.audioAvailable) {
       const audio = node('audio', 'wa-audio');
@@ -621,7 +611,7 @@ window.WhatsAppCRM = (() => {
 
   function outgoingLine(row) {
     const line = node('li', 'wa-message wa-outbound wa-send-item');
-    if (row.isApitinho) line.append(node('strong', 'wa-agent-author', 'Apitinho'));
+    line.append(node('strong', 'wa-agent-author', row.senderName && row.senderName!=='Autoria não identificada' ? 'Enviado por '+row.senderName : row.isApitinho ? 'Enviado por Apitinho' : 'Autoria não identificada'));
     line.dataset.status = row.status;
     const meta = node('div', 'wa-message-meta');
     meta.append(node('strong', '', sendStates[row.status] || 'Envio sem confirmação'), timeElement(row.createdAt));
@@ -645,7 +635,7 @@ window.WhatsAppCRM = (() => {
     const recent = Date.now() - Date.parse(row.lastMessageAt) < 86_400_000;
     head.append(node('strong', '', name), timeElement(row.lastMessageAt, recent));
     const snippet = node('span', 'wa-conversation-snippet', [
-      row.lastDirection === 'outbound' ? 'Você' : '',
+      row.lastDirection === 'outbound' ? 'Enviada' : '',
       row.lastText || media[row.lastKind] || (row.lastDirection ? 'Mensagem sem texto' : 'Conversa iniciada')
     ].filter(Boolean).join(' · '));
     summary.append(head, snippet);
@@ -749,10 +739,11 @@ window.WhatsAppCRM = (() => {
     const moreConversations = button('Carregar mais conversas', () => loadConversations(true));
     moreConversations.hidden = true;
     const views = node('div','wa-views');
-    let view = 'inbox';
-    for (const [id,label] of [['inbox','Atendimento'],['campaign','Campanha'],['all','Todas']]) {
+    let view = 'all', folderId = '';
+    for (const [id,label] of [['all','Histórico'],['inbox','Atendimento'],['campaign','Campanha']]) {
       const tab = button(label, () => {
-        if (view === id) return;
+        if (view === id && !folderId) return;
+        folderId=picker.value=''; editFolder.hidden=true;
         view = id;
         for (const el of views.children) el.setAttribute('aria-pressed',String(el === tab));
         resetList();
@@ -760,7 +751,84 @@ window.WhatsAppCRM = (() => {
       tab.setAttribute('aria-pressed',String(view === id));
       views.append(tab);
     }
-    inbox.append(inboxHead, createForm, searchLabel, views, inboxStatus, inboxItems, moreConversations);
+    const foldersBar=node('div','wa-folders');
+    const picker=node('select');
+    picker.setAttribute('aria-label','Filtrar por grupo de conversas');
+    picker.append(new Option('Todos os grupos',''));
+    let folders=[], foldersVersion=0;
+    const editFolder=button('Editar',()=>editGroup(folders.find(g=>String(g.id)===folderId)));
+    editFolder.hidden=true;
+    const createFolder=button('+ Criar grupo',()=>editGroup());
+    foldersBar.append(picker,editFolder,createFolder);
+    inbox.append(inboxHead, createForm, searchLabel, views,foldersBar, inboxStatus, inboxItems, moreConversations);
+    function chooseFolder(){
+      folderId=picker.value;view='all';editFolder.hidden=!folderId;
+      for(const el of views.children)el.setAttribute('aria-pressed',String(!folderId&&el===views.firstChild));
+      search.value=searchTerm='';
+      resetList();
+    }
+    picker.onchange=chooseFolder;
+    async function refreshFolders(target){
+      try{
+        const version=++foldersVersion;
+        const incoming=(await request(apiFetch,'/folders',{signal:workspace.signal})).folders;
+        if(version!==foldersVersion)return;
+        folders=incoming;
+        picker.replaceChildren(new Option('Todos os grupos',''),...folders.map(g=>new Option(g.name+' ('+g.members.length+')',g.id)));
+        picker.value=target===undefined?folderId:String(target);
+        if(target!==undefined)chooseFolder();
+      }catch{picker.replaceChildren(new Option('Grupos indisponíveis',''));}
+    }
+    function editGroup(group){
+      const dialog=node('dialog','wa-folder-editor');
+      const title=node('h2','',group?'Editar grupo':'Criar grupo');
+      const label=node('label','','Nome do grupo');
+      const name=node('input');name.maxLength=60;name.placeholder='Ex.: Propostas em aberto';name.value=group?.name||'';
+      label.append(name);
+      const find=node('input');find.type='search';find.placeholder='Buscar conversa por nome ou número';find.setAttribute('aria-label',find.placeholder);
+      const list=node('div','wa-folder-list'), count=node('strong'),error=node('p','wa-folder-error');
+      error.setAttribute('role','alert');
+      const chosen=new Set(group?.members||[]);
+      function total(){count.textContent=chosen.size+' selecionada'+(chosen.size===1?'':'s');}
+      total();
+      let ticket=0, timer;
+      async function load(cursor){
+        const n=++ticket;
+        if(!cursor)list.replaceChildren();
+        try{
+          const r=await request(apiFetch,messagePagePath('/conversations',cursor||null,find.value.trim())+'&view=all',{signal:workspace.signal});
+          if(n!==ticket||!dialog.open)return;
+          list.querySelector('button')?.remove();
+          for(const row of r.items){
+            const line=node('label'),box=node('input'),id=Number(row.id);
+            box.type='checkbox';box.checked=chosen.has(id);
+            box.onchange=()=>{if(box.checked)chosen.add(id);else chosen.delete(id);total();};
+            const info=node('span','',nameOf(row));info.append(node('small','',prettyPhone(row.phone||'')));
+            line.append(box,info);list.append(line);
+          }
+          if(r.nextCursor)list.append(button('Carregar mais',()=>load(r.nextCursor)));
+          if(!list.childElementCount)list.textContent='Nenhuma conversa encontrada.';
+        }catch(e){if(n===ticket)error.textContent=e.message;}
+      }
+      find.oninput=()=>{ticket++;clearTimeout(timer);timer=setTimeout(()=>load(),250);};
+      const actions=node('div','wa-folder-actions');
+      const save=button('Salvar grupo',()=>submit(false),'wa-button wa-folder-save');
+      const remove=button('Excluir grupo',()=>submit(true));
+      async function submit(deleting){
+        if(!deleting&&!name.value.trim()){name.focus();error.textContent='Informe o nome do grupo.';return;}
+        if(deleting&&!confirm('Excluir apenas o grupo? Todas as conversas continuarão no histórico.'))return;
+        save.disabled=remove.disabled=true;
+        try{
+          const result=await request(apiFetch,'/folders',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({id:group?.id,revision:group?.revision,name:name.value.trim(),members:[...chosen],remove:deleting})});
+          dialog.close();await refreshFolders(deleting?'':result.id);
+        }catch(e){error.textContent=e.message;save.disabled=remove.disabled=false;}
+      }
+      if(group)actions.append(remove);
+      actions.append(button('Cancelar',()=>dialog.close()),save);
+      dialog.append(title,node('p','wa-muted','Organize conversas só para você. Ninguém recebe mensagens ou notificações.'),label,find,count,list,error,actions);
+      root.append(dialog);dialog.onclose=()=>{clearTimeout(timer);dialog.remove();};dialog.showModal();void load();
+    }
     const thread = node('section', 'wa-panel wa-thread');
     const threadContent = node('div', 'wa-thread-content');
     const back = button('Voltar às conversas', closeConversation, 'wa-button wa-back');
@@ -844,7 +912,7 @@ window.WhatsAppCRM = (() => {
     const idle = () => Date.now() - lastActivity >= idleAfter;
     let initialSelection = !initialThreadId && !prefill;
     let contextToggle;
-    const collapsedGroups = new Set();
+    void refreshFolders();
 
     const observer = new MutationObserver(() => {
       if (current()) return;
@@ -1111,33 +1179,16 @@ window.WhatsAppCRM = (() => {
     function renderConversations() {
       const focused = inboxItems.contains(document.activeElement) ? document.activeElement.dataset.threadId : '';
       const top = inboxItems.scrollTop;
-      const grouped = new Map();
+      const items=[];
       const avatars = new Map(Array.from(inboxItems.querySelectorAll('[data-thread-id]'), item =>
         [item.dataset.threadId, item.querySelector('.wa-avatar')]));
-      for (const row of conversations) {
-        const item = conversationButton(row, selectedId, openConversation, avatars.get(String(row.id)));
-        item.dataset.threadId = row.id;
-        if (String(row.id) === focused) item.dataset.restoreFocus = 'true';
-        const name = conversationGroup(row);
-        if (!grouped.has(name)) grouped.set(name, []);
-        grouped.get(name).push(item);
+      for(const row of conversations){
+        const item=conversationButton(row,selectedId,openConversation,avatars.get(String(row.id)));
+        item.dataset.threadId=row.id;
+        if(String(row.id)===focused)item.dataset.restoreFocus='true';
+        items.push(item);
       }
-      const preferred = ['Novos contatos', 'Entrada', 'Orçamentos enviados', 'Em negociação', 'Clientes', 'Contatos'];
-      const order = name => preferred.includes(name) ? preferred.indexOf(name) : preferred.length;
-      const groups = [...grouped].sort(([a], [b]) => order(a)-order(b));
-      inboxItems.replaceChildren(...groups.map(([name, items]) => {
-        const group = node('details', 'wa-conversation-group');
-        group.open = !collapsedGroups.has(name);
-        const label = node('summary', '', name);
-        prependIcon(label, getIcon(name === 'Clientes' ? 'users' : name === 'Orçamentos enviados' ? 'briefcase' : 'history'));
-        label.append(node('span', 'wa-inbox-count', number.format(items.length)));
-        label.addEventListener('click', () => {
-          if (group.open) collapsedGroups.add(name);
-          else collapsedGroups.delete(name);
-        });
-        group.append(label, ...items);
-        return group;
-      }));
+      inboxItems.replaceChildren(...items);
       inboxItems.querySelector('[data-restore-focus]')?.focus({preventScroll:true});
       inboxItems.scrollTop = top;
       moreConversations.hidden = !conversationCursor;
@@ -1154,7 +1205,7 @@ window.WhatsAppCRM = (() => {
       update.disabled = moreConversations.disabled = true;
       try {
         const {items, nextCursor} = await request(apiFetch,
-          messagePagePath('/conversations', append ? conversationCursor : null, searchTerm) + '&view=' + view,
+          messagePagePath('/conversations', append ? conversationCursor : null, searchTerm) + '&view=' + view + (folderId?'&folder='+encodeURIComponent(folderId):''),
           {signal:controller.signal});
         if (!current() || controller.signal.aborted || revision !== linksRevision) return;
         if (!Array.isArray(items)) throw Error('As conversas estão indisponíveis.');

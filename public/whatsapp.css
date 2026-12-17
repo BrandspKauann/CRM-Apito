@@ -805,3 +805,20 @@
 .wa-review-card { border:1px solid #e4d8dd; border-radius:10px; padding:.8rem; overflow-wrap:anywhere; }
 .wa-review-card p { margin:.4rem 0; white-space:pre-wrap; }
 .wa-review-card .wa-actions { margin-top:.6rem; flex-wrap:wrap; }
+
+.wa-folders,.wa-folder-actions{display:flex;align-items:center;gap:6px}
+.wa-folders select{flex:1;min-width:0;border:1px solid #e3dadd;border-radius:8px;background:white;padding:8px;color:#41343a;font-size:13px}
+.wa-folders .wa-button{padding:7px;font-size:12px;color:#851637;white-space:nowrap}
+.wa-folder-editor{width:min(490px,94vw);max-height:92dvh;margin:auto;padding:22px;border:0;border-radius:18px;color:#251d21;background:#fff}
+.wa-folder-editor::backdrop{background:#210e1c70}
+.wa-folder-editor h2{margin:0;font-size:22px}
+.wa-folder-editor>label,.wa-folder-editor>strong{display:block;margin:12px 0 6px;font-size:13px;font-weight:650}
+.wa-folder-editor input:not([type=checkbox]){display:block;width:100%;padding:11px;border:1px solid #ded5d9;border-radius:9px;margin-top:7px}
+.wa-folder-list{height:min(34dvh,310px);overflow:auto}
+.wa-folder-list label{display:flex;align-items:center;gap:12px;padding:10px;border-bottom:1px solid #eee;cursor:pointer;font-size:14px;overflow-wrap:anywhere}
+.wa-folder-list label:has(:checked){background:#fff3f7}
+.wa-folder-list input[type=checkbox]{width:17px;height:17px;accent-color:#861637;flex:none}
+.wa-folder-list small{display:block;color:#746974}
+.wa-folder-actions{justify-content:flex-end;flex-wrap:wrap;margin-top:14px}
+.wa-folder-actions .wa-folder-save{background:#861637;color:white}
+.wa-folder-error{color:#a12633;font-size:13px}

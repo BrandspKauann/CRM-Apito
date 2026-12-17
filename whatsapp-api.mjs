@@ -78,6 +78,31 @@ function serveAudio(req, res, {mimeType,content}) {
   res.end(req.method === 'HEAD' ? undefined : content.subarray(start,end+1));
 }
 
+// Use the authenticated account stored in the CRM outbox, never a browser-supplied label.
+async function identifySenders(query, result) {
+  if (!result?.items?.length) return result;
+  const accounts = [...new Set(result.items.map(row=>row.senderAccount).filter(Boolean))];
+  const names = new Map();
+  if (accounts.length) {
+    try {
+      const {rows} = await query('SELECT email,name FROM crm_auth.accounts WHERE email=ANY($1::text[])',[accounts]);
+      for (const row of rows) if (row.name?.trim()) names.set(row.email,row.name.trim());
+    } catch { /* A directory failure must not turn a queued message into a failed send. */ }
+  }
+  for (const row of result.items) {
+    const account = row.senderAccount;
+    delete row.senderAccount;
+    if (row.direction==='inbound') continue;
+    const login = account?.split('@')[0].trim();
+    const alias = {kauann:'Kauann',marketingkauann:'Kauann',anarosa:'Ana Rosa','anarosa.apito':'Ana Rosa',
+      anselmo:'Anselmo',contato:'Conta comercial'};
+    const key=login?.toLowerCase();
+    row.senderName = row.isApitinho ? 'Apitinho' : names.get(account) ||
+      (Object.hasOwn(alias,key) ? alias[key] : login) || 'Autoria não identificada';
+  }
+  return result;
+}
+
 export async function handleWhatsApp(req, res, {query, transaction, json, sameOrigin, readJson, username}) {
   const [path, search] = req.url.split('?', 2);
   if (!path.startsWith(prefix)) return false;
@@ -87,6 +112,29 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
   const params = new URLSearchParams(search);
 
   try {
+    if (endpoint === 'folders') {
+      const owner=username(req);
+      if(!owner || !sameOrigin(req)) return send(403,{error:'Acesso não autorizado.'});
+      if(req.method==='GET')return send(200,{folders:(await query(
+        'SELECT id,name,members,revision FROM crm.whatsapp_folders WHERE owner_name=$1 ORDER BY lower(name)',[owner])).rows});
+      if(!allowedWrite()||req.method!=='POST')return send(403,{error:'Solicitação inválida.'});
+      const body=await readJson(req,res,64000);
+      if(body===undefined)return true;
+      const {id,revision,members,name,remove}=body||{};
+      if(id!=null && (!Number.isSafeInteger(id)||!Number.isSafeInteger(revision)))return send(400,{error:'Grupo inválido.'});
+      let result;
+      try{
+        if(remove===true && id)result=await query('DELETE FROM crm.whatsapp_folders WHERE owner_name=$1 AND id=$2 AND revision=$3 RETURNING id',[owner,id,revision]);
+        else {
+          if(typeof name!=='string'||!name.trim()||name.trim().length>60||!Array.isArray(members)||members.length>5000||
+             members.some(v=>!Number.isInteger(v)||v<1||v>2147483647))return send(400,{error:'Confira o nome e as conversas selecionadas.'});
+          const args=[owner,name.trim(),[...new Set(members)]];
+          result=id==null ? await query('INSERT INTO crm.whatsapp_folders(owner_name,name,members) VALUES($1,$2,$3) RETURNING id',args)
+            : await query('UPDATE crm.whatsapp_folders SET name=$2,members=$3,revision=revision+1 WHERE owner_name=$1 AND id=$4 AND revision=$5 RETURNING id',[...args,id,revision]);
+        }
+      }catch(e){if(e.code==='23505')return send(409,{error:'Já existe um grupo com esse nome.'});throw e;}
+      return result.rows.length?send(200,result.rows[0]):send(409,{error:'O grupo mudou. Atualize a página.'});
+    }
     if (endpoint === 'reviews') {
       const actor=username(req);
       if (!actor || !sameOrigin(req)) return send(403,{error:'Acesso não autorizado.'});
@@ -201,16 +249,19 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
     if (outbox) {
       const id = identifier(outbox[1]);
       if (outbox[2] === 'outbox' && req.method === 'GET') {
-        const result = await listWhatsAppOutbox(query, id);
+        const result = await identifySenders(query, await listWhatsAppOutbox(query, id, true));
         return result ? send(200, result) : send(404, {error:'Conversa não encontrada.'});
       }
       if (outbox[2] !== 'messages' || req.method !== 'POST') return send(405, {error:'Método inválido.'});
       if (!allowedWrite()) return send(403, {error:'Origem ou formato inválido.'});
       const body = await readJson(req, res, maxWhatsAppMessageJsonBytes);
       if (body === undefined) return true;
-      return send(202, await queueWhatsAppText(transaction, id, {
-        text: body?.text, requestId: body?.requestId, attachment:body?.attachment, author: username(req)
-      }));
+      const author = username(req);
+      const item = await queueWhatsAppText(transaction, id, {
+        text: body?.text, requestId: body?.requestId, attachment:body?.attachment, author
+      });
+      await identifySenders(query,{items:[Object.assign(item,{senderAccount:author})]});
+      return send(202,item);
     }
     if (endpoint === 'pair') {
       if (req.method !== 'POST') return send(405, {error:'Método inválido.'});
@@ -236,11 +287,11 @@ export async function handleWhatsApp(req, res, {query, transaction, json, sameOr
       before: params.get('before') ?? undefined
     };
     if (endpoint === 'conversations') {
-      return send(200, await listWhatsAppConversations(query,{...pagination,view:params.get('view') ?? 'all',q:params.get('q') ?? ''}));
+      return send(200, await listWhatsAppConversations(query,{...pagination,folder:params.get('folder'),owner:username(req),view:params.get('view') ?? 'all',q:params.get('q') ?? ''}));
     }
     const thread = /^conversations\/([^/]+)$/.exec(endpoint);
     if (thread) {
-      const result = await getWhatsAppConversation(query, identifier(thread[1]), pagination);
+      const result = await identifySenders(query, await getWhatsAppConversation(query, identifier(thread[1]), {...pagination,withAuthor:true}));
       return result ? send(200, result) : send(404, {error:'Conversa não encontrada.'});
     }
     return send(404, {error:'Recurso não encontrado.'});

@@ -155,9 +155,16 @@ const previewJoin = `LEFT JOIN LATERAL (
   SELECT direction,text,kind FROM crm.whatsapp_messages WHERE conversation_id=w.id ORDER BY sent_at DESC,id DESC LIMIT 1
 ) m ON true`;
 
-export async function listWhatsAppConversations(query, {limit=30,before=null,q='',view='all'}={}) {
+export async function listWhatsAppConversations(query, {limit=30,before=null,q='',view='all',folder=null,owner=null}={}) {
   limit = positiveInteger(limit,100);
   if (!['all','inbox','campaign'].includes(view)) throw new RangeError('Filtro de conversas inválido.');
+  let members=null;
+  if(folder!==null){
+    if(!owner)throw new RangeError('Sessão inválida.');
+    const {rows:[group]}=await query('SELECT members FROM crm.whatsapp_folders WHERE id=$1 AND owner_name=$2',[positiveInteger(folder,maxId),owner]);
+    members=group?.members||[];
+    if(!members.length)return {items:[],nextCursor:null};
+  }
   const campaign = `EXISTS (SELECT 1 FROM crm.whatsapp_outbox o WHERE o.conversation_id=w.id
     AND o.author='Apito de Mestre / comunicado' AND o.status='accepted')`;
   // Replies stay in both views. Only hide threads consisting solely of notices.
@@ -176,6 +183,7 @@ export async function listWhatsAppConversations(query, {limit=30,before=null,q='
       SELECT w.* FROM crm.whatsapp_conversations w ${search ? links : ''}
       WHERE w.chat_id NOT LIKE 'group:%'
         ${filter}
+        ${members ? 'AND w.id=ANY($'+(search?6:4)+'::int[])' : ''}
         AND ($1::timestamptz IS NULL OR (w.last_message_at,w.id)<($1::timestamptz,$2::int))
         ${search ? `AND (strpos(lower(coalesce(nullif(p.name,''),w.name)),lower($4))>0
           OR ($5<>'' AND strpos(w.phone,$5)>0))` : ''}
@@ -184,11 +192,11 @@ export async function listWhatsAppConversations(query, {limit=30,before=null,q='
     SELECT ${threadFields},${previewFields},${photoFields}
     FROM recent w ${links} ${previewJoin} ${photoJoin}
     ORDER BY w.last_message_at DESC,w.id DESC`,
-    search ? [date,id,limit+1,search,/^[+\d ().-]+$/.test(search) ? search.replace(/\D/g,'') : ''] : [date,id,limit+1]);
+    [...(search ? [date,id,limit+1,search,/^[+\d ().-]+$/.test(search) ? search.replace(/\D/g,'') : ''] : [date,id,limit+1]),...(members?[members]:[])]);
   return pageResult(rows,limit,row=>Buffer.from(JSON.stringify([new Date(row.lastMessageAt).toISOString(),row.id])).toString('base64url'));
 }
 
-export async function getWhatsAppConversation(query, id, {limit=50,before=null}={}) {
+export async function getWhatsAppConversation(query, id, {limit=50,before=null,withAuthor=false}={}) {
   id = positiveInteger(id,maxId);
   limit = positiveInteger(limit,100);
   const [date,cursorId] = timestampCursor(before);
@@ -203,6 +211,11 @@ export async function getWhatsAppConversation(query, id, {limit=50,before=null}=
   if (!conversation.originLabel || conversation.originLabel === 'Não informada') conversation.originLabel='Mensagem no WhatsApp';
   const {rows} = await query(`
     SELECT m.id,m.provider_id AS "providerId",m.direction,m.kind,m.text,m.sent_at AS "sentAt",
+      ${withAuthor?`CASE WHEN m.direction='outbound' THEN (
+        SELECT CASE WHEN count(DISTINCT src.author)=1 THEN min(src.author) END
+        FROM crm.whatsapp_outbox src WHERE src.conversation_id=m.conversation_id
+        AND src.provider_id=m.provider_id AND src.provider_id<>''
+      ) END AS "senderAccount",`:''}
       m.direction='outbound' AND EXISTS (SELECT FROM crm.whatsapp_outbox o
         WHERE o.conversation_id=m.conversation_id AND o.provider_id=m.provider_id
         AND o.author='Apitinho') AS "isApitinho",
