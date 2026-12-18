@@ -36,7 +36,7 @@ const operationViews = {
   inventoryList: 'operations:inventory', partnerList: 'operations:partners'
 };
 const pageAnchors = {
-  manualApito: '#manual-apito/pos-venda', eventManagement: '#gestao-de-eventos', dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
+  contacts:'#contacts', companies:'#companies', manualApito: '#manual-apito/pos-venda', eventManagement: '#gestao-de-eventos', dashboard: '#dashboard', leadOrigins: '#origem-dos-leads', finance: '#financeiro', operations: '#operacao', venueList: '#locais', inventoryList: '#estoque',
   serviceOrders: '#ordens-de-servico',
   partnerList: '#parceiros', casting: '#casting', whatsapp: '#whatsapp', automations: '#automacoes',
   segments: '#segmentacao-de-contatos', nfse: '#notas-fiscais', deals: '#negocios', commercialTasks: '#tarefas'
@@ -139,7 +139,7 @@ function loadCrmRecords() {
 }
 
 function ensureCrmData() {
-  if (data) return Promise.resolve();
+  if (data && !data.partial) return Promise.resolve();
   if (crmDataLoad) return crmDataLoad;
   const request = refresh(false);
   crmDataLoad = request;
@@ -149,7 +149,7 @@ function ensureCrmData() {
 }
 
 async function segmentContext() {
-  if (data) return {data,directory};
+  if (data && !data.partial) return {data,directory};
   const records = await loadCrmRecords();
   return {data:records,directory:{companies:new Map(records.companies.map(row => [row.id,row]))}};
 }
@@ -158,7 +158,7 @@ async function openSegmentContact(table, id, stillOpen) {
   const session = crmSession;
   const alert = $('#alert');
   const loading = 'Carregando ficha do contato…';
-  if (!data) {
+  if (!data || data.partial) {
     alert.textContent = loading;
     try { await ensureCrmData(); }
     catch (error) {
@@ -297,6 +297,7 @@ function mountContactImport(toolbar) {
     let issues=[];
     file.disabled=true;
     try {
+      await ensureCrmData();
       const [header,...rows]=parseContactsCsv(await selected.text());
       const cols=(header || []).map(key);
       const idx=(...names)=>cols.findIndex(col=>names.includes(col));
@@ -515,7 +516,7 @@ function mountOpportunityPicker(key, id) {
     if (!query) return;
     const matches = data[table].filter(directoryMatch(query));
     for (const row of matches.slice(0, 12)) {
-      const detail = isContact ? [linked('companies', row.company), ...contactValues(row,'email'), ...contactValues(row,'phone')] : [row.city];
+      const detail = isContact ? [row.company_name ?? (row.paged ? '' : linked('companies', row.company)), ...contactValues(row,'email'), ...contactValues(row,'phone')] : [row.city];
       const option = button([row.name, ...detail].filter(Boolean).join(' · '), () => {
         choose(row);
         input.focus();
@@ -581,6 +582,7 @@ function showAuthForm(step) {
 
 function showLogin(message = '') {
   crmSession++;
+  clearPageCache();
   crmDataLoad = crmRecordsLoad = undefined;
   TaskReminders.stop();
   KommoImport.endSession();
@@ -600,7 +602,22 @@ function showLogin(message = '') {
   showAuthForm('login');
   $('#login-error').textContent = message;
 }
+const pageCache=new Map();
+function clearPageCache(){pageCache.clear();}
+async function pageData(url){
+  const found=pageCache.get(url);
+  if(found && performance.now()-found.at<15000)return found.promise;
+  const entry={at:performance.now()};
+  entry.promise=apiFetch(url).then(res=>{
+    if(!res.ok)throw Error('Não foi possível abrir os dados.');
+    return res.json();
+  }).catch(error=>{if(pageCache.get(url)===entry)pageCache.delete(url);throw error;});
+  if(pageCache.size>=18)pageCache.delete(pageCache.keys().next().value);
+  pageCache.set(url,entry);
+  return entry.promise;
+}
 async function apiFetch(url, options) {
+  if(options?.method && options.method!=='GET')clearPageCache();
   const response = await fetch(url, options);
   if (response.status === 401) {
     if ($('#login-screen').hidden) showLogin('Sua sessão expirou. Entre novamente.');
@@ -613,8 +630,7 @@ async function enterCrm(username, name) {
   setAccountDisplay(username, name);
   $('#login-screen').hidden = true;
   $('.frame').hidden = false;
-  if (page === 'segments' || page === 'manualApito') { draw(); KommoImport.resume(); }
-  else await refresh();
+  draw(); KommoImport.resume();
   if (session !== crmSession) return;
   TaskReminders.start({username, apiFetch,
     openTask: id => changePage('commercialTasks', id),
@@ -764,7 +780,7 @@ function closeCrmSearch() {
 function drawCrmSearch() {
   const query = $('#crm-search').value.trim();
   if (query.length < 2) { closeCrmSearch(); return; }
-  if (!data) {
+  if (!data || data.partial) {
     const input = $('#crm-search');
     if (crmDataLoad) return;
     const session = crmSession;
@@ -848,9 +864,9 @@ async function openWorkspaceRecord(table, id) {
   const stillOpen = () => page === sourcePage && crmSession === session;
   const recordId = Number(id);
   const exists = () => table === 'deals' ? data?.deals.some(row => row.id === recordId) :
-    directory?.contacts.has(recordId);
+    directory?.[table]?.has(recordId);
   try {
-    if (!exists()) await refresh(false);
+    if (!exists() || data?.partial) await refresh(false);
     if (!stillOpen()) return;
     if (!exists()) throw Error(table === 'deals' ?
       'O negócio não está mais disponível.' : 'O contato não está mais disponível.');
@@ -873,7 +889,7 @@ function summary(row, table) {
       .filter(Boolean).join(' · ') || 'Cidade não informada';
   }
   if (table === 'contacts') {
-    return [...(row.commercial_tags || []), linked('companies', row.company), ...contactValues(row,'email'), ...contactValues(row,'phone')].filter(Boolean).join(' · ');
+    return [...(row.commercial_tags || []), row.company_name ?? (row.paged ? '' : linked('companies', row.company)), ...contactValues(row,'email'), ...contactValues(row,'phone')].filter(Boolean).join(' · ');
   }
   return [dealContactLabel(row), money(row.amount)].filter(Boolean).join(' · ');
 }
@@ -925,7 +941,7 @@ function boardControls() {
   return '<div class="board-views" role="group" aria-label="Visualização do funil">' +
     ['contacts','companies','deals'].map(key =>
       '<button type="button" data-board-view="' + key + '" aria-pressed="' + (boardView === key) + '">' +
-      (key === 'deals' ? 'Oportunidades' : pages[key]) + ' <b>' + data[key].length.toLocaleString('pt-BR') +
+      (key === 'deals' ? 'Oportunidades' : pages[key]) + ' <b>' + (data.totals?.[key] ?? data[key].length).toLocaleString('pt-BR') +
       '</b></button>').join('') + '</div>';
 }
 
@@ -1207,6 +1223,49 @@ function renderRows() {
         filtered ? 'Ajuste o filtro ou tente outra busca.' : 'Cadastre o primeiro registro para começar.', filtered ? '' : page)) +
     directoryPager(start, end, rows.length) + '</article>';
 }
+function drawDirectoryPage(){
+  const host=$('#content'),kind=page,session=crmSession;
+  host.innerHTML='<div class="records-toolbar"><label class="search-box">'+icon('search',19)+'<input id="search" type="search" aria-label="Buscar"></label><span class="records-hint"></span></div><div id="rows" class="list"></div>';
+  mountDirectoryFilter();
+  const target=$('#rows'),input=$('#search'),select=$('#directory-filter');
+  const current=()=>target.isConnected&&session===crmSession;
+  let revision=0,timer;
+  async function show(){
+    const ticket=++revision;
+    const valid=()=>current()&&ticket===revision;
+    target.innerHTML='<p role="status" class="crm-skeleton">Carregando registros…</p>';
+    try{
+      if(search||directoryFilter){
+        await ensureCrmData();
+        if(valid()){const focus=document.activeElement===input;draw();if(focus){$('#search').focus();$('#search').setSelectionRange(search.length,search.length);}}
+        return;
+      }
+      const start=(directoryPage-1)*directoryPageSize;
+      const {rows,total}=await pageData('/api/crm/'+kind+'?offset='+start);
+      if(!valid())return;
+      if(!rows.length&&start){directoryPage=1;return show();}
+      $('.records-hint').textContent=total.toLocaleString('pt-BR')+' registros';
+      const cards=tags=>rows.map(row=>recordButton({...row,paged:true,...tags?.get(row.id)},kind)).join('');
+      target.innerHTML='<article class="collection-card" tabindex="-1">'+sectionHeading('',pages[kind]+' <span class="collection-count">'+total.toLocaleString('pt-BR')+'</span>')+
+        (cards()||emptyState('Sua base começa aqui','Cadastre o primeiro registro para começar.',kind))+directoryPager(start,start+rows.length,total)+'</article>';
+      if(kind==='contacts'&&rows.length){
+        const history=await pageData('/api/commercial-history?ids='+rows.map(r=>r.id).join(',')).catch(()=>null);
+        if(!valid())return;
+        if(!history){$('#alert').textContent='Histórico indisponível.';return;}
+        const byId=new Map(history.map(r=>[r.id,r]));
+        for(const row of rows){
+          const detail=target.querySelector('[data-id="'+row.id+'"] small');
+          if(detail&&byId.has(row.id))detail.textContent=summary({...row,paged:true,...byId.get(row.id)},kind);
+        }
+      }
+    }catch(error){if(valid()){target.textContent=error.message;const retry=document.createElement('button');retry.textContent='Tentar novamente';retry.onclick=show;target.append(retry);}}
+  }
+  input.oninput=()=>{revision++;search=input.value;directoryPage=1;clearTimeout(timer);timer=setTimeout(()=>{if(current())void show();},220);};
+  select.onchange=()=>{clearTimeout(timer);directoryFilter=select.value;directoryPage=1;void show();};
+  target.onclick=e=>{const step=e.target.closest('[data-directory-step]');if(!step)return;e.stopPropagation();directoryPage+=Number(step.dataset.directoryStep);void show();window.scrollTo(0,0);};
+  void show();
+}
+
 function draw() {
   $('#main-nav').innerHTML = navigationGroups.map(group =>
     '<div class="nav-group" role="group" aria-label="' + group.title + '">' +
@@ -1278,13 +1337,22 @@ function draw() {
     ContactSegments.mount($('#content'), segmentContext, apiFetch, openSegmentContact, changePage);
     return;
   }
-  if (!data) {
+  if(directoryFilters[page] && (!data||data.partial) && !directoryFilter && !search){
+    drawDirectoryPage();
+    return;
+  }
+  const standalone=['dashboard','whatsapp','leadOrigins','finance','nfse','integrations','serviceOrders','eventManagement'].includes(page);
+  if(!standalone && (!data || data.partial && (!opportunities || Date.now()-data.loadedAt>15000))){
     const loading = document.createElement('p');
     loading.setAttribute('role','status');
-    loading.textContent = 'Carregando CRM…';
+    loading.className='crm-skeleton';loading.textContent = 'Carregando CRM…';
     $('#content').replaceChildren(loading);
     const session = crmSession;
-    void ensureCrmData().then(() => {
+    const pending=opportunities?pageData('/api/crm/deals').then(records=>{
+      if(!loading.isConnected||crmSession!==session||data&&!data.partial)return;
+      data={...records,partial:true,loadedAt:Date.now()};directory=buildDirectory(data);
+    }).catch(()=>loading.isConnected&&session===crmSession?ensureCrmData():undefined):ensureCrmData();
+    void pending.then(() => {
       if (loading.isConnected && crmSession === session) { draw(); KommoImport.resume(); }
     }).catch(error => {
       if (!loading.isConnected || crmSession !== session) return;
@@ -1308,7 +1376,17 @@ function draw() {
     return;
   }
   if (page === 'eventManagement') {
-    ApitoGestaoEventos.render($('#content'), {apiFetch, data, directory, navigate: changePage, eventId:pageContextId?.eventId});
+    const host=$('#content'),token=document.createElement('div');
+    token.className='crm-skeleton';token.textContent='Carregando eventos…';host.replaceChildren(token);
+    const session=crmSession;
+    const start=async()=>{
+      try{
+        const records=data&&!data.partial?data:await pageData('/api/crm/events');
+        if(token.isConnected&&session===crmSession)ApitoGestaoEventos.render(host,{apiFetch,data:records,
+          loadDirectory:async()=>{await ensureCrmData();return data;},navigate:changePage,eventId:pageContextId?.eventId});
+      }catch(e){if(token.isConnected){token.className='';token.textContent=e.message;const b=document.createElement('button');b.textContent='Tentar novamente';b.onclick=draw;token.append(b);}}
+    };
+    void start();
     return;
   }
   if (page === 'serviceOrders') {
@@ -1921,6 +1999,17 @@ function mountRecordSummary(table, id, editor, relationships, initial, onWhatsAp
 }
 
 function form(table, id, trail = [], initial = {}) {
+  if(!data||data.partial){
+    const session=crmSession,from=page;
+    $('#alert').textContent='Carregando ficha…';
+    void ensureCrmData().then(()=>{
+      if(session!==crmSession||page!==from)return;
+      $('#alert').textContent='';
+      if(id&&!data[table].some(x=>x.id===id))throw Error('Registro indisponível.');
+      form(table,id,trail,initial);
+    }).catch(e=>{if(session===crmSession&&page===from)$('#alert').textContent=e.message;});
+    return;
+  }
   const row = id ? data[table].find(record => record.id === id) : initial;
   if (!row || recordEditorBusy()) return;
   const dialog = $('#record-dialog');
@@ -2089,12 +2178,11 @@ function form(table, id, trail = [], initial = {}) {
 }
 async function refresh(render = true) {
   const session = crmSession;
-  const records = await loadCrmRecords();
+  const [records,historyResponse] = await Promise.all([loadCrmRecords(),apiFetch('/api/commercial-history').catch(()=>null)]);
   if (crmSession !== session) return;
   records.historyUnavailable = true;
   try {
-    const historyResponse = await apiFetch('/api/commercial-history');
-    if (historyResponse.ok) {
+    if (historyResponse?.ok) {
       const groups = new Map((await historyResponse.json()).map(person => [person.id, person]));
       for (const person of records.contacts) Object.assign(person, groups.get(person.id));
       records.historyUnavailable = false;
@@ -2141,7 +2229,7 @@ $('#main-nav').onclick = event => {
     $('#page-title').focus({preventScroll: true});
   }
 };
-$('#create').onclick = () => { if (data) form(page === 'dashboard' ? 'deals' : page); };
+$('#create').onclick = () => { form(page === 'dashboard' ? 'deals' : page); };
 const movesInProgress = new Set();
 function confirmArchiveDeal(row) {
   return !movesInProgress.has(row.id) && window.confirm('Excluir a oportunidade “' + row.name +
@@ -2326,10 +2414,7 @@ content.addEventListener('pointerup', async event => {
   }
   try {
     await settleDealPreview(drag, destination);
-    if (movesInProgress.size === 1) {
-      await refresh(false);
-      renderDealBoard(drag.board);
-    }
+    if (updatedDeal && directory && !data.partial) directory.portfolio=portfolioRanks(data);
   } catch (error) {
     $('#alert').textContent = error.message;
   } finally {

@@ -34,15 +34,15 @@ window.ApitoGestaoEventos = (() => {
     return '<div class="ge-blank"><span>'+icon(glyph)+'</span><strong>'+esc(title)+'</strong><p>'+esc(subtitle)+'</p>'+action+'</div>';
   }
 
-  function render(host,{apiFetch,data={},directory,navigate,eventId}={}) {
+  function render(host,{apiFetch,data={},directory,navigate,eventId,loadDirectory}={}) {
     const root=document.createElement('section');
     root.className='ge-workspace';
     host.replaceChildren(root);
     root.innerHTML='<div class="ge-status" role="status"></div><div class="ge-body" aria-busy="true"></div>';
     const body=root.querySelector('.ge-body'),status=root.querySelector('.ge-status');
     let records, selected=eventId, phase='budget', filter='', search='', page=1, order='recent', workflow=null,workflowError='',revision=0;
-    const contacts=data.contacts||Array.from(directory?.contacts?.values()||[]);
-    const deals=data.deals||[];
+    let contacts=data.contacts||Array.from(directory?.contacts?.values()||[]);
+    let deals=data.deals||[];
     const contactMap=new Map(contacts.map(row=>[String(row.id),row]));
     const dealMap=new Map(deals.map(row=>[String(row.id),row]));
     const lookup=(rows,id)=>rows.find(row=>idEq(row.id,id));
@@ -263,7 +263,19 @@ window.ApitoGestaoEventos = (() => {
       if(chosen)return chosen.id;
       throw Error('Escolha uma das sugestões de '+(name==='contact_id'?'contato.':'oportunidade.'));
     }
-    function editEvent(e={}) {
+    async function editEvent(e={}) {
+      if(loadDirectory){
+        notice('Carregando opções de vínculo…');
+        const ticket=revision;
+        try{
+          const all=await loadDirectory();
+          if(!root.isConnected||ticket!==revision)return;
+          contacts=all.contacts;deals=all.deals;
+          for(const row of contacts)contactMap.set(String(row.id),row);
+          for(const row of deals)dealMap.set(String(row.id),row);
+          loadDirectory=null;notice();
+        }catch(error){notice(error.message,true);return;}
+      }
       const opts=namedOptions(records.venues,'Local a definir'), partners=namedOptions(records.partners,'Sem parceiro');
       const form=openModal(e.id?'Editar evento':'Novo evento',
         field('Nome do evento','name',e.name,'text','required maxlength="160" autofocus',true)+searchField('Contato do cliente','contact_id',e.contact_id,contacts)+searchField('Oportunidade','deal_id',e.deal_id,deals)+

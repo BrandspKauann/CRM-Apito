@@ -189,6 +189,20 @@ async function recordFinanceBalance(req, res) {
   }
 }
 
+async function decorateCompanies(companies){
+      const {entries: brands} = await loadBrandRegister(query);
+      for (const company of companies) {
+        const brand = brands[company.id];
+        if (!company.website && brand) company.website = 'https://' + brand.domain;
+        if (brand?.source === provisionalBrandSource && company.name === brand.name) {
+          company.name_pending_verification = true;
+        }
+        if (!company.website && /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/i.test(company.name)) {
+          company.website = 'https://' + company.name.toLowerCase();
+        }
+      }
+}
+
 export async function handler(req, res) {
   try {
     if (await handleAuth(req, res)) return;
@@ -226,6 +240,39 @@ export async function handler(req, res) {
       query, transaction, json, sameOrigin, readJson, username: authenticatedUsername
     })) return;
     const [path, search] = req.url.split('?', 2);
+    if (req.method==='GET' && path==='/api/crm/deals') {
+      const {rows:[batch]}=await query(`WITH active AS MATERIALIZED (${dealCardsSql}),
+        people AS MATERIALIZED (SELECT id,name,email,phone,company,emails,phones FROM brain.contacts
+          WHERE merged_into IS NULL AND id IN (SELECT contact FROM active))
+        SELECT coalesce((SELECT json_agg(a ORDER BY id DESC) FROM active a),'[]') deals,
+          coalesce((SELECT json_agg(p) FROM people p),'[]') contacts,
+          coalesce((SELECT json_agg(c) FROM brain.companies c WHERE id IN
+            (SELECT company FROM active UNION SELECT company FROM people)),'[]') companies,
+          json_build_object('contacts',(SELECT count(*) FROM brain.contacts WHERE merged_into IS NULL),
+            'companies',(SELECT count(*) FROM brain.companies)) totals`);
+      return json(res,200,{...batch,stages,deals:batch.deals.map(dealCard)});
+    }
+    if(req.method==='GET' && path==='/api/crm/events'){
+      const {rows:[links]}=await query(`WITH linked AS MATERIALIZED (SELECT id,name,contact FROM crm.deals
+        WHERE id IN (SELECT deal_id FROM crm.operation_events))
+        SELECT coalesce((SELECT json_agg(d) FROM linked d),'[]') deals,
+        coalesce((SELECT json_agg(p) FROM (SELECT id,name FROM brain.contacts WHERE merged_into IS NULL AND
+          id IN (SELECT contact_id FROM crm.operation_events UNION SELECT contact FROM linked)) p),'[]') contacts`);
+      return json(res,200,links);
+    }
+    if(req.method==='GET' && (path==='/api/crm/contacts'||path==='/api/crm/companies')){
+      const params=new URLSearchParams(search);
+      const offset=Number(params.get('offset')||0);
+      if(!Number.isInteger(offset)||offset<0||offset>10000000)return json(res,400,{error:'Página inválida'});
+      const people=path.endsWith('/contacts');
+      const base=people?`SELECT p.id,p.name,p.phone,p.email,p.phones,p.emails,p.company,c.name AS company_name
+          FROM brain.contacts p LEFT JOIN brain.companies c ON c.id=p.company WHERE p.merged_into IS NULL`
+        :'SELECT * FROM brain.companies';
+      const {rows:[batch]}=await query(`SELECT (SELECT count(*)::int FROM ${people?'brain.contacts WHERE merged_into IS NULL':'brain.companies'}) AS total,
+        coalesce((SELECT json_agg(r ORDER BY id DESC) FROM (${base} ORDER BY 1 DESC LIMIT 50 OFFSET $1) r),'[]') AS rows`,[offset]);
+      if(!people)await decorateCompanies(batch.rows);
+      return json(res,200,batch);
+    }
     if (path === '/api/lead-origins') {
       if (req.method !== 'GET') return json(res, 405, {error:'Método inválido.'});
       const params = new URLSearchParams(search);
@@ -259,13 +306,15 @@ export async function handler(req, res) {
     if (await handleRecordActivity(req, res, {query, json})) return;
     if (await handleCommercialWorkspace(req, res, stages, readKommoIncoming)) return;
     if (await handleIntegration(req, res)) return;
-    if (req.method === 'GET' && req.url === '/api/commercial-history') {
+    if (req.method === 'GET' && path === '/api/commercial-history') {
+      const selected = new URLSearchParams(search).get('ids');
+      if(selected && !/^[0-9]{1,10}(,[0-9]{1,10}){0,49}$/.test(selected)) return json(res,400,{error:'Seleção inválida'});
       const imported = await query("SELECT to_regclass('crm_enrichment.crm_contact_sources') IS NOT NULL AND to_regclass('crm_enrichment.meeventos_crosswalk') IS NOT NULL AND to_regclass('kommo_import.sync_state') IS NOT NULL AS available");
       const evidence = imported.rows[0].available ? await transaction(async client => {
         await client.query("SET LOCAL statement_timeout='12s'");
         await client.query('SET LOCAL jit=off');
         await client.query('SET LOCAL enable_nestloop=off');
-        return (await client.query(commercialHistorySql)).rows;
+        return (await (selected ? client.query('SELECT * FROM ('+commercialHistorySql+') h WHERE contact_id=ANY($1::int[])',[selected.split(',')]) : client.query(commercialHistorySql))).rows;
       }) : [];
       const contacts = [...new Set(evidence.map(row => row.contact_id))].map(id => ({id}));
       attachCommercialHistory(contacts, evidence);
@@ -285,17 +334,7 @@ export async function handler(req, res) {
         if (!person.phones) delete person.phones;
       }
       Object.keys(fields).forEach((table, index) => { data[table] = results[index].rows; });
-      const {entries: brands} = await loadBrandRegister(query);
-      for (const company of data.companies) {
-        const brand = brands[company.id];
-        if (!company.website && brand) company.website = 'https://' + brand.domain;
-        if (brand?.source === provisionalBrandSource && company.name === brand.name) {
-          company.name_pending_verification = true;
-        }
-        if (!company.website && /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/i.test(company.name)) {
-          company.website = 'https://' + company.name.toLowerCase();
-        }
-      }
+      await decorateCompanies(data.companies);
       json(res, 200, data);
       return;
     }

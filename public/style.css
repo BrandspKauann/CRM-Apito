@@ -89,3 +89,6 @@ dialog form { padding: 24px; }
 .ma-guide dialog::backdrop{background:#171118cc}
 .ma-guide dialog button{position:sticky;top:0;left:0}
 .ma-guide dialog img{display:block;max-width:none}
+
+.crm-skeleton{padding:16px;color:var(--muted);font-size:14px}
+.crm-skeleton:after{content:'';display:block;margin-top:16px;height:190px;border-radius:12px;background:repeating-linear-gradient(#eee9e9 0 42px,transparent 42px 56px)}
