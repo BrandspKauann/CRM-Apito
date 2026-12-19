@@ -221,6 +221,7 @@ window.FinanceDashboard = (() => {
       const row = body.insertRow();
       for (const value of values) {
         const cell = row.insertCell();
+        cell.dataset.stat = headers[cell.cellIndex];
         if (value instanceof Node) cell.append(value);
         else cell.textContent = value;
       }

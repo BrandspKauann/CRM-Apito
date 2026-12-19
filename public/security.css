@@ -1,0 +1,20 @@
+#security-dialog{margin:auto;width:min(680px,95vw);max-height:88dvh;overflow:auto;padding:24px;border:0;border-radius:18px;color:#221c20;background:#faf8f8;overflow-wrap:anywhere}
+#security-dialog::backdrop{background:#1a111879}
+#security-dialog header,#security-dialog .secure-stats{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#security-dialog section,#security-dialog .secure-stats div{background:white;border:1px solid #e8dfe2;padding:16px;border-radius:14px;margin-top:14px;flex:1}
+#security-dialog :is(h2,h3){margin:0 0 8px}
+#security-dialog :is(small,strong){display:block;margin:4px 0}
+#security-dialog .secure-stats strong{color:#831c40;font-size:19px}
+#security-dialog :is(button,input,select){font:inherit;padding:10px;border:1px solid #dbcbd1;border-radius:8px;margin:6px 6px 6px 0;max-width:100%}
+#security-dialog button{cursor:pointer;background:#821d40;color:white}
+#security-dialog button:disabled{opacity:.6}
+#security-dialog img{width:200px;max-width:100%}
+#security-dialog article{padding:10px 0;border-top:1px solid #eee}
+#security-dialog p,#security-dialog small{font-size:13px;color:#625760}
+#security-dialog [role=alert]{position:sticky;top:0;background:white;color:#a00}
+#security-dialog input{display:block}
+#otp-label[hidden]{display:none!important}
+
+#security-open{width:100%;margin-top:8px;padding:10px;border:none;border-radius:8px;color:#821d40;background:#f8ebef;text-align:left;font:inherit;cursor:pointer}
+#security-open:hover{background:#efdae1}
+#security-dialog button:focus-visible{outline:3px solid #b7587c;outline-offset:2px}

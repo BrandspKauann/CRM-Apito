@@ -124,7 +124,7 @@ const columnGroups={
   'Financeiro':['cost','pipeline','sales','received','cac','roas','cashRoas']
 };
 const briefLabel={cpo:'Custo/oport.',cpl:'CPL',opps:'Oport.',sales:'Vendido',winRate:'Lead → venda',conversionValue:'Valor conv.',allConversionValue:'Valor total',conversions:'Conv. Ads',allConversions:'Todas conv.',keyEvents:'Eventos GA4'};
-const td=(n,k)=>'<td>'+fmt(n,k)+'</td>';
+const td=(n,k)=>'<td data-stat="'+esc(briefLabel[k]||labels[k])+'">'+fmt(n,k)+'</td>';
 function campaignName(c){
   return `<span class="pd-brand ${c.platform}">${c.platform==='google'?'<img src="/integration-icons/google-ads.svg" alt="">':c.platform==='meta'?'∞':esc(c.source[0])}</span><span class="pd-tag"><b>${esc(c.name)}</b><small>${esc(c.source)}${c.channel?' · '+name(c.channel):''}${c.status?' · <i data-status="'+esc(c.status)+'"></i>'+name(c.status):''}${!c.id?' · Sem vínculo':''}</small></span>`;
 }
@@ -404,10 +404,16 @@ export function mount(host,{apiFetch,navigate,openDeal,filters,controls,glyph}){
   function redrawTable(){
     host.querySelector('.pd-tabular').innerHTML=table(stats,group,order,dir);
   }
-  function click(event){
+  async function click(event){
     const target=event.target.closest('[data-action],[data-sort],[data-detail],[data-days],[data-group],[data-deal],[data-nav]');
     if(!target)return;
     const f=target.dataset;
+    if(f.action==='csv'||f.action==='detailcsv'){
+      try{
+        const response=await apiFetch('/api/security',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'export'})});
+        if(!response.ok)return alert((await response.json()).error);
+      }catch{return alert('Não foi possível validar a exportação.')}
+    }
     if(f.action==='dates') dates();
     if(f.action==='refresh')void load(true);
     if(f.action==='quality'){

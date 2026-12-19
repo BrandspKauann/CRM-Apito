@@ -5,6 +5,8 @@ import {isAutomationEmail} from './automation-smtp.mjs';
 import {sendAuthCode} from './auth-mail.mjs';
 import {authDigest, checkPassword, equal, hashPassword, sha256} from './auth-credentials.mjs';
 
+import {loginFactor,audit} from './security.mjs';
+import {query} from './db.mjs';
 const username = process.env.CRM_ADMIN_USER;
 const password = process.env.CRM_ADMIN_PASSWORD;
 const secret = process.env.CRM_SESSION_SECRET;
@@ -56,17 +58,6 @@ function sessionToken(req) {
   return entry?.slice(cookieName.length + 1, cookieName.length + 513) || '';
 }
 
-function legacySessionUser(token) {
-  const parts = token.split('.');
-  if (parts.length !== 2 || !parts.every(Boolean)) return null;
-  const [payload, mac] = parts;
-  if (!equal(createHmac('sha256', secret).update(payload).digest('base64url'), mac)) return null;
-  try {
-    const session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return accounts.has(session.user) && Number.isSafeInteger(session.expires) && session.expires > Date.now() ? session.user : null;
-  } catch { return null; }
-}
-
 function requestIP(req) {
   const forwarded = process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] || req.headers['x-forwarded-for'] : undefined;
   const addresses = [forwarded, req.socket?.remoteAddress];
@@ -97,7 +88,7 @@ async function readBody(req, res) {
 }
 
 export function authenticatedUsername(req) {
-  return authenticatedUsers.get(req) ?? legacySessionUser(sessionToken(req));
+  return authenticatedUsers.get(req) ?? null;
 }
 
 export function authenticatedSessionDigest(req) {
@@ -122,7 +113,7 @@ export function createAuthHandlers({
 
   async function getUser(req) {
     const token = sessionToken(req);
-    return sessionPattern.test(token) ? await store.getSession(sha256(token)) : legacySessionUser(token);
+    return sessionPattern.test(token) ? await store.getSession(sha256(token)) : null;
   }
 
   async function requireAuth(req, res) {
@@ -135,10 +126,16 @@ export function createAuthHandlers({
     return false;
   }
 
-  async function issueSession(req, res, user, remember, name) {
+  async function issueSession(req, res, user, remember, name, verified=false) {
     const token = randomBytes(32).toString('base64url');
     const expires = remember ? 30 * day : day;
     await store.createSession({digest:sha256(token), user, expiresAt:new Date(Date.now() + expires * 1000)});
+    if(store===accountStore){
+      await query('UPDATE crm_auth.sessions SET agent=$2, verified_at=CASE WHEN $3 THEN now() END WHERE digest=$1',
+        [sha256(token),String(req.headers['user-agent']||'').slice(0,220),verified]);
+      const country=process.env.VERCEL?String(req.headers['x-vercel-ip-country']||''):'';
+      await audit(user,/^[A-Z]{2}$/.test(country)?'Login · '+country:'Login',200);
+    }
     const maxAge = remember ? '; Max-Age=' + expires : '';
     send(res, 200, {ok:true, user, ...(name ? {name} : {})}, {
       'Set-Cookie': cookieName + '=' + token + '; ' + cookieOptions(req) + maxAge,
@@ -173,26 +170,35 @@ export function createAuthHandlers({
       return failure(res, 429, 'Muitas tentativas de login. Aguarde e tente novamente.');
     }
 
+    async function second(user,name,emailRequired){
+      const result=store===accountStore?await loginFactor(user,body):'none';
+      if(result==='bad'){
+        await audit(user,'Falha no segundo fator',401);
+        return failure(res,401,'Código inválido ou já utilizado.');
+      }
+      if(result==='ask'||result?.options)return send(res,202,{requiresOtp:true,options:result.options});
+      if(result==='none'&&emailRequired){
+        if(!await allow('login-mail', user, 1, 60))return failure(res,429,'Aguarde um minuto para solicitar outro código.');
+        return challenge(res,'login',user,{remember:body.remember===true});
+      }
+      return issueSession(req,res,user,body.remember===true,name,result==='ok');
+    }
     const legacy = legacyNames.get(loginName);
     if (legacy) {
       if (!equal(body.password, accounts.get(legacy))) {
         await checkPassword(body.password);
+        if(store===accountStore)await audit(legacy,'Falha de login',401);
         return failure(res, 401, 'Usuário ou senha inválidos');
       }
-      return issueSession(req, res, legacy, body.remember === true);
+      return second(legacy);
     }
 
     const account = isAutomationEmail(loginName) ? await store.findAccount(loginName) : null;
     if (!await checkPassword(body.password, account?.passwordHash)) {
+      if(store===accountStore&&account)await audit(account.email,'Falha de login',401);
       return failure(res, 401, 'Usuário ou senha inválidos');
     }
-    if (!account.twoFactor) {
-      return issueSession(req, res, account.email, body.remember === true, account.name);
-    }
-    if (!await allow('login-mail', account.email, 1, 60)) {
-      return failure(res, 429, 'Aguarde um minuto antes de solicitar outro código por e-mail.');
-    }
-    await challenge(res, 'login', account.email, {remember:body.remember === true});
+    return second(account.email,account.name,account.twoFactor);
   }
 
   async function register(req, res, body) {
@@ -239,6 +245,7 @@ export function createAuthHandlers({
     if (!result) return failure(res, 400, 'Código inválido ou expirado. Peça outro se necessário.');
     const account = kind === 'login' ? await store.findAccount(result.email) : null;
     if (kind === 'login' && !account) return failure(res, 401, 'Usuário ou senha inválidos');
+    if(store===accountStore && await loginFactor(result.email,{})!=='none')return failure(res,401,'Entre novamente com o autenticador.');
     await issueSession(req, res, result.email, result.remember, result.name ?? account?.name);
   }
 
@@ -280,4 +287,10 @@ export function createAuthHandlers({
   return {handleAuth, requireAuth};
 }
 
+export async function confirmPassword(user,value){
+  if(typeof value!=='string'||!value||value.length>512)return false;
+  if(accounts.has(user))return equal(value,accounts.get(user));
+  const account=await accountStore.findAccount(user);
+  return Boolean(account)&&checkPassword(value,account.passwordHash);
+}
 export const {handleAuth, requireAuth} = createAuthHandlers();

@@ -881,7 +881,13 @@ window.WhatsAppCRM = (() => {
     });
     connectionActions.append(reviewsButton);
     reviewsPanel.append(node('h2','','Revisões de respostas'),reviewsStatus,reviewsList);
-    root.append(workspaceHead, apitinho.panel, reviewsPanel, layout);
+    const mobileControls = node('details', 'wa-mobile-controls');
+    const mobileControlsSummary = node('summary', 'wa-mobile-controls-summary');
+    const mobileConnection = node('span', 'wa-mobile-status', 'WhatsApp: consultando');
+    const mobileAgent = node('span', 'wa-mobile-status', 'IA: consultando');
+    mobileControlsSummary.append(node('strong', '', 'Controles'), mobileConnection, mobileAgent);
+    mobileControls.append(mobileControlsSummary, workspaceHead, apitinho.panel);
+    root.append(mobileControls, reviewsPanel, layout);
     host.replaceChildren(root);
 
     let conversations = [];
@@ -893,6 +899,15 @@ window.WhatsAppCRM = (() => {
     let nextInboxRefresh = 0;
     let nextConnectionRefresh = 0;
     let selectedId;
+    const mobileChat = window.matchMedia('(max-width: 760px)');
+    mobileControls.open = !mobileChat.matches;
+    function syncMobileChat() {
+      document.body.classList.toggle('m-chat-open', mobileChat.matches && Boolean(selectedId));
+    }
+    mobileChat.addEventListener('change', () => {
+      mobileControls.open = !mobileChat.matches;
+      syncMobileChat();
+    }, {signal: workspace.signal});
     let threadRequest;
     let refreshSelectedThread;
     let updateSelectedComposer;
@@ -917,6 +932,8 @@ window.WhatsAppCRM = (() => {
     const observer = new MutationObserver(() => {
       if (current()) return;
       observer.disconnect();
+      statusObserver.disconnect();
+      document.body.classList.remove('m-chat-open');
       workspace.abort();
       conversationRequest?.abort();
       threadRequest?.abort();
@@ -926,6 +943,16 @@ window.WhatsAppCRM = (() => {
       clearTimeout(expiryTimer);
     });
     observer.observe(host, {childList: true});
+    const syncControlStatus = () => {
+      mobileConnection.textContent = 'WhatsApp: ' + (status.textContent || 'consultando');
+      mobileConnection.dataset.state = status.dataset.state || 'unknown';
+      const mode = apitinho.panel.querySelector('.wa-agent-mode');
+      mobileAgent.textContent = 'IA: ' + (mode?.textContent || 'consultando');
+    };
+    const statusObserver = new MutationObserver(syncControlStatus);
+    statusObserver.observe(connection, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-state']});
+    statusObserver.observe(apitinho.panel, {subtree: true, childList: true, characterData: true});
+    syncControlStatus();
 
     function scheduleRefresh(delay) {
       clearTimeout(refreshTimer);
@@ -1223,7 +1250,7 @@ window.WhatsAppCRM = (() => {
           searchTerm ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa.';
         if (initialSelection && conversations.length && !selectedId) {
           initialSelection = false;
-          if (root.clientWidth >= 640 && !searchTerm) void openConversation(conversations[0].id, false);
+          if (!mobileChat.matches && root.clientWidth >= 640 && !searchTerm) void openConversation(conversations[0].id, false);
         }
       } catch (error) {
         if (current() && !controller.signal.aborted) inboxStatus.textContent = error.message;
@@ -1240,6 +1267,7 @@ window.WhatsAppCRM = (() => {
       apitinho.select(null);
       threadRequest?.abort();
       selectedId = null;
+      syncMobileChat();
       refreshSelectedThread = updateSelectedComposer = undefined;
       layout.removeAttribute('data-thread');
       showContext(false, false);
@@ -1267,6 +1295,7 @@ window.WhatsAppCRM = (() => {
       const controller = new AbortController();
       threadRequest = controller;
       selectedId = id;
+      syncMobileChat();
       const path = '/conversations/' + encodeURIComponent(id);
       const active = () => current() && !controller.signal.aborted;
       const draft = drafts.get(id) || {text: '', attachment: null, requestId: null, sending: false, feedback: '', lastId: null};

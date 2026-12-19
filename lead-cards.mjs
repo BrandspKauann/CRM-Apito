@@ -4,7 +4,8 @@ import {leadEvents,leadPresentation} from './lead-presentation.mjs';
 // Only attach messages by a stored WhatsApp thread or the exact account/lead in Kommo.
 export const dealCardsSql = `
   SELECT d.*, l.source,l.source_ref,l.attribution,
-    coalesce(nullif(p.phone,''),l.phone,'') AS phone,coalesce(nullif(p.email,''),l.email,'') AS email,
+    coalesce(CASE WHEN l.source='form' THEN nullif(l.phone,'') END,nullif(p.phone,''),l.phone,'') AS phone,
+    coalesce(CASE WHEN l.source='form' THEN nullif(l.email,'') END,nullif(p.email,''),l.email,'') AS email,
     w.id AS "conversationId"
   FROM crm.deals d
   LEFT JOIN brain.contacts p ON p.id=d.contact

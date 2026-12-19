@@ -52,7 +52,7 @@ test('rotas da API validam credenciais e gravam recibos e entregas na base do CR
   const apply=async path=>db.exec(await readFile(new URL('../'+path,import.meta.url),'utf8'));
   await apply('schema.sql');
   for (const migration of ['007_event_operations','008_commercial_workspace','015_website_lead_attribution','019_crm_accounts',
-    '023_record_activity','025_task_reminders','026_task_outcome','029_developer_api']) {
+    '023_record_activity','025_task_reminders','026_task_outcome','029_developer_api','069_security']) {
     await apply('migrations/'+migration+'.sql');
   }
   const query=async (sql,params)=>{
@@ -66,7 +66,10 @@ test('rotas da API validam credenciais e gravam recibos e entregas na base do CR
   await db.query(`INSERT INTO crm_auth.sessions(digest,username,expires_at)
     VALUES($1,$2,now()+interval '5 minutes')`,[hash(otherToken),other]);
   const legacy=Buffer.from(JSON.stringify({user:owner,expires:Date.now()+300_000})).toString('base64url');
-  const ownerToken=legacy+'.'+createHmac('sha256',config.CRM_SESSION_SECRET).update(legacy).digest('base64url');
+  const oldToken=legacy+'.'+createHmac('sha256',config.CRM_SESSION_SECRET).update(legacy).digest('base64url');
+  const ownerToken='B'.repeat(43);
+  await db.query("INSERT INTO crm_auth.sessions(digest,username,expires_at) VALUES($1,$2,now()+interval '5 minutes')",[hash(ownerToken),owner]);
+  await db.query("INSERT INTO crm_auth.protection(username,role_name) VALUES($1,'admin')",[other]);
   const session=value=>({cookie:'crm_apito_session='+value});
   const bearer=value=>({authorization:'Bearer '+value});
   async function request(method,url,body,headers={}) {
@@ -76,6 +79,7 @@ test('rotas da API validam credenciais e gravam recibos e entregas na base do CR
     });
     let response;
     await handler(req,{
+      once(){},
       writeHead(status,headers) { response={status,headers}; return this; },
       end(raw) { response.body=JSON.parse(raw); },
     });
@@ -95,6 +99,7 @@ test('rotas da API validam credenciais e gravam recibos e entregas na base do CR
   await t.test('protege a gerência por conta e emite a chave uma vez',async()=>{
     assert.equal((await request('GET','/api/developer')).status,401);
     assert.equal((await admin('GET','',undefined,ownerToken,{'sec-fetch-site':'cross-site'})).status,403);
+    assert.equal((await admin('GET','',undefined,oldToken)).status,401);
     const created=await admin('POST','/keys',{
       name:'Integração de teste',scopes:['companies:read','companies:write','opportunities:write'],
     });

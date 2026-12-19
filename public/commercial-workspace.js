@@ -274,6 +274,7 @@ window.CommercialWorkspace = (() => {
       output.innerHTML = '<div class="cw-task-board" data-cw-task-board tabindex="0" role="region" aria-label="Quadro de tarefas">'+
         '<div class="cw-task-columns'+(records.taskColumns?.undated?.total?' cw-with-undated':'')+'">'+columns+'</div></div>'+taskReturns();
       output.querySelector('[data-cw-task-board]').scrollLeft = scroll;
+      window.CrmMobile?.board(output.querySelector('.cw-task-columns'));
     }
     async function loadTaskBoard(column) {
       const date = taskDay;

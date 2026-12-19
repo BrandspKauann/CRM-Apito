@@ -7,7 +7,7 @@ window.LeadOrigins = (() => {
   const show = (value, fallback = '—') => esc(value || fallback);
   const table = (columns, rows, empty) => rows.length
     ? '<div class="lead-origin-table"><table><thead><tr>' + columns.map(v => '<th scope="col">'+esc(v)+'</th>').join('') +
-      '</tr></thead><tbody>' + rows.map(row => '<tr>'+row.map(v => '<td>'+v+'</td>').join('')+'</tr>').join('') + '</tbody></table></div>'
+      '</tr></thead><tbody>' + rows.map(row => '<tr>'+row.map((v,i) => '<td data-stat="'+esc(columns[i])+'">'+v+'</td>').join('')+'</tr>').join('') + '</tbody></table></div>'
     : '<p class="lead-origin-empty">'+esc(empty)+'</p>';
 
   function mount(host, {apiFetch}) {

@@ -97,7 +97,7 @@ test('conta existente preserva login, sessão autenticada e logout com revogaç�
   const old = Buffer.from(JSON.stringify({user:'admin', expires:Date.now()+60000})).toString('base64url');
   const signature = createHmac('sha256', process.env.CRM_SESSION_SECRET).update(old).digest('base64url');
   assert.deepEqual((await send('/api/session', 'GET', undefined, 'crm_apito_session=' + old + '.' + signature)).body,
-    {authenticated:true, user:'admin'});
+    {authenticated:false}); // Cookies sem sessão revogável exigem novo login.
 });
 
 test('cadastro ativa a conta somente após confirmar e exige novo código a cada login com 2FA', async () => {

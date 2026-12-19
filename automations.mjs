@@ -37,7 +37,7 @@ export async function rulesApi(req,res,body,stages,json) {
   await query('INSERT INTO automation_rules(name,event,subject,message,action) VALUES($1,$2,$3,$4,$5)',values);
   json(res,201,{});
 }
-export async function writeDeal(sql,params,id,segmentContact) {
+export async function writeDeal(sql,params,id,segmentContact,actor) {
   await prepare();
   const {result,jobs} = await transaction(async client => {
     if (segmentContact) {
@@ -46,13 +46,17 @@ export async function writeDeal(sql,params,id,segmentContact) {
         AND NOT EXISTS (SELECT FROM crm.deal_archives WHERE deal_id=d.id) LIMIT 1`,[segmentContact.contact,segmentContact.stage]);
       if (existing.rowCount) return {result:{...existing,skipped:true},jobs:[]};
     }
-    const old = id && (await client.query('SELECT stage FROM deals WHERE id=$1 FOR UPDATE',[id])).rows[0];
+    const old = id && (await client.query('SELECT stage,amount FROM deals WHERE id=$1 FOR UPDATE',[id])).rows[0];
     // Recheck after acquiring the same lock as the archive action, even with a stale tab.
     if (id && (!old || (await client.query('SELECT FROM crm.deal_archives WHERE deal_id=$1',[id])).rowCount))
       return {result:{rowCount:0,rows:[]},jobs:[]};
     const result = await client.query(sql,params);
     if (!result.rowCount) return {result,jobs:[]};
     const deal = (await client.query('SELECT d.*,c.email,c.name AS person FROM deals d LEFT JOIN contacts c ON c.id=d.contact WHERE d.id=$1',[result.rows[0].id])).rows[0];
+    if(actor&&old&&(old.stage!==deal.stage||String(old.amount)!==String(deal.amount))){
+      await client.query('INSERT INTO crm_auth.security_log(actor,action,status) VALUES($1,$2,200)',
+        [actor,'Negócio #'+deal.id+' · '+old.stage+' → '+deal.stage+' · R$ '+old.amount+' → '+deal.amount]);
+    }
     if (old && old.stage === deal.stage) return {result,jobs:[]};
     const event = old ? deal.stage : 'created';
     const rules = (await client.query('SELECT * FROM automation_rules WHERE enabled AND event=$1',[event])).rows;

@@ -1,0 +1,197 @@
+/* Painéis de gestão. Os componentes continuam usando a mesma fonte de dados. */
+.idash-before-phone { display: none; }
+@media screen and (max-width: 760px) {
+  .idash-before-full { display: none; }
+  .idash-before-phone { display: inline; }
+  .idash-metric > .idash-comp .idash-before { overflow-wrap: anywhere; }
+  .workspace-main[data-page=dashboard] .heading-actions {
+    display: flex; flex-flow: row nowrap; gap: 8px; width: 100%; min-width: 0;
+  }
+  [data-page=dashboard] #dashboard-period { min-width: 0; flex: 1; }
+  [data-page=dashboard] #create {
+    gap: 5px; padding-inline: 12px; flex: none; width: auto;
+    border-radius: 12px; min-height: 46px; font-size: 13px;
+  }
+  #dashboard-period .idash-period-menu, .pd-controls .pd-action {
+    min-height: 46px; border-radius: 12px; font-size: 13px;
+    gap: 7px; padding: 7px 10px; line-height: 1.25;
+  }
+  #dashboard-period .idash-period-menu { width: 100%; min-width: 0; }
+  .idash-period-menu :is(select,svg) { color: var(--accent); }
+  .idash-period-value { text-wrap: balance; }
+  .idash-views .pd-toggle {
+    width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 0; border-radius: 14px; background: #eee9e9; padding: 4px;
+  }
+  .idash-views .pd-toggle button {
+    justify-content: center; min-height: 42px; border-radius: 10px;
+    font-size: 13px; gap: 6px; padding: 6px;
+  }
+  .idash-views .pd-toggle [aria-pressed=true] { box-shadow: 0 1px 4px #46253622; }
+  .idash,.idash-content,.idash-spread,.pd-view,.fnd .fnd-body,.pd-main-grid,.pd-lower-grid { gap: 14px; }
+  .idash-panel,.pd-box,.fnd-card,.lead-origins .dashboard-card {
+    grid-template-columns: minmax(0, 1fr); border-radius: 17px;
+  }
+  .idash-panel:not(.idash-source-panel),.pd-view .pd-box:not(.pd-kpi,.pd-list),.fnd .fnd-card:not(.fnd-metric) { padding: 15px; }
+  .idash-panel-head { gap: 4px 10px; }
+  .idash h2.idash-section-title,.pd-heading h2,.fnd-card:not(.fnd-metric)>h2,.lead-origins h2 {
+    font-size: 17px; gap: 8px; line-height: 1.25; letter-spacing: -.03em;
+  }
+  .idash-panel-icon { width: 20px; height: 20px; }
+  .idash-panel .idash-panel-link { min-height: 40px; font-size: 13px; }
+  .idash-metrics,.lead-origin-cards,.pd-kpis,.fnd-kpis,.fnd-aging {
+    grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px;
+  }
+  .idash-metric,.pd-kpis .pd-kpi,#content .lead-origin-cards .dashboard-card,.fnd .fnd-metric {
+    border-radius: 16px; padding: clamp(11px,3.2vw,16px); gap: 7px;
+    align-content: start; min-width: 0; font-variant-numeric: tabular-nums;
+  }
+  .idash-metric { min-height: 0; grid-template-columns: minmax(0,auto) minmax(0,1fr); }
+  .idash-metric > .idash-metric-label,.pd-kpis .pd-metric-label,.lead-origin-cards span {
+    display: flex; align-items: center; gap: 7px; min-height: 30px; line-height: 1.2;
+    font-size: clamp(12px,3.15vw,14px); font-weight: 650;
+  }
+  .idash-metric-icon,.pd-kpis .pd-metric-label i {
+    position: static; flex: none; width: 28px; height: 28px; padding: 5px; border-radius: 9px;
+  }
+  .idash-metric[data-metric=lost] { --dash-icon-bg: #fff3e7; --dash-spark-color: #b25517; }
+  .idash-metric[data-metric=leads] { --dash-icon-bg: #e8f6f3; --dash-spark-color: #10735f; }
+  .idash-metric[data-metric=win_rate] { --dash-icon-bg: #f1edfd; --dash-spark-color: #7346ad; }
+  .idash-metric>.idash-metric-value,.lead-origin-cards strong {
+    font-size: clamp(24px,7vw,32px); letter-spacing: -.045em; line-height: 1.12;
+    overflow-wrap: anywhere; margin: 0;
+  }
+  .idash-sparkline { height: 29px; }
+  .idash-metric>.idash-comp,.pd-metric-foot { font-size: 11.5px; margin-top: 0; line-height: 1.42; gap: 3px 6px; }
+  .idash-metric[data-metric=won],.pd-kpis .pd-kpi:first-child,#content .lead-origin-cards .dashboard-card:first-child {
+    background: linear-gradient(125deg,#58152f,#8b2447); border-color: #741b3a;
+    --dash-ink: white; --dash-icon-bg: #ffffff24; --dash-spark-color: white; color: white;
+  }
+  .idash-metric[data-metric=won] .idash-before,.pd-kpi:first-child .pd-metric-foot { color: #fff1f5; }
+  .pd-kpi:first-child .pd-metric-label i { color: white; background: #ffffff24; }
+  .pd-kpi:first-child .pd-spark { display: none; }
+  #content .lead-origin-cards .dashboard-card:first-child :is(span,strong) { color: white; }
+  .idash-chart-control,.lead-origin-toolbar label { width: 100%; font-size: 13px; }
+  .idash-chart-control select,.lead-origin-toolbar select,.pd-view .pd-select,.pd-modal .pd-select,.pd-filters .pd-select {
+    flex: 1; width: 100%; min-width: 0; max-width: 100%; font-size: 16px;
+    padding: 6px 10px; min-height: 44px; border-radius: 10px;
+  }
+  .idash-chart-wrap { overflow-x: auto; }
+  .idash-bars {
+    --dash-axis-width: 40px; --dash-plot-height: 157px; --sample-width: 44px;
+    min-width: calc(var(--dash-axis-width) + var(--sample-width) * var(--period-count));
+    padding-top: 20px;
+  }
+  .idash-money-bars { --sample-width: 86px; }
+  .idash-gridlines { top: 20px; }
+  .idash-bar-value,.idash-bar-label { font-size: 11px; }
+  .idash-bar { width: min(62%,46px); border-radius: 6px 6px 0 0; }
+  .idash-chart-details,.fnd .fnd-chart-values { position: sticky; left: 0; font-size: 13px; }
+  .idash-chart-details summary,.fnd-chart-values summary,.fnd-balance-editor summary,.pd-notes summary {
+    padding-block: 12px; min-height: 44px; font-weight: 650;
+  }
+  .idash-funnel-label,.idash-task-name,.idash-deal-link,.pd-stages>div { font-size: 13px; }
+  .idash-task-row .idash-task-check { width: 24px; height: 24px; }
+  .idash-task-row { min-height: 58px; }
+  .idash-recent-table { min-width: 0; }
+  .idash-recent-table tbody tr { display: grid; grid-template-columns: 1fr auto; gap: 4px; align-items: center; border-top: 1px solid var(--line); padding: 10px 0; }
+  .idash-recent-table tbody tr:nth-child(odd) { background: transparent; }
+  .idash-recent-table tbody :is(th,td) { min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .idash-recent-table td:first-of-type { max-width: 108px; }
+  .idash-recent-table td:last-child { grid-column: 1/-1; color: var(--muted); }
+  .idash-deal-link { min-height: 38px; color: var(--accent); }
+  .idash-deal-link::after { content: "›"; font-size: 17px; }
+  .idash-next-action { flex-wrap: wrap; }
+  .idash-source-details > summary,.idash-action,.pd-reports button,.pd-extra button,.pd-split button,.pd-funnel .pd-queue,.pd-heading .pd-action,.pd-detail-head .pd-action {
+    min-height: 44px;
+  }
+
+  /* Campanhas. A ordenação fica acima da lista de indicadores. */
+  .pd-controls { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+  .pd-controls .pd-action { justify-content: center; white-space: normal; text-align: left; }
+  .pd-controls [data-action=dates] svg:last-child { margin-inline-start: auto; }
+  .pd-filters { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
+  .pd-meta { gap: 4px; font-size: 12px; }
+  .pd-kpi>strong,.fnd .fnd-metric .fnd-value { font-size: clamp(17px,4.8vw,25px); }
+  .pd-list .pd-heading { gap: 12px; padding: 14px; }
+  .pd-heading .pd-tools { width: 100%; flex-wrap: nowrap; }
+  .pd-chart .pd-heading .pd-select { flex-basis: 100%; }
+  .pd-plot { margin: 4px 29px 27px 57px; }
+  .pd-tip { left: 50% !important; transform: translateX(-50%) !important; white-space: normal; width: min(220px, 115%); }
+  .pd-view .pd-ring { width: 120px; }
+  .pd-split { flex-flow: column; }
+  .pd-split>div+div { width: 100%; }
+  .pd-list .pd-table thead th:last-child { display: none; }
+  .pd-list .pd-scroll { max-height: none; }
+  .pd-list .pd-table,.pd-list .pd-table :is(thead,tbody) { display: block; white-space: normal; }
+  .pd-list .pd-table thead tr { display: flex; overflow-x: auto; padding-inline: 10px; gap: 5px; background: #f9f5f6; }
+  .pd-list .pd-table thead th { position: static !important; padding: 0; background: none; }
+  .pd-list .pd-table thead th button { min-height: 43px; padding: 4px 7px; white-space: nowrap; font-size: 12px; }
+  .pd-list .pd-table tbody tr {
+    display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,90px),1fr));
+    padding: 14px; gap: 11px 6px; border-bottom: 1px solid var(--rule);
+  }
+  .pd-list .pd-table tbody td { min-width: 0; padding: 0; border: 0; text-align: left; font-size: 14px; overflow-wrap: anywhere; background: transparent; }
+  .pd-list .pd-table tbody td:first-child { position: static; grid-column: 1/-1; box-shadow: none; padding: 0; }
+  .pd-list .pd-table tbody td:last-child { display: none; }
+  .pd-row-link { min-height: 44px; font-size: 14px; }
+  .pd-row-link::after { content: '›'; font-size: 21px; color: var(--wine); margin-left: auto; }
+  .pd-tag b { max-width: none; }
+  .pd-list td[data-stat]::before,.lead-origin-table td[data-stat]::before,.fnd-table td[data-stat]::before {
+    content: attr(data-stat); display: block; color: var(--muted); font-size: 11px; font-weight: 500; line-height: 1.3; margin-bottom: 3px;
+  }
+  .pd-modal .pd-x { width: 44px; height: 44px; }
+  .pd-dates { grid-template-columns: minmax(0,1fr); }
+  .pd-periods .pd-action { min-height: 44px; white-space: normal; padding: 6px; }
+  .pd-strip { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .pd-ledger .pd-strip { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .pd-ledger .pd-strip>div { display: flex; align-items: center; justify-content: space-between; border: 0; }
+  .pd-note,.pd-note>div { min-width: 0; }
+
+  /* Financeiro e atribuição. Uma ficha por lançamento ou entrada. */
+  .fnd-toolbar,.fnd-period,.fnd-toolbar-actions { display: grid; gap: 9px; min-width: 0; }
+  .fnd-toolbar { grid-template-columns: minmax(0,1fr); }
+  .fnd-period { grid-template-columns: minmax(0,1fr) minmax(95px, .55fr); }
+  .fnd-toolbar-actions { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .fnd .fnd-period :is(select,input),.fnd-balance-form input { width: 100%; font-size: 16px; min-height: 44px; min-width: 0; }
+  .fnd .fnd-button,.fnd .fnd-segment-button { min-height: 44px; padding-inline: 8px; border-radius: 10px; font-size: 13px; }
+  .fnd .fnd-metric { grid-template-columns: minmax(0,1fr); }
+  .fnd .fnd-metric .fnd-link { min-height: 40px; }
+  .fnd-kpis:has(.fnd-balance-editor[open]) .fnd-metric:is(:first-child,:last-child) { grid-column: 1/-1; }
+  .fnd-week { grid-column: 1/-1; }
+  .fnd-chart { overflow-x: auto; }
+  .fnd-chart svg { min-width: 380px; }
+  .fnd .fnd-segment-button { flex: 1; }
+  .fnd-movement-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .fnd .fnd-table-wrap,.lead-origin-table { margin-top: 5px; }
+  .fnd .fnd-table,.lead-origin-table table,.idash-recent-table,
+  :is(.fnd-table,.lead-origin-table,.idash-recent-table) tbody { display: block; min-width: 0; }
+  :is(.fnd-table,.lead-origin-table,.idash-recent-table) thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .fnd-table tbody tr,.lead-origin-table tbody tr {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 12px;
+    border-top: 1px solid var(--line); padding-block: 12px;
+  }
+  .fnd-table tbody td,.lead-origin-table tbody td,.fnd .fnd-table td:last-child {
+    padding: 0; font-weight: 620; border: 0; font-size: 13px; text-align: left; overflow-wrap: anywhere; white-space: normal;
+  }
+  .fnd-table tbody td:first-child,.lead-origin-table tr:has(td:nth-child(5):last-child) td:first-child { grid-column: 1/-1; }
+  .fnd .fnd-table .fnd-link { color: var(--accent); font-size: 14px; padding-block: 6px; }
+  .lead-origin-toolbar label { align-items: center; }
+  .lead-origin-status { font-size: 12px; color: var(--muted); }
+}
+@media screen and (max-width: 399px) {
+  [data-page=dashboard] #create { padding-inline: 9px; font-size: 12px; }
+  .pd-controls [data-action=refresh] { width: 46px; }
+  .pd-controls [data-action=refresh] span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .pd-filters { grid-template-columns: minmax(0,1fr); }
+  .idash-metric-label,.pd-metric-label { overflow-wrap: anywhere; }
+  .pd-kpis .pd-metric-label,.idash-metric > .idash-metric-label { gap: 5px; }
+  .idash-metric-icon,.pd-kpis .pd-metric-label i { width: 24px; height: 24px; padding: 4px; }
+  .pd-view .pd-tools { flex-wrap: wrap; }
+  .pd-heading .pd-tools .pd-select { flex-basis: 100%; }
+  .pd-tools .pd-action { flex: 1; justify-content: center; }
+}

@@ -1,0 +1,152 @@
+@media screen and (max-width:760px) {
+  .workspace-main:is([data-page=deals],[data-page=companies],[data-page=contacts]) .heading {
+    gap:6px;flex-wrap:nowrap;margin-bottom:14px;
+  }
+  .workspace-main:is([data-page=deals],[data-page=companies],[data-page=contacts]) .heading h1 { font-size:clamp(23px,6.5vw,29px) }
+  .workspace-main:is([data-page=companies],[data-page=contacts]) #subtitle { display:none }
+  .workspace-main:is([data-page=deals],[data-page=companies],[data-page=contacts]) #create {
+    font-size:13px;padding:10px 12px;gap:5px;min-height:44px;line-height:1.15
+  }
+  .workspace-main[data-page=deals] .board-views {
+    display:grid;grid-template-columns:1fr 1fr 1.35fr;gap:4px;padding:4px;border-radius:13px;
+    background:#eae6e8;margin:0 0 12px;
+  }
+  .workspace-main[data-page=deals] .board-views button {
+    min-height:50px;border:0;background:none;color:var(--muted);font-size:clamp(11px,3.25vw,14px);
+    display:grid;justify-items:center;align-content:center;line-height:1.3;padding:4px;
+  }
+  .workspace-main[data-page=deals] .board-views button b { margin:0;font-size:14px;font-variant-numeric:tabular-nums }
+  .workspace-main[data-page=deals] .board-views button[aria-pressed=true] { color:var(--accent);background:white;box-shadow:0 1px 4px #33142512 }
+  #content .records-toolbar,#content.opportunity-view .records-toolbar { gap:9px;margin-bottom:12px;min-width:0 }
+  #content .records-toolbar .search-box { flex-basis:100%;min-width:0;width:100%;height:46px;border-radius:12px;background:white }
+  #content .records-toolbar #search { font-size:16px }
+  #content.opportunity-view .records-toolbar:has(.m-followup) {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(114px,35%);gap:7px
+  }
+  #content.opportunity-view .records-toolbar:has(.m-followup) .search-box { min-width:0 }
+  #content.opportunity-view .records-toolbar .m-followup {
+    display:block;height:46px;background:white;border:1px solid #ded8db;border-radius:12px;
+    padding-inline:8px;font-weight:650;font-size:13px;text-overflow:ellipsis
+  }
+  #content.opportunity-view .records-toolbar .m-followup.m-active {
+    background:var(--accent-soft);color:var(--accent);border-color:#dcb5c6
+  }
+  #content.opportunity-view .m-followup + #pipeline-filters { display:none }
+  #content .search-box input::placeholder { font-size:13px }
+  .m-stages { display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:7px;margin:0 0 12px }
+  .m-stages button,.m-stages select {
+    color:var(--ink);background-color:white;border:1px solid #ded8db;border-radius:12px;min-height:44px;
+    text-align:center;font-size:15px;font-weight:650;box-shadow:var(--shadow);text-overflow:ellipsis
+  }
+  .m-stages button { font:26px/1 Arial;color:var(--accent) }
+  .m-stages button:disabled { opacity:.42 }
+  #content .board:has(.m-current), #content .cw-task-columns:has(.m-current) {
+    display:block;min-height:0;overflow:visible;padding:0
+  }
+  #content .board:has(.m-current) .stage-column:not(.m-current),
+  .cw-task-columns:has(.m-current) .cw-task-column:not(.m-current) { display:none }
+  #content #rows.board .stage-column { min-height:0;overflow:visible;background:none;border:0;border-radius:0;box-shadow:none }
+  #content #rows .stage-column-header { padding:0 1px 8px;border:0;background:none }
+  #content #rows .stage-column-title { gap:7px;min-height:30px;flex-wrap:wrap }
+  #content #rows .stage-column-title h2 { flex:0 1 auto;font-size:15px }
+  #content #rows .stage-count { margin:0;background:#eae6e8 }
+  .m-stage-label {
+    display:grid;align-content:center;position:relative;border-radius:12px;
+    border:1px solid #ded8db;box-shadow:var(--shadow);background:white;
+    border-left:4px solid var(--m-tone);padding:4px 0;
+  }
+  .m-stage-label { padding:6px 24px 6px 8px;min-height:44px;text-align:center;font-weight:700;line-height:1.35;overflow-wrap:anywhere }
+  .m-stage-label:focus-within { outline:2px solid var(--accent);outline-offset:2px }
+  .m-stage-label::after {
+    content:"";position:absolute;right:13px;top:calc(50% - 5px);width:7px;height:7px;
+    border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);pointer-events:none
+  }
+  .m-stages .m-stage-label select { position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px }
+  .m-stage-label small { font-size:13px;font-weight:700;pointer-events:none;color:var(--accent) }
+  .m-stages:has(small:not(:empty)) + #rows .stage-column-header,
+  .cw-task-board:has(.m-current) .cw-task-column-heading,
+  .board.portfolio:has(.m-current) .stage-column-title { display:none }
+  #content #rows.board.portfolio .stage-column-header:not(:has(.portfolio-pages)) { display:none }
+  .cw-task-board:has(.m-current) .cw-task-column { border:0;background:none;padding:0 }
+  .cw-task-board:has(.m-current) .cw-task-column-content { margin:0 }
+  .cw-task-board:has(.m-current) .cw-task-column::before { display:none }
+  .workspace-main[data-page=automations]:has(.af-editor-header) .page-body { padding-bottom:calc(var(--m-dock) + 16px) }
+  #content #rows .stage-column-body { max-height:none;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:0;overflow:visible }
+  #content #rows .stage-drop-empty { background:white;border-radius:14px;padding:20px;min-height:90px }
+  #content #rows .stage-drop-empty span { display:none }
+  #content #rows .stage-drop-empty::after { content:"Nenhuma oportunidade nesta etapa." }
+  #content #rows .deal-card {
+    position:relative;border-radius:16px;border:1px solid var(--line);padding:15px;
+    gap:6px;user-select:text;touch-action:pan-y pinch-zoom;cursor:pointer;min-width:0
+  }
+  #content #rows .deal-card-main { align-items:stretch;gap:5px }
+  #content #rows .deal-card-top { padding-right:34px }
+  #content #rows .deal-card-top svg { display:none }
+  #content #rows .deal-card-top strong { font-size:17px }
+  #content #rows .deal-card-contact { font-size:14px;color:var(--muted) }
+  #content #rows .deal-card-bottom { font-size:19px }
+  #content #rows .lead-info { font-size:13px;gap:5px }
+  #content #rows .deal-card :is(.lead-whatsapp,.deal-offer) { min-height:44px;border-radius:10px;justify-content:center;display:flex;align-items:center;gap:7px;font-size:14px;width:100% }
+  #content #rows .deal-offer { color:var(--accent);background:#f9eff3;border:none }
+  .m-card-row { display:block;position:relative;min-width:0 }
+  #content .m-card-row :is(.cw-task-card,.portfolio-card) { padding-right:44px;min-height:58px }
+  #content .m-more { position:absolute;right:2px;top:2px;display:grid;place-items:center;height:44px;width:44px;color:var(--muted);font-size:15px;letter-spacing:1px;border-radius:12px }
+  .m-more:active { background:var(--accent-soft) }
+  #portfolio-opportunity-menu .m-stage-edit { width:100%;min-height:44px;color:var(--accent);font-weight:650;text-align:left;padding:8px 13px }
+  #content .portfolio-pages button,#content .directory-pager button { min-width:44px;min-height:44px }
+  #content .directory-filter { min-width:0;max-width:100% }
+  #content .directory-filter select { max-width:100%;text-overflow:ellipsis }
+  #content .directory-pager { flex-wrap:wrap }
+  #content .collection-card { padding-inline:13px }
+  #content .collection-row { padding:14px 0;min-width:0 }
+  #content .collection-row-copy { overflow-wrap:anywhere }
+  #content .collection-row-copy strong { font-size:15px }
+  #content .collection-row-copy small { font-size:13px }
+  #record-dialog,#record-dialog:has(.record-summary[hidden]) {
+    margin:0;width:100%;height:100dvh;max-height:100dvh;max-width:none;border-radius:0;
+    scroll-padding-block:20px 100px;background:var(--surface);
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)
+  }
+  #record-dialog #record-editor { min-height:100%;grid-template-rows:auto 1fr }
+  #record-dialog .record-dialog-main { display:flex;flex-direction:column;min-width:0;padding-inline:16px }
+  #record-dialog .record-dialog-main > .actions { margin-top:auto;gap:8px;padding:10px 0 max(12px,env(safe-area-inset-bottom)) }
+  #record-dialog .record-dialog-main > .actions button { flex:1;min-width:0;font-size:15px;padding-inline:6px }
+  #record-dialog .record-summary { background:linear-gradient(125deg,#241d22,#421928);padding:18px 16px;gap:10px }
+  #record-dialog .record-summary-name,#record-dialog .record-summary-value { font-size:23px;overflow-wrap:anywhere }
+  #record-dialog #modalTitle { font-size:22px }
+  #record-dialog #fields { padding-bottom:16px;min-width:0 }
+  #record-dialog #fields :is(label,div,fieldset) { min-width:0 }
+  #record-dialog #fields :is(input:not([type=checkbox],[type=radio]),select,textarea),
+  .cw-workspace :is(input:not([type=checkbox]),select,textarea),#content .integration-card input:not([type=checkbox]) {
+    font-size:16px;min-height:46px;max-width:100%;border-radius:10px
+  }
+  #record-dialog .opportunity-picker button,#record-dialog .contact-method-add,#record-dialog .record-related-panel > summary { min-height:44px }
+  #record-dialog #fields .record-primary { grid-template-columns:minmax(0,1fr) }
+  .cw-workspace,.cw-workspace [data-cw-body] { gap:12px;grid-template-columns:minmax(0,1fr) }
+  .cw-workspace :is(.cw-panel-head,.cw-toolbar,.cw-actions,.cw-tabs) { flex-wrap:wrap;gap:8px }
+  .cw-workspace :is(.cw-button,.cw-tabs button),.cw-task-context button { min-height:44px;white-space:normal }
+  .cw-workspace :is(.cw-button,.cw-toolbar > label,.cw-row-controls,.cw-actions) { min-width:0;max-width:100%;overflow-wrap:anywhere }
+  .cw-workspace .cw-task-board { overflow:visible;padding:0 }
+  .cw-workspace .cw-task-column { border-radius:14px }
+  .cw-workspace .cw-task-column-content { grid-template-columns:minmax(0,1fr) }
+  .cw-workspace .cw-row-controls > button { flex:1 1 110px }
+  .cw-workspace .cw-task-card-copy > strong { font-size:16px }
+  .cw-workspace .cw-task-return { grid-template-columns:minmax(0,1fr);gap:6px }
+  .cw-workspace .cw-task-return .cw-button { grid-column:auto;width:100% }
+  .cw-workspace .cw-task-return + .cw-task-return { padding-top:16px;margin-top:16px }
+  #content :is(.integration-grid,.integration-card,.integration-name,.integration-actions,.smtp-fields,.smtp-footer) { min-width:0;overflow-wrap:anywhere }
+  #content .integration-grid { grid-template-columns:minmax(0,1fr) }
+  #content .integration-card { padding:16px }
+  #content .integration-card .integration-actions { gap:8px;flex-wrap:wrap }
+  #content .integration-card button:not(.smtp-toggle) { min-height:44px }
+  .seg-workspace :is(input:not([type=checkbox],[type=radio]),select,.seg-refresh,.seg-button),
+  .automation-flows :is(.af-button,input:not([type=checkbox],[type=radio]),select) { min-height:44px }
+  .automation-flows .af-editor-grid { grid-template-columns:minmax(0,1fr) }
+  .automation-flows .af-inspector-fields { grid-template-columns:minmax(0,1fr) }
+  .automation-flows .af-editor-header,.automation-flows .af-editor-header > div { flex-wrap:wrap }
+  .ma-guide nav { flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity }
+  .ma-guide nav button { flex:none;min-height:44px;scroll-snap-align:start }
+  .ma-guide section { scroll-margin-top:10px }
+  .ma-guide dialog img { max-width:min(950px,215vw) }
+  .ma-guide dialog button { min-height:44px }
+}

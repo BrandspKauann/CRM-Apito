@@ -1,3 +1,4 @@
+import {createHmac,randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
@@ -61,7 +62,7 @@ test('o formulário continua ativo com avisos desativados, e um reenvio gera uma
 }, async () => {
   const {PGlite} = await import(pathToFileURL(pgLiteModule));
   const db = await PGlite.create();
-  const saved = Object.fromEntries(['CRM_WEBSITE_LEAD_TOKEN','CRM_LEAD_WHATSAPP_ENABLED']
+  const saved = Object.fromEntries(['CRM_WEBSITE_LEAD_TOKEN','CRM_LEAD_WHATSAPP_ENABLED','APITO_SITE_LEADS_TOKEN']
     .map(key => [key,process.env[key]]));
   try {
     const senderToken = 'token-sintetico-para-testes-em-memoria';
@@ -78,6 +79,8 @@ test('o formulário continua ativo com avisos desativados, e um reenvio gera uma
         created_at timestamptz NOT NULL DEFAULT clock_timestamp(), status text, converted_deal_id integer,
         UNIQUE(source, source_ref)
       );
+      CREATE TABLE brain.companies (id integer PRIMARY KEY, name text);
+      INSERT INTO brain.companies VALUES(44,'Empresa teste');
       CREATE TABLE brain.contacts (id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text, email text,
         phone text, company integer);
       CREATE FUNCTION brain.phone_key(raw text) RETURNS text LANGUAGE sql AS 'SELECT raw';
@@ -93,7 +96,9 @@ test('o formulário continua ativo com avisos desativados, e um reenvio gera uma
       };
       const body = {
         reference,name:'Pessoa sintética',phone:'5511990000000',service:'Serviço fictício',
-        attribution:{utm_source:'google',utm_medium:'cpc'},
+        company:'Empresa teste',attendance:'Campinas',eventDate:'2027-09-01',message:'Auditório',
+        form:'contato',landing:'/shows/',
+        attribution:{utm_source:'google',utm_medium:'cpc',utm_id:'789'},
       };
       let response;
       await handleWebsiteLeads(request,{},{
@@ -106,6 +111,34 @@ test('o formulário continua ativo com avisos desativados, e um reenvio gera uma
     const first = await register('old-synthetic-form-reference');
     assert.equal(first.status, 201);
     assert.equal(first.value.stage, 'entrada');
+    const {rows:[card]}=await db.query('SELECT d.company,d.notes,i.attribution FROM crm.deals d JOIN crm.commercial_inbox i ON d.id=i.converted_deal_id');
+    assert.equal(card.company,44);
+    assert.match(card.notes,/Campinas.*01\/09\/2027.*Auditório/s);
+    assert.deepEqual(card.attribution,{utm_source:'google',utm_medium:'cpc',utm_id:'789',form:'contato',landing:'/shows/'});
+    const token=process.env.APITO_SITE_LEADS_TOKEN=randomUUID();
+    const signed=async(reference,{alter=false,ago=0}={})=>{
+      const time=String(Date.now()-ago);
+      const payload={reference,name:'Contato de simulação',phone:'5511990000001'};
+      const sig=createHmac('sha256',token).update('v1:website-leads:'+time+':'+JSON.stringify(payload)).digest('hex');
+      if(alter)payload.name='Mudou';
+      let result;
+      await handleWebsiteLeads({method:'POST',url:'/api/website-leads',headers:{
+        'x-apito-time':time,'x-apito-signature':sig,'content-type':'application/json'
+      }},{setHeader(){}},{
+        transaction:db.transaction.bind(db),readJson:async()=>payload,
+        json:(_,status)=>{result=status;}
+      });
+      return result;
+    };
+    assert.equal(await signed(randomUUID(),{alter:true}),401);
+    assert.equal(await signed(randomUUID(),{ago:360000}),401);
+    const firstRef=randomUUID();
+    assert.equal(await signed(firstRef),201);
+    for(let i=0;i<4;i++)assert.equal(await signed(randomUUID()),201);
+    assert.equal(await signed(randomUUID()),429);
+    assert.equal(await signed(firstRef),200);
+    const counts=await db.query('SELECT count(*)::int AS total FROM crm.commercial_inbox WHERE phone=$1',['5511990000001']);
+    assert.equal(counts.rows[0].total,5);
     const migration = await readFile(new URL('../migrations/022_website_lead_notifications.sql',import.meta.url),'utf8');
     await db.exec(migration);
     process.env.CRM_LEAD_WHATSAPP_ENABLED = 'true';

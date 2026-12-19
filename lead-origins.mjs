@@ -111,7 +111,16 @@ export async function leadOrigins(query, days, {traffic = analyticsTraffic} = {}
   const origins = [...grouped.values()].sort((a,b) => b.total - a.total || a.source.localeCompare(b.source,'pt-BR'));
   return {
     period,total,attributed,summary,origins,
-    recent:recent.map(({attribution,...row}) => ({...row,origin:entryOrigin({...row,attribution})})),
+    recent:recent.map(({attribution,...row}) => {
+      // Expose the campaign evidence, never raw click IDs or the entire provider record.
+      const safe=websiteAttribution(attribution);
+      if(attribution?.evidence_source==='wordpress_n8n')safe.evidence_source='wordpress_n8n';
+      if(['popup','whatsapp','contato'].includes(attribution?.form))safe.form=attribution.form;
+      for(const key of ['utm_id','campaign_id']){
+        if(typeof attribution?.[key]==='string' && /^[a-z0-9_-]{1,80}$/i.test(attribution[key]))safe[key]=attribution[key];
+      }
+      return {...row,attribution:safe,origin:entryOrigin({...row,attribution})};
+    }),
     analytics:ga,
   };
 }

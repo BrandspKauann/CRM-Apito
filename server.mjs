@@ -10,7 +10,8 @@ import {resolve} from 'node:path';
 import {query, transaction} from './db.mjs';
 import {loadBrandRegister, provisionalBrandSource} from './brand-register.mjs';
 import {commercialHistorySql, attachCommercialHistory} from './commercial-history.mjs';
-import {handleAuth, requireAuth, authenticatedUsername, authenticatedSessionDigest, legacyAccountUsernames} from './auth.mjs';
+import {secureApi} from "./security.mjs";
+import {confirmPassword,handleAuth, requireAuth, authenticatedUsername, authenticatedSessionDigest, legacyAccountUsernames} from './auth.mjs';
 import {handleTaskReminders} from './task-reminders.mjs';
 import {handleStaffing, handleStaffingInvite} from './staffing.mjs';
 import {handleStaffingCast} from './staffing-cast.mjs';
@@ -47,6 +48,14 @@ const fields = {
   deals: ['name', 'contact', 'company', 'amount', 'stage', 'notes', 'next_action', 'follow_up_on'],
 };
 const assets = {
+  '/security.js':['security.js','text/javascript'],
+  '/mobile.css': ['mobile.css', 'text/css'],
+  '/mobile-commercial.css': ['mobile-commercial.css', 'text/css'],
+  '/mobile-dashboard.css': ['mobile-dashboard.css', 'text/css'],
+  '/mobile-operations.css': ['mobile-operations.css', 'text/css'],
+  '/mobile-whatsapp.css': ['mobile-whatsapp.css', 'text/css'],
+  '/mobile.js': ['mobile.js', 'text/javascript'],
+  '/security.css':['security.css','text/css'],
   '/manual-apito/05-Financeiro.png': ['manual-apito/05-Financeiro.png','image/png'],
   '/manual-apito/04-Convite.png': ['manual-apito/04-Convite.png','image/png'],
   '/manual-apito/03-Producao.png': ['manual-apito/03-Producao.png','image/png'],
@@ -203,8 +212,29 @@ async function decorateCompanies(companies){
       }
 }
 
+// A bounded local burst guard. Provider webhooks use their own authentication and quotas.
+const bursts=new Map();
+function requestGuard(req){
+ if(req.url.length>8192)return 414;
+ if(!['GET','HEAD','OPTIONS','POST','PUT','PATCH','DELETE'].includes(req.method))return 405;
+ const path=req.url.split('?')[0];
+ if(!path.startsWith('/api/'))return 0;
+ if(/[\\\x00-\x1f]|%(?:00|0a|0d|5c)/i.test(path))return 400;
+ if(!/^\/api\/(login|register|auth|security|crm)(?:\/|$)/.test(path))return 0;
+ const ip=process.env.VERCEL?req.headers['x-vercel-forwarded-for']:req.socket?.remoteAddress;
+ if(!ip)return 0;
+ const now=Date.now(),key=ip+'|'+(path.startsWith('/api/crm')?'records':'auth');
+ const entry=bursts.get(key);
+ if(!entry||entry.until<=now){
+   if(bursts.size>=8192)bursts.delete(bursts.keys().next().value);
+   bursts.set(key,{until:now+60000,count:1});return 0;
+ }
+ return ++entry.count>180?429:0;
+}
 export async function handler(req, res) {
   try {
+    const blocked=requestGuard(req);
+    if(blocked)return json(res,blocked,{error:'Requisição recusada.'});
     if (await handleAuth(req, res)) return;
     if (req.method === 'GET' && Object.hasOwn(assets, req.url)) {
       const [filename, mime] = assets[req.url];
@@ -221,6 +251,8 @@ export async function handler(req, res) {
     if (await handlePublicEventProposal(req, res, eventDeps)) return;
     if (await handlePublicDealProposal(req,res,eventDeps)) return;
     if (!await requireAuth(req, res)) return;
+    if(await secureApi(req,res,{user:authenticatedUsername(req),digest:authenticatedSessionDigest(req),
+      readJson,json,sameOrigin,checkUser:confirmPassword}))return;
     if (await handleSmtpIntegration(req,res,eventDeps)) return;
     if (await handleEventTeam(req,res,eventDeps)) return;
     if (await handleDealProposals(req,res,eventDeps)) return;
@@ -386,7 +418,7 @@ export async function handler(req, res) {
       if (!stages.includes(body?.stage)) { json(res, 400, {error:'Etapa inválida'}); return; }
       const result = await writeDeal(`
         UPDATE deals SET stage=$1 WHERE id=$2 AND (contact IS NOT NULL OR company IS NOT NULL) RETURNING id,stage
-      `,[body.stage,id],id);
+      `,[body.stage,id],id,null,authenticatedUsername(req));
       if (!result.rowCount) {
         const exists = await query('SELECT id FROM deals WHERE id=$1 AND NOT EXISTS (SELECT FROM crm.deal_archives WHERE deal_id=$1)',[id]);
         return exists.rowCount ? json(res,409,{error:opportunityLinkRequired}) : json(res,404,{error:'Negócio não encontrado'});
@@ -468,7 +500,7 @@ export async function handler(req, res) {
       if (result.duplicate) return json(res,409,{code:'duplicate_contact',id:result.duplicate,error:'Já existe um contato com este telefone, e-mail ou nome na empresa. Abra o cadastro existente (#'+result.duplicate+').'});
       return result.rowCount ? json(res,id ? 200 : 201,result.rows[0]) : json(res,404,{error:'Contato não encontrado.'});
     }
-    const result = table === 'deals' ? await writeDeal(sql,params,id,!id && body.fromSegment === true && body.contact ? {contact:Number(body.contact),stage:body.stage} : null) : await query(sql,params);
+    const result = table === 'deals' ? await writeDeal(sql,params,id,!id && body.fromSegment === true && body.contact ? {contact:Number(body.contact),stage:body.stage} : null,authenticatedUsername(req)) : await query(sql,params);
     if (!result.rowCount) { json(res, 404, {error:'Registro não encontrado'}); return; }
     json(res, id || result.skipped ? 200 : 201, {id:result.rows[0].id, ...(result.skipped && {skipped:true})});
   } catch (error) {

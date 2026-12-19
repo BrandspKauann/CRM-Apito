@@ -192,7 +192,7 @@ async function receiveWebhook(req,res,id,{query,transaction,legacyUsers}) {
     if (typeof timestamp!=='string' || !/^\d{10}$/.test(timestamp) ||
       Math.abs(Date.now()/1000-Number(timestamp))>300 ||
       !constantEqual(signature,signWebhook(secret,timestamp,deliveryId,raw))) throw unauthorized();
-  } else if (!constantEqual(bearer(req),secret)) throw unauthorized();
+  } else if (process.env.CRM_SIGNED_WEBHOOKS_ONLY==="true" || !constantEqual(bearer(req),secret)) throw unauthorized();
   await useRate(query,'receiver',receiver.id,60);
   const body=parseJson(raw);
   const operation=body.operation;

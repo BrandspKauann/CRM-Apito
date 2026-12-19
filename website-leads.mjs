@@ -1,4 +1,4 @@
-import {createHash, timingSafeEqual} from 'node:crypto';
+import {createHash, createHmac, timingSafeEqual} from 'node:crypto';
 import {originForAttribution, websiteAttribution} from './lead-origins.mjs';
 import {queueWebsiteLeadNotification} from './website-lead-notifications.mjs';
 
@@ -6,6 +6,13 @@ const endpoint = '/api/website-leads';
 const siteRef = /^[a-z0-9-]{20,80}$/i;
 const digest = value => createHash('sha256').update(value).digest();
 const string = (value, max) => typeof value === 'string' ? value.trim().slice(0,max) : '';
+
+class FormLimit extends Error {}
+function validSiteSignature(body,time,signature,token){
+  if(!/^\d{13}$/.test(time)||Math.abs(Date.now()-Number(time))>300000||!/^[a-f0-9]{64}$/.test(signature))return false;
+  const expected=createHmac('sha256',token).update('v1:website-leads:'+time+':'+JSON.stringify(body)).digest();
+  return timingSafeEqual(expected,Buffer.from(signature,'hex'));
+}
 
 async function registerLead(transaction, lead) {
   return transaction(async client => {
@@ -25,6 +32,15 @@ async function registerLead(transaction, lead) {
     }
 
     await query('SELECT pg_advisory_xact_lock(51482,hashtext(coalesce(brain.phone_key($1),$1)))',[lead.phone]);
+    if(lead.fromSite){
+      // The phone lock serializes concurrent requests. Duplicate references already
+      // returned above. Roll back the current inbox row when the window is full.
+      const {rows:excess}=await query(`SELECT 1 FROM crm.commercial_inbox
+        WHERE source='form' AND created_at>=now()-interval '10 minutes'
+          AND id<>$2 AND brain.phone_key(phone)=brain.phone_key($1)
+        LIMIT 1 OFFSET 4`,[lead.phone,inbox.id]);
+      if(excess.length)throw new FormLimit();
+    }
     const {rows:contacts} = await query(`
       SELECT c.id,c.company,lower(trim(c.name))=lower($2) AS same_name,
         bool_or(i.kind='phone') AS phone_match,bool_or(i.kind='email') AS email_match
@@ -47,9 +63,16 @@ async function registerLead(transaction, lead) {
         return {id:inbox.id,created:true,review:true};
       }
     }
+    // Public submissions must not overwrite the contact's employer or create
+    // companies based on unverified free text. Link only an unambiguous match.
+    let company=contact.company;
+    if(lead.company){
+      const {rows}=await query('SELECT id FROM brain.companies WHERE lower(trim(name))=lower($1) LIMIT 2',[lead.company]);
+      company=rows.length===1?rows[0].id:null;
+    }
     const {rows:[deal]} = await query(
       'INSERT INTO crm.deals(name,contact,company,stage,amount,notes) VALUES($1,$2,$3,$4,0,$5) RETURNING id',
-      [lead.title,contact.id,contact.company,pipeline.stage,lead.notes]);
+      [lead.title,contact.id,company,pipeline.stage,lead.notes]);
     await query('INSERT INTO crm.commercial_deal_pipelines(deal_id,pipeline_id) VALUES($1,$2)',[deal.id,pipeline.id]);
     await query("UPDATE crm.commercial_inbox SET status='converted',converted_deal_id=$1 WHERE id=$2",[deal.id,inbox.id]);
     if (process.env.CRM_LEAD_WHATSAPP_ENABLED === 'true') {
@@ -67,13 +90,21 @@ export async function handleWebsiteLeads(req,res,{transaction,readJson,json}) {
   if (req.url.split('?',1)[0] !== endpoint) return false;
   const send = (code, body) => {json(res,code,body); return true;};
   if (req.method !== 'POST') return send(405,{error:'Método inválido.'});
-  const secret = process.env.CRM_WEBSITE_LEAD_TOKEN;
-  if (!secret || secret.length < 32) return send(503,{error:'Integração do formulário indisponível.'});
-  const auth = req.headers.authorization ?? '';
-  if (!timingSafeEqual(digest(auth),digest('Bearer '+secret))) return send(401,{error:'Acesso não autorizado.'});
-  if (!req.headers['content-type']?.startsWith('application/json')) return send(415,{error:'Formato inválido.'});
-  const body = await readJson(req,res);
-  if (body === undefined) return true;
+  const legacy=process.env.CRM_WEBSITE_LEAD_TOKEN;
+  const token=process.env.APITO_SITE_LEADS_TOKEN;
+  const signed=req.headers['x-apito-signature'];
+  const time=req.headers['x-apito-time'];
+  const fromSite=signed!==undefined || time!==undefined;
+  const unauthorized=()=>send(401,{error:'Acesso não autorizado.'});
+  if(fromSite){
+    if(!token||token.length<32||typeof signed!=='string'||typeof time!=='string')return unauthorized();
+  }else if(!legacy||legacy.length<32||!timingSafeEqual(digest(req.headers.authorization||''),digest('Bearer '+legacy))){
+    return unauthorized();
+  }
+  if(req.headers['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json')return send(415,{error:'Formato inválido.'});
+  const body = await readJson(req,res,24000);
+  if(body===undefined)return true;
+  if(fromSite&&!validSiteSignature(body,time,signed,token))return unauthorized();
 
   const reference = string(body?.reference,81);
   const name = string(body?.name,160);
@@ -87,13 +118,36 @@ export async function handleWebsiteLeads(req,res,{transaction,readJson,json}) {
   const service = string(body?.service,140);
   const attendees = string(body?.attendees,80);
   const attendance = string(body?.attendance,140);
-  const notes = ['Origem: formulário de contato do site',
-    service && 'Serviço: '+service, attendees && 'Pessoas: '+attendees, attendance && 'Atendimento: '+attendance
+  const company=string(body?.company,160);
+  const date=string(body?.eventDate,10);
+  const message=string(body?.message,2400);
+  const form=['whatsapp','popup','contato'].includes(body?.form)?body.form:'';
+  const attribution=websiteAttribution(body?.attribution);
+  for(const field of ['utm_id','campaign_id']){
+    const id=string(body?.attribution?.[field],80);
+    if(/^[a-z0-9_-]+$/i.test(id))attribution[field]=id;
+  }
+  const landing=string(body?.landing,400);
+  if(/^\/(?!\/)[a-z0-9%/_-]*$/i.test(landing))attribution.landing=landing;
+  if(form)attribution.form=form;
+  const notes = ['Origem: formulário de contato do site'+(form?' ('+form+')':''),
+    company && 'Empresa: '+company, service && 'Serviço: '+service, attendees && 'Pessoas: '+attendees,
+    attendance && (form?'Cidade: ':'Atendimento: ')+attendance,
+    date && 'Data do evento: '+date.split('-').reverse().join('/'), message && 'Mensagem: '+message
   ].filter(Boolean).join('\n');
-  const result = await registerLead(transaction,{
+  if(notes.length>3000)return send(400,{error:'Dados do evento muito longos.'});
+  let result;
+  try{
+    result = await registerLead(transaction,{
+    fromSite,
     reference:'site:'+reference.toLowerCase(), name, phone, email, notes,
     title:service ? (name+' · '+service).slice(0,200) : name, service, attendees, attendance,
-    attribution:websiteAttribution(body?.attribution)
-  });
+    company, attribution
+    });
+  }catch(error){
+    if(!(error instanceof FormLimit))throw error;
+    res.setHeader('Retry-After','600');
+    return send(429,{error:'Limite de solicitações atingido.'});
+  }
   return send(result.created ? 201 : 200,result);
 }

@@ -581,6 +581,7 @@ function showAuthForm(step) {
 }
 
 function showLogin(message = '') {
+  document.querySelector('#security-dialog')?.close();
   crmSession++;
   clearPageCache();
   crmDataLoad = crmRecordsLoad = undefined;
@@ -593,6 +594,7 @@ function showLogin(message = '') {
   closeCrmSearch();
   $('.account-menu').open = false;
   if ($('dialog').open) $('dialog').close();
+  window.CrmMobile?.close();
   $('.frame').hidden = true;
   $('#content').replaceChildren();
   $('#login-screen').hidden = false;
@@ -726,10 +728,23 @@ $('#back-auth').onclick = () => {
   showAuthForm(previous);
 };
 
-onAuthSubmit(authForms.login, async ({username, password, remember}) => {
+onAuthSubmit(authForms.login, async ({username, password, remember,otp}) => {
   username = username.trim();
   remember = Boolean(remember);
-  const result = await postAuth('/api/login', {username, password, remember});
+  const values={username,password,remember,otp:otp?.trim(),supportsKey:!!window.PublicKeyCredential?.parseRequestOptionsFromJSON};
+  let result=await postAuth('/api/login',values);
+  if(result.requiresOtp){
+    $('#otp-label').hidden=false;
+    authForms.login.elements.otp.focus();
+    if(!result.options)return;
+    const publicKey=PublicKeyCredential.parseRequestOptionsFromJSON(result.options);
+    const key=await navigator.credentials.get({publicKey}).catch(()=>null);
+    if(!key)return;
+    result=await postAuth('/api/login',{...values,passkey:key.toJSON()});
+    if(result.requiresOtp)return;
+  }
+  $('#otp-label').hidden=true;
+  authForms.login.elements.otp.value='';
   if (result.requiresCode) requestAuthCode(result, {kind: 'login', username, remember});
   else await completeAuth(result, {username, remember});
 });
@@ -1026,6 +1041,7 @@ function renderPortfolio(board) {
       '</span></div>' + pager + '</div><div class="stage-column-body">' +
       (cards || '<p class="stage-empty">Nenhum cadastro.</p>') + '</div></article>';
   }).join('');
+  window.CrmMobile?.board(board);
 }
 
 function localCalendarDay() {
@@ -1209,6 +1225,7 @@ function renderRows() {
         (current.map(({ row, status }) => recordButton(row, 'deals', 'deal', status)).join('') || empty) +
         '</div></article>';
     }).join('');
+    window.CrmMobile?.board(target);
     return;
   }
   directoryPage = Math.max(1, Math.min(directoryPage, Math.ceil(rows.length / directoryPageSize)));
@@ -1276,6 +1293,7 @@ function draw() {
   const title = $('#page-title') || $('.heading h1');
   title.textContent = page === 'finance' ? 'Dashboard Financeiro' : pages[page];
   $('.workspace-main').dataset.page = page;
+  window.CrmMobile?.sync(page);
   const breadcrumb = $('#breadcrumb');
   if (breadcrumb) breadcrumb.textContent = pages[page];
   $('#workspace-area').textContent = navigationGroups.find(group => group.pages.includes(page)).title;
@@ -1516,6 +1534,7 @@ function changePage(next, contextId) {
     const hash = next === 'commercialTasks' && Number.isSafeInteger(contextId) ? '#tarefas/'+contextId : pageAnchors[next] || '';
     history.replaceState(null, '', location.pathname + location.search + hash);
   }
+  window.CrmMobile?.close();
   page = next;
   closeCrmSearch();
   pageContextId = contextId;
@@ -2002,7 +2021,7 @@ function form(table, id, trail = [], initial = {}) {
   if(!data||data.partial){
     const session=crmSession,from=page;
     $('#alert').textContent='Carregando ficha…';
-    void ensureCrmData().then(()=>{
+    return ensureCrmData().then(()=>{
       if(session!==crmSession||page!==from)return;
       $('#alert').textContent='';
       if(id&&!data[table].some(x=>x.id===id))throw Error('Registro indisponível.');
@@ -2336,7 +2355,7 @@ async function settleDealPreview(drag, destination) {
   }
 }
 content.addEventListener('pointerdown', event => {
-  if (event.target.closest('[data-lead-phone],[data-deal-offer]')) return;
+  if (window.CrmMobile?.active || event.target.closest('[data-lead-phone],[data-deal-offer]')) return;
   const card = event.target.closest('.deal-card');
   const board = card?.closest('.board');
   if (!board || gesture || card.classList.contains('dragging') ||
@@ -2525,9 +2544,23 @@ $('#content').addEventListener('contextmenu', event => {
       return;
     }
     const links = table === 'contacts' ? {contact: row.id, company: row.company} : {company: row.id};
-    form('deals', undefined, [], {name: row.name, stage: data.stages[0], ...links});
-    $('#fields select[name="stage"]').focus();
+    await form('deals', undefined, [], {name: row.name, stage: data.stages[0], ...links});
+    $('#record-dialog[open] .record-summary-stage select')?.focus();
   };
+  if (isDeal && window.CrmMobile?.active) {
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'm-stage-edit';
+    edit.setAttribute('role','menuitem');
+    edit.textContent = 'Alterar etapa';
+    edit.onclick = async () => {
+      menu.hidePopover();
+      if (!card.isConnected) return;
+      await form('deals', id);
+      $('#record-dialog[open] .record-summary-stage select')?.focus();
+    };
+    menu.append(edit);
+  }
   menu.append(action);
   document.body.append(menu);
   menu.addEventListener('toggle', () => {

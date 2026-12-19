@@ -1,0 +1,10 @@
+[Unit]
+Description=Backup externo do CRM Apito
+After=docker.service network-online.target
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/apito-backup.env
+ExecStart=/bin/bash /opt/apito/apito-backup.sh backup
+ExecStart=/bin/bash /opt/apito/apito-backup.sh restore-test
+Nice=15
+IOSchedulingClass=idle

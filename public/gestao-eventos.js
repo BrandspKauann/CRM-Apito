@@ -351,15 +351,36 @@ window.ApitoGestaoEventos = (() => {
     root.addEventListener('click',ev=>{
       const b=ev.target.closest('[data-ge]'),row=ev.target.closest('tr[data-row]');
       if(!b&&!row)return;
+      const compact=window.matchMedia?.('(max-width: 760px)').matches;
       const a=b?.dataset.ge||'open',id=b?.dataset.id||row?.dataset.row,e=records&&current();
       if(a==='retry'){void refresh();return;}
       if(a==='new'){editEvent();return;}
       if(a==='clear'){filter='';search='';page=1;list();return;}
       if(a==='prev'||a==='next'){page+=a==='prev'?-1:1;drawRows();return;}
-      if(a==='open'){void openEvent(id);return;}
-      if(a==='back'){revision++;selected=null;notice();draw();return;}
+      if(a==='open'){
+        void openEvent(id);
+        if(compact)body.querySelector('.ge-topline')?.scrollIntoView({block:'start'});
+        return;
+      }
+      if(a==='back'){
+        const previous=selected;
+        revision++;selected=null;notice();draw();
+        if(compact){
+          const target=Array.from(body.querySelectorAll('[data-row] button')).find(btn=>btn.dataset.id===String(previous));
+          target?.focus({preventScroll:true});
+          (target||body).scrollIntoView({block:target?'center':'start'});
+        }
+        return;
+      }
       if(!e)return;
-      if(a==='phase'&&phase!==id){phase=id;notice();draw();}
+      if(a==='phase'&&phase!==id){
+        phase=id;notice();draw();
+        if(compact){
+          const active=body.querySelector('.ge-phases [aria-pressed=true]');
+          active?.focus({preventScroll:true});
+          active?.scrollIntoView({block:'start',inline:'center'});
+        }
+      }
       if(a==='order')return window.ServiceOrders.open({apiFetch,eventId:e.id,onUpdate:()=>refresh()});
       if(a==='edit')editEvent(e);
       if(a==='item')editItem(e,id);

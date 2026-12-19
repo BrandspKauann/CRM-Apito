@@ -172,6 +172,10 @@ window.IntelligentDashboard = (() => {
       const before = el('span', 'idash-before', compact || !difference ?
         'Anterior ' + format(metric.previous, metric) : 'em relação ao período anterior');
       before.title = 'Valor anterior ' + format(metric.previous, metric);
+      if (!compact && difference) {
+        before.classList.add('idash-before-full');
+        comparison.append(el('span', 'idash-before idash-before-phone', 'Antes ' + format(metric.previous, metric)));
+      }
       comparison.append(before);
       card.append(comparison);
     }
@@ -224,6 +228,8 @@ window.IntelligentDashboard = (() => {
     const span = max - min;
     const axes = el('div', 'idash-bars');
     axes.setAttribute('aria-hidden', 'true');
+    axes.style.setProperty('--period-count', samples.length);
+    if (metric.format === 'currency') axes.classList.add('idash-money-bars');
     const marks = el('div', 'idash-gridlines');
     for (let i = 0; i <= Math.round(span / step); i++) {
       const value = min + step * i;

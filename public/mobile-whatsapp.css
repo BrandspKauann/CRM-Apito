@@ -1,0 +1,99 @@
+/* No desktop os painéis continuam exibidos como antes. */
+.wa-mobile-controls { display: contents; }
+.wa-mobile-controls-summary { display: none; }
+/* Caixa de entrada e conversa: navegação em uma coluna no celular. */
+@media (max-width: 760px) {
+  .workspace-main[data-page="whatsapp"]:has(.wa-workspace) .page-body { padding-bottom: calc(var(--m-dock, 64px) + 16px); }
+  .wa-mobile-controls { display: block; margin-bottom: 12px; min-width: 0; }
+  .wa-mobile-controls-summary {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+    min-height: 48px; padding: 8px 12px; border: 1px solid #eadde2;
+    border-radius: 12px; background: #fff; color: #801f3d; cursor: pointer;
+    list-style: none;
+  }
+  .wa-mobile-controls-summary::-webkit-details-marker { display: none; }
+  .wa-mobile-controls-summary strong::before { content: '☰'; margin-right: 7px; }
+  .wa-mobile-status { color: #5f5559; font-size: 11px; overflow-wrap: anywhere; }
+  .wa-mobile-status[data-state="connected"] { color: #147b49; }
+  .wa-mobile-controls[open] .wa-workspace-head { margin-top: 12px; }
+  .wa-workspace { min-width: 0; }
+  .wa-workspace-head { gap: 12px; }
+  .wa-title-copy h1 { font-size: clamp(22px, 6vw, 28px); }
+  .wa-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    block-size: max(360px, calc(100dvh - 260px - var(--m-dock, 64px)));
+  }
+  .wa-layout:not([data-thread="open"]) .wa-thread,
+  .wa-layout[data-thread="open"] .wa-inbox { display: none; }
+  .wa-inbox { padding: 14px; border-radius: 16px; }
+  .wa-inbox > .wa-panel-head { flex-wrap: wrap; gap: 8px; }
+  .wa-inbox-title { flex: 0 0 auto; white-space: nowrap; }
+  .wa-inbox > .wa-panel-head .wa-actions { flex-wrap: wrap; }
+  .wa-connection .wa-panel-head, .wa-connection .wa-actions { min-width: 0; flex-wrap: wrap; }
+  .wa-connection { flex: 1 1 100%; max-width: 100%; }
+  .wa-connection .wa-actions { flex-shrink: 1; }
+  .wa-connection .wa-actions .wa-button { white-space: normal; }
+  .wa-search input, .wa-new-chat input, .wa-composer textarea,
+  .wa-workspace select { font-size: 16px; }
+  .wa-search input { min-height: 46px; border-radius: 10px; }
+  .wa-inbox .wa-conversation { min-height: 68px; }
+  .wa-workspace button, .wa-workspace select { min-height: 44px; }
+  .wa-workspace .wa-icon-button { min-width: 44px; }
+  .wa-layout[data-thread="open"] {
+    position: fixed;
+    z-index: 30;
+    inset: var(--m-header, 56px) 0 0;
+    block-size: auto;
+    gap: 0;
+    background: #f7f5f5;
+  }
+  .wa-layout[data-thread="open"] .wa-thread {
+    min-height: 0;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .wa-back {
+    display: inline-flex;
+    align-self: stretch;
+    justify-content: flex-start;
+    flex-shrink: 0;
+    margin: 0;
+    padding: 8px 16px;
+    border: 0;
+    border-radius: 0;
+    color: #801f3d;
+    background: #fff;
+    font-weight: 700;
+  }
+  .wa-back::before { content: '←'; margin-right: 9px; font-size: 21px; }
+  .wa-thread-content > .wa-panel-head { gap: 5px; padding: 8px 12px; }
+  .wa-chat-identity { flex: 1 1 120px; }
+  .wa-chat-identity h2 { font-size: 16px; }
+  .wa-chat-identity > div { overflow: hidden; }
+  .wa-chat-identity h2, .wa-chat-identity .wa-muted {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wa-thread-content > .wa-panel-head .wa-actions { gap: 2px; }
+  .wa-messages { padding: 12px; -webkit-overflow-scrolling: touch; }
+  .wa-message { max-width: 88%; }
+  .wa-message-text { font-size: 15px; }
+  .wa-message :is(img, video, audio) { max-width: 100%; }
+  .wa-composer {
+    padding: 8px 12px max(10px, env(safe-area-inset-bottom, 0px));
+  }
+  .wa-composer textarea { min-height: 44px; max-height: 22dvh; }
+  .wa-layout.show-context .wa-context {
+    inset: 0;
+    inline-size: 100%;
+    border-radius: 0;
+    background: #fff;
+  }
+  .wa-context-body { -webkit-overflow-scrolling: touch; }
+  .wa-context-tabs { overflow-x: auto; }
+  .wa-workspace dialog { max-width: calc(100vw - 24px); max-height: 90dvh; }
+}

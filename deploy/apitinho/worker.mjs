@@ -14,6 +14,10 @@ import {buildProduction} from './shared/production-models.mjs';
 
 const secret = name => readFileSync('/run/secrets/' + name,'utf8').trim();
 const apiKey = secret('openai');
+// Optional accumulated-token ceiling. Unset keeps the existing budget policy.
+const rawTokenLimit=process.env.APITINHO_TOKEN_LIMIT;
+if(rawTokenLimit!==undefined && !/^[1-9]\d{0,11}$/.test(rawTokenLimit)) throw Error('Limite de tokens inválido');
+const tokenLimit=rawTokenLimit===undefined?null:Number(rawTokenLimit);
 const db = new Client({password:secret('postgres'),application_name:'apitinho-test',
   connectionTimeoutMillis:8000,statement_timeout:6000,query_timeout:8000});
 let healthyAt = 0;
@@ -71,6 +75,12 @@ async function runTurn(rev,batch,target,references){
   const pulse=setInterval(()=>heartbeat().catch(offline),15_000)
   let phase='ia'
   try{
+    if(tokenLimit!==null){
+      const {rows:[budget]}=await db.query(`SELECT used FROM crm.apitinho_budget`);
+      if(!budget || !/^\d+$/.test(String(budget.used)) || BigInt(budget.used)>=BigInt(tokenLimit)){
+        await heartbeat('limite');return 'review';
+      }
+    }
     let result=await generate({
       apiKey,model:target.model,references,history:batch.history,messages:batch.messages,
       unreadable:batch.unreadable,unreadableAudio:batch.unreadableAudio,
@@ -95,6 +105,9 @@ async function runTurn(rev,batch,target,references){
         if(replay&&!original)throw Error('Não há uma versão vigente para reenviar')
         const pricing=replay?[]:(await db.query('SELECT * FROM crm.apitinho_pricing($1)',[attachment.items.map(i=>i.name)])).rows
         const {items,caption,profile:priced}=finalizeQuote(attachment,pricing,calculateProduction,original?.plan.snapshot.items)
+        if(!Array.isArray(items)||!items.length||items.length>3||items.some(item=>
+          typeof item.name!=='string'||!item.name.trim()||!Number.isSafeInteger(item.cents)||item.cents<=0)||
+          !Number.isSafeInteger(items.reduce((sum,item)=>sum+item.cents,0)))throw Error('Preço inválido')
         if(replay&&(priced.sentQuote!==target.profile.sentQuote||priced.quoteJourney!==target.profile.quoteJourney))
           throw Error('O escopo mudou. Gere uma nova versão.')
         const details={...priced,quoteJourney:priced.quoteJourney||randomUUID()}
